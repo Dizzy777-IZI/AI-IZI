@@ -11,6 +11,8 @@ dependencies = []
 
 [project.optional-dependencies]
 bybit = ["pybit==5.18.0"]
+bybit-readonly = ["pybit==5.18.0"]
+bybit-market-data = ["pybit==5.18.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
