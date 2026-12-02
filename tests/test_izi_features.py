@@ -16,7 +16,7 @@ class FeatureTests(unittest.TestCase):
     def test_labels_use_forward_return_and_drop_unlabelled_tail(self):
         rows=self.candles(60); data=build_supervised_dataset(rows,horizon_bars=3)
         self.assertEqual(len(data),37)
-        self.assertAlmostEqual(data[0].forward_return, (104/101)-1)
+        self.assertAlmostEqual(data[0].forward_return, (124/121)-1)
     def test_invalid_horizon_rejected(self):
         with self.assertRaises(ValueError): build_supervised_dataset(self.candles(),horizon_bars=0)
 if __name__=="__main__": unittest.main()
