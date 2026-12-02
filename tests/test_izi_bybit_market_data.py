@@ -14,7 +14,7 @@ class FakeSession:
 class BybitMarketTests(unittest.TestCase):
     def setUp(self): self.session=FakeSession(); self.client=BybitPublicMarketDataClient(self.session)
     def test_tickers_filter_and_convert(self):
-        rows=self.client.get_linear_tickers(); self.assertEqual([r.symbol for r in rows],["BTCUSDT"]); self.assertEqual(rows[0].price_change_24h_pct,1)
+        rows=self.client.get_linear_tickers(); self.assertEqual([r.symbol for r in rows],["BTCUSDT","DOGEUSDT"]); self.assertEqual(rows[0].price_change_24h_pct,1)
     def test_liquidity_rank_only(self):
         rows=self.client.rank_liquid_usdt_perpetuals(min_turnover_24h=1000,limit=5); self.assertEqual(rows[0].symbol,"BTCUSDT")
     def test_closed_candles_sorted_and_partial_excluded(self):
