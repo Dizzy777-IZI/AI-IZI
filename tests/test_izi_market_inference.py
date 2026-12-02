@@ -1,0 +1,31 @@
+import unittest
+from decimal import Decimal
+from izi_market import Candle, MarketDataError, validate_candles
+from izi_inference import SignalProposal, validate_signal
+
+class MarketContractTests(unittest.TestCase):
+    def rows(self, count=50):
+        return [Candle.from_values(i*60000, "100","102","99","101","10") for i in range(1,count+1)]
+    def test_accepts_valid_candles(self): self.assertEqual(len(validate_candles(self.rows(),now_ms=3000000,max_age_ms=60000)),50)
+    def test_rejects_stale_candles(self):
+        with self.assertRaises(MarketDataError): validate_candles(self.rows(),now_ms=4000000,max_age_ms=60000)
+    def test_rejects_duplicate_or_unordered_timestamps(self):
+        rows=self.rows(); rows[-1]=rows[-2]
+        with self.assertRaises(MarketDataError): validate_candles(rows,now_ms=3000000,max_age_ms=60000)
+    def test_rejects_invalid_ohlc(self):
+        rows=self.rows(); rows[-1]=Candle.from_values(3000000,"100","98","99","101","10")
+        with self.assertRaises(MarketDataError): validate_candles(rows,now_ms=3000000,max_age_ms=60000)
+    def test_no_trade_is_valid_and_non_executable(self):
+        p=SignalProposal("BTCUSDT","NO_TRADE",Decimal("0.9"),1000,"model-test")
+        self.assertTrue(validate_signal(p,now_ms=2000).accepted)
+    def test_low_confidence_trade_rejected(self):
+        p=SignalProposal("BTCUSDT","LONG",Decimal("0.5"),1000,"model-test",Decimal("100"),Decimal("99"),Decimal("102"))
+        self.assertFalse(validate_signal(p,now_ms=2000).accepted)
+    def test_stale_inference_rejected(self):
+        p=SignalProposal("BTCUSDT","LONG",Decimal("0.9"),1000,"model-test",Decimal("100"),Decimal("99"),Decimal("102"))
+        self.assertFalse(validate_signal(p,now_ms=20000).accepted)
+    def test_valid_proposal_still_requires_risk_gate(self):
+        p=SignalProposal("BTCUSDT","SHORT",Decimal("0.9"),1000,"model-test",Decimal("100"),Decimal("101"),Decimal("98"))
+        result=validate_signal(p,now_ms=2000); self.assertTrue(result.accepted); self.assertIn("risk engine",result.reason)
+
+if __name__=="__main__": unittest.main()

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==75.8.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-izi"
+version = "0.1.0"
+description = "PROJECT IZI market research, inference contracts, and deterministic risk foundations"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+bybit = ["pybit==5.18.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
