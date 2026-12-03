@@ -90,10 +90,12 @@ def _collect_pages(
         if cursor:
             request["cursor"] = cursor
         result = _result(method(**request), endpoint)
-        page = result.get("list", [])
-        if not isinstance(page, list):
-            raise BybitAPIError(f"{endpoint}: result.list is not an array.")
-        rows.extend(item for item in page if isinstance(item, dict))
+        if "list" not in result or not isinstance(result["list"], list):
+            raise BybitAPIError(f"{endpoint}: result.list is missing or is not an array.")
+        page = result["list"]
+        if any(not isinstance(item, dict) for item in page):
+            raise BybitAPIError(f"{endpoint}: result.list contains a malformed item.")
+        rows.extend(page)
 
         next_cursor = result.get("nextPageCursor") or ""
         if not next_cursor:
