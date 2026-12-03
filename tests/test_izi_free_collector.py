@@ -5,7 +5,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from izi_bybit_market import MarketTicker
-from izi_runtime.free_collector import MIN_INTERVAL_SECONDS, open_database, save_snapshot
+from izi_runtime.free_collector import MIN_INTERVAL_SECONDS, collect_once, open_database, save_snapshot
+
+
+class FakePublicClient:
+    def get_linear_tickers(self):
+        return [FreeCollectorTests().ticker()]
 
 
 class FreeCollectorTests(unittest.TestCase):
@@ -41,6 +46,16 @@ class FreeCollectorTests(unittest.TestCase):
                 ("BTCUSDT", "90000", "0.0001"),
                 ("ETHUSDT", "90000", "0.0001"),
             ])
+
+    def test_collect_once_persists_public_client_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "market.sqlite3"
+            self.assertEqual(collect_once(FakePublicClient(), db), 1)
+            with sqlite3.connect(db) as connection:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM market_ticker_snapshots"
+                ).fetchone()[0]
+            self.assertEqual(count, 1)
 
     def test_rejects_empty_snapshot_instead_of_faking_data(self):
         with tempfile.TemporaryDirectory() as folder:
