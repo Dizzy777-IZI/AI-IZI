@@ -26,6 +26,12 @@ class BybitMarketTests(unittest.TestCase):
     def test_api_error_fails_closed(self):
         self.session.get_tickers=lambda **kwargs: {"retCode":10001,"retMsg":"bad request","result":{}}
         with self.assertRaises(MarketDataAPIError): self.client.get_linear_tickers()
+    def test_malformed_ticker_row_fails_closed(self):
+        self.session.get_tickers=lambda **kwargs: {"retCode":0,"result":{"list":[None]}}
+        with self.assertRaises(MarketDataAPIError): self.client.get_linear_tickers()
+    def test_missing_ticker_list_fails_closed(self):
+        self.session.get_tickers=lambda **kwargs: {"retCode":0,"result":{}}
+        with self.assertRaises(MarketDataAPIError): self.client.get_linear_tickers()
     def test_no_auth_methods_or_key_arguments(self):
         self.client.get_linear_tickers(); self.assertEqual(self.session.calls[0],("tickers",{"category":"linear"}))
 if __name__=="__main__": unittest.main()
