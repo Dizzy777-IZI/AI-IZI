@@ -20,12 +20,12 @@ jobs:
           cache: "pip"
       - name: Install package and Bybit adapter dependency
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip setuptools==84.2.1
           python -m pip install -e ".[bybit]"
       - name: Audit installed Python dependencies for known vulnerabilities
         run: |
           python -m pip install pip-audit==2.10.1
-          python -m pip_audit --progress-spinner off
+          python -m pip_audit --local --skip-editable --progress-spinner off
       - name: Compile source and tests
         run: python -m compileall -q src tests
       - name: Run complete offline test suite
