@@ -28,13 +28,71 @@ jobs:
             throw "The public collector launcher must not contain credentials or trading commands."
           }
 
-      - name: Run PowerShell launcher once against public market data
+      - name: Run PowerShell launcher once with deterministic offline market data
         shell: pwsh
-        env:
-          BYBIT_DOMAIN: bybit
-          BYBIT_TLD: id
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+
+          # GitHub-hosted Windows runners are geo-blocked by Bybit (HTTP 403).
+          # Inject a deterministic public-client substitute to test the full
+          # PowerShell -> Python collector -> SQLite path without live network access.
+          $stubRoot = Join-Path $env:RUNNER_TEMP "izi-test-stubs"
+          $stubPackage = Join-Path $stubRoot "izi_bybit_market"
+          New-Item -ItemType Directory -Path $stubPackage -Force | Out-Null
+
+          @'
+          from dataclasses import dataclass
+          from decimal import Decimal
+
+          @dataclass(frozen=True)
+          class BybitMarketConfig:
+              testnet: bool = False
+              domain: str = "bybit"
+              tld: str = "id"
+              timeout_seconds: int = 10
+
+          @dataclass(frozen=True)
+          class MarketTicker:
+              symbol: str
+              last_price: Decimal
+              turnover_24h: Decimal
+              volume_24h: Decimal
+              price_change_24h_pct: Decimal
+              funding_rate: Decimal | None
+              open_interest_value: Decimal | None
+              bid_price: Decimal | None
+              ask_price: Decimal | None
+              next_funding_time_ms: int | None
+
+          class BybitPublicMarketDataClient:
+              @classmethod
+              def from_config(cls, config):
+                  return cls()
+
+              def get_linear_tickers(self):
+                  return [
+                      MarketTicker(
+                          "TESTUSDT",
+                          Decimal("1.25"),
+                          Decimal("250000"),
+                          Decimal("200000"),
+                          Decimal("0.5"),
+                          Decimal("0.0001"),
+                          Decimal("100000"),
+                          Decimal("1.24"),
+                          Decimal("1.26"),
+                          1800000000000,
+                      )
+                  ]
+          '@ | Set-Content -LiteralPath (Join-Path $stubPackage "__init__.py") -Encoding utf8
+
+          if ([string]::IsNullOrWhiteSpace($env:PYTHONPATH)) {
+            $env:PYTHONPATH = $stubRoot
+          }
+          else {
+            $env:PYTHONPATH = "$stubRoot;$env:PYTHONPATH"
+          }
+
           $dbPath = Join-Path $env:RUNNER_TEMP "izi-market-smoke.sqlite3"
           & .\scripts\windows\start-izi-collector.ps1 -Once -DatabasePath $dbPath
           if ($LASTEXITCODE -ne 0) {
@@ -46,7 +104,7 @@ jobs:
             throw "Collector did not create the SQLite database."
           }
 
-          & $python -c 'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); rows=db.execute("SELECT COUNT(*) FROM market_ticker_snapshots").fetchone()[0]; print(f"verified_rows={rows}"); sys.exit(0 if rows > 0 else 1)' $dbPath
+          & $python -c 'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); rows=db.execute("SELECT symbol FROM market_ticker_snapshots").fetchall(); print(f"verified_rows={len(rows)} symbols={rows}"); sys.exit(0 if rows == [("TESTUSDT",)] else 1)' $dbPath
           if ($LASTEXITCODE -ne 0) {
-            throw "SQLite verification failed: expected at least one saved ticker row."
+            throw "SQLite verification failed: the deterministic TESTUSDT ticker was not saved."
           }
