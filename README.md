@@ -29,6 +29,10 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 The tests are designed to run offline with fake exchange sessions. Do not point the test suite at a live account.
 
+## Zero-cost local runtime
+
+A local Windows-PC collector is the default Rp0 runtime for unauthenticated Bybit public USDT perpetual market data. It stores snapshots in SQLite and does not need API credentials or place orders. Development costs are strictly Rp0; trading capital is separate and considered only after safety gates. See `docs/PROJECT-IZI-ZERO-COST-DEPLOYMENT.md`.
+
 ## Engineering notes
 
 See docs/ for the architecture, read-only account audit, market/inference contracts, risk engine, Bybit public market data, and feature pipeline. GitHub Actions runs the milestone-specific checks plus the repository-wide Python test suite.
