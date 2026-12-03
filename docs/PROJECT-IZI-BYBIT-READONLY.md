@@ -112,7 +112,7 @@ are configured correctly.
 
 ## Current deployment status
 
-- Oracle Always Free profile is prepared in `infra/oracle/always-free.yaml`.
+- Oracle infrastructure preparation is managed separately and is not included in this repository.
 - No Oracle VM, public IP, SSH access, or server-side secret store has been
   provisioned or verified.
 - No Bybit API key has been created or connected.
