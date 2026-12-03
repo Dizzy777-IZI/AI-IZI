@@ -72,8 +72,9 @@ class BybitPublicMarketDataClient:
         if not isinstance(rows,list): raise MarketDataAPIError("tickers: result.list is not an array")
         tickers=[]
         for row in rows:
-            if not isinstance(row,dict): continue
-            symbol=str(row.get("symbol",""))
+            if not isinstance(row,dict): raise MarketDataAPIError("tickers: row is not an object")
+            symbol=row.get("symbol")
+            if not isinstance(symbol,str) or not symbol: raise MarketDataAPIError("tickers: row has no valid symbol")
             if not symbol.endswith("USDT"): continue
             try:
                 next_time=row.get("nextFundingTime")
