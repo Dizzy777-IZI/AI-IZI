@@ -105,6 +105,20 @@ class BybitReadOnlyTests(unittest.TestCase):
         self.assertNotIn("cursor", seen[0])
         self.assertEqual(seen[1]["cursor"], "cursor-1")
 
+    def test_rejects_malformed_page_items(self):
+        def fake_method(**kwargs):
+            return {"retCode": 0, "result": {"list": [{"id": "1"}, None]}}
+
+        with self.assertRaises(BybitAPIError):
+            _collect_pages(fake_method, "test", max_pages=3)
+
+    def test_rejects_missing_page_list(self):
+        def fake_method(**kwargs):
+            return {"retCode": 0, "result": {}}
+
+        with self.assertRaises(BybitAPIError):
+            _collect_pages(fake_method, "test", max_pages=3)
+
     def test_rejects_repeated_pagination_cursor(self):
         def fake_method(**kwargs):
             return {"retCode": 0, "result": {"list": [], "nextPageCursor": "same"}}
