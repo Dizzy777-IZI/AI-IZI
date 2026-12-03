@@ -14,5 +14,8 @@ bybit = ["pybit==5.18.0"]
 bybit-readonly = ["pybit==5.18.0"]
 bybit-market-data = ["pybit==5.18.0"]
 
+[project.scripts]
+izi-free-collector = "izi_runtime.free_collector:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
