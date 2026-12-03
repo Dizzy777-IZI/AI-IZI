@@ -95,7 +95,7 @@ Execution is a separate service with narrowly scoped trade permissions, enabled 
 ## Delivery gates
 
 ### Gate 0 — Safe foundation
-Review and preserve the existing read-only Bybit adapter in the separate PR #15. Confirm its tests and security properties. Provision an eligible no-cost server only after checking current Always Free availability and the account's actual home region. No billing upgrade or paid resource.
+Review and preserve the read-only Bybit adapter now imported into the standalone AI-IZI repository in PR #1 (https://github.com/Dizzy777-IZI/AI-IZI/pull/1). Confirm its tests and security properties before merging. Provision an eligible no-cost server only after checking current Always Free availability and the account's actual home region. No billing upgrade or paid resource.
 
 ### Gate 1 — Read-only account and market data
 Connect with a dedicated read-only API key, verify reported permissions, account type, region/host, IP allowlist, account mode, wallet, positions, and active orders. Do not enable trade permissions.
@@ -120,7 +120,7 @@ Official reference: https://bybit-exchange.github.io/docs/v5/guide
 
 ## Current verified status
 
-- The separate PR #15 contains the proposed fail-closed read-only Bybit adapter; it remains a draft and is not merged into `main`.
+- PR #1 in the standalone AI-IZI repository contains the fail-closed read-only Bybit adapter and remains a draft; it is not merged into `main`.
 - The current `main` branch does not yet contain a live IZI execution engine.
 - No verified Oracle VM/public IP/server-side secret store or live Bybit connection is established by this blueprint.
 - No live order capability is enabled by this document.
