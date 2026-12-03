@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -89,7 +90,7 @@ def save_snapshot(
 
 def collect_once(client: BybitPublicMarketDataClient, database_path: str | Path) -> int:
     tickers = client.get_linear_tickers()
-    with open_database(database_path) as connection:
+    with closing(open_database(database_path)) as connection:
         return save_snapshot(connection, tickers)
 
 
