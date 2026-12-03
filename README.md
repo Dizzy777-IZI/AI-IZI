@@ -31,7 +31,7 @@ The tests are designed to run offline with fake exchange sessions. Do not point 
 
 ## Zero-cost local runtime
 
-A local Windows-PC collector is available for unauthenticated Bybit public USDT perpetual market data. It stores snapshots in SQLite and does not need API credentials or place orders. See `docs/PROJECT-IZI-ZERO-COST-DEPLOYMENT.md`.
+A local Windows-PC collector is the default Rp0 runtime for unauthenticated Bybit public USDT perpetual market data. It stores snapshots in SQLite and does not need API credentials or place orders. Development costs are strictly Rp0; trading capital is separate and considered only after safety gates. See `docs/PROJECT-IZI-ZERO-COST-DEPLOYMENT.md`.
 
 ## Engineering notes
 
