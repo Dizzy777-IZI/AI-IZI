@@ -40,7 +40,8 @@ The server binds to loopback (127.0.0.1) by default. Do not expose it publicly w
 - Computes selected-window buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample. Missing required USD values make the affected flow unavailable rather than zero.
 - Flags same-token / same-direction clusters with at least 3 distinct wallets within 30 minutes.
 - Shows missing fields as unavailable rather than inventing zeros.
-- Caches the same query for 45 seconds by default.
+- Uses manual refresh only; opening the page does not consume GMGN query quota.
+- Uses a conservative local daily budget of 4 estimated route-weight units (one track query + one wallet-stats query) and a 15-minute cache. This is a local safety ceiling, not a statement of GMGN's actual daily quota.
 
 ## Configuration
 
@@ -52,7 +53,10 @@ Optional local environment variables:
 | `IZI_GMGN_PORT` | `8787` | Local HTTP port |
 | `GMGN_CLI_BIN` | `gmgn-cli` | CLI executable |
 | `GMGN_TIMEOUT_SECONDS` | `35` | Per-command timeout |
-| `GMGN_CACHE_TTL_SECONDS` | `45` | Local cache TTL |
+| `GMGN_CACHE_TTL_SECONDS` | `900` | Local cache TTL (15 minutes) |
+| `GMGN_DAILY_BUDGET_UNITS` | `4` | Conservative local daily route-weight ceiling; increase only after checking the active GMGN plan |
+
+The local quota counter is stored in `apps/gmgn_screener/.gmgn_quota_state.json`, is excluded from Git, and resets at 00:00 UTC. It reserves the full estimated cost before making provider calls, so failed calls also consume the local safety budget. This guard is intentionally conservative and cannot read the provider's actual remaining quota. The page does not auto-refresh; click Apply filters only when you deliberately want a live sample.
 
 The GMGN API Key is configured in the CLI's local config. It is not accepted by the web form, not passed as a command-line argument, and must never be committed. This screen uses query-only endpoints: no GMGN private key is needed. No wallet signing or trading endpoints are present.
 
