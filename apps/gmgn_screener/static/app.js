@@ -165,7 +165,7 @@ function renderSummary(data) {
 function renderTokens(tokens) {
   const tbody = $("token-rows");
   tbody.replaceChildren();
-  if (!tokens?.length) return showEmpty(tbody, 9, "Tidak ada token flow pada jendela waktu ini.");
+  if (!tokens?.length) return showEmpty(tbody, 10, "Tidak ada token flow pada jendela waktu ini.");
   for (const token of tokens) {
     const tr = document.createElement("tr");
     const first = document.createElement("td");
