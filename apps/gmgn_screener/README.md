@@ -35,9 +35,9 @@ The server binds to loopback (127.0.0.1) by default. Do not expose it publicly w
 
 ## What the MVP does
 
-- Reads GMGN public Smart Money (`track smartmoney`) or KOL (`track kol`) activity.
+- Reads GMGN public Smart Money (`track smartmoney`) or KOL (`track kol`) activity. The Smart Degen view requires the explicit `smart_degen` wallet tag; untagged Smart Money records are not promoted into that category.
 - Enriches up to 40 distinct wallet addresses with GMGN stats for the selected 7d / 30d period.
-- Computes buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample.
+- Computes selected-window buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample. Missing required USD values make the affected flow unavailable rather than zero.
 - Flags same-token / same-direction clusters with at least 3 distinct wallets within 30 minutes.
 - Shows missing fields as unavailable rather than inventing zeros.
 - Caches the same query for 45 seconds by default.
