@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>IZI Smart Wallet Radar</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="IZI Smart Wallet Radar">
+        <span class="brand-mark">IZI</span>
+        <span class="brand-copy"><strong>PROJECT IZI</strong><small>ON-CHAIN INTELLIGENCE</small></span>
+      </a>
+
+      <div class="side-label">SCREENER</div>
+      <nav class="side-nav" aria-label="Primary navigation">
+        <button class="side-link active" data-tab="monitor"><span class="nav-icon">◫</span> Monitor</button>
+        <button class="side-link" data-tab="wallets"><span class="nav-icon">◎</span> Wallet ranking</button>
+        <button class="side-link" data-tab="clusters"><span class="nav-icon">⌘</span> Flow clusters</button>
+      </nav>
+
+      <div class="side-label">DATA SOURCE</div>
+      <div class="source-card">
+        <div class="source-top"><span class="status-dot" id="source-dot"></span><strong id="source-status">Checking GMGN…</strong></div>
+        <p id="source-detail">Read-only connection status</p>
+        <span class="source-pill">GMGN OFFICIAL CLI</span>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="read-only-note"><span>◈</span><div><strong>READ-ONLY MODE</strong><small>No wallet signing or trades</small></div></div>
+        <small class="version">IZI Smart Wallet Radar · MVP</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb"><span>PROJECT IZI</span><b>/</b><strong>SMART WALLET RADAR</strong></div>
+        <div class="top-actions">
+          <span class="chain-chip"><i></i><span id="chain-label">Solana</span></span>
+          <button class="icon-button" id="refresh-button" type="button" title="Refresh data" aria-label="Refresh data">↻</button>
+          <span class="local-badge">LOCAL SCREENING</span>
+        </div>
+      </header>
+
+      <section class="page-heading">
+        <div>
+          <div class="eyebrow">ON-CHAIN WALLET INTELLIGENCE <span class="live-dot"></span></div>
+          <h1>Smart Wallet <em>Radar</em></h1>
+          <p class="subheading">Temukan wallet berkinerja baik, baca arus transaksi, dan deteksi konvergensi sebelum menjadi ramai.</p>
+        </div>
+        <div class="heading-meta">
+          <span class="meta-label">LAST UPDATE</span>
+          <strong id="last-update">—</strong>
+          <span class="meta-hint" id="cache-status">Menunggu sumber data</span>
+        </div>
+      </section>
+
+      <section class="filter-bar" aria-label="Screening filters">
+        <label>CHAIN
+          <select id="chain-select">
+            <option value="sol">Solana</option>
+            <option value="bsc">BNB Chain</option>
+            <option value="base">Base</option>
+            <option value="eth">Ethereum</option>
+          </select>
+        </label>
+        <label>WALLET SOURCE
+          <select id="category-select">
+            <option value="smartdegen">Smart Degen</option>
+            <option value="kol">KOL / Renowned</option>
+          </select>
+        </label>
+        <label>PERFORMANCE
+          <select id="period-select">
+            <option value="7d">7 days</option>
+            <option value="30d">30 days</option>
+          </select>
+        </label>
+        <label>FLOW WINDOW
+          <select id="window-select">
+            <option value="1m">1 minute</option>
+            <option value="5m">5 minutes</option>
+            <option value="1h" selected>1 hour</option>
+            <option value="6h">6 hours</option>
+            <option value="24h">24 hours</option>
+          </select>
+        </label>
+        <button class="primary-button" id="apply-button" type="button"><span>⌕</span> Apply filters</button>
+      </section>
+
+      <div class="notice info-notice" id="coverage-note">
+        <span class="notice-icon">ⓘ</span>
+        <span>Data live belum dimuat. Flow dan cluster dihitung dari trade records GMGN yang dikembalikan; hasil tidak mewakili seluruh transaksi on-chain.</span>
+      </div>
+      <div class="notice error-notice hidden" id="error-notice" role="alert"></div>
+
+      <section class="metric-grid" aria-label="Summary metrics">
+        <article class="metric-card">
+          <div class="metric-label">WALLETS OBSERVED <span>◉</span></div>
+          <div class="metric-value" id="metric-wallets">—</div>
+          <div class="metric-foot">Distinct maker addresses</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">TRADE EVENTS <span>⌁</span></div>
+          <div class="metric-value" id="metric-trades">—</div>
+          <div class="metric-foot">Latest records returned by GMGN</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">NET SMART FLOW <span>↗</span></div>
+          <div class="metric-value" id="metric-flow">—</div>
+          <div class="metric-foot">Buy USD minus sell USD · selected window</div>
+        </article>
+        <article class="metric-card accent-card">
+          <div class="metric-label">STRONG CLUSTERS <span>⌘</span></div>
+          <div class="metric-value" id="metric-clusters">—</div>
+          <div class="metric-foot">≥3 distinct wallets · same token & side · 30m</div>
+        </article>
+      </section>
+
+      <section class="workspace">
+        <div class="section-tabs" role="tablist" aria-label="Screener views">
+          <button class="view-tab active" data-tab="monitor" role="tab" aria-selected="true">Monitor <span id="token-count">—</span></button>
+          <button class="view-tab" data-tab="wallets" role="tab" aria-selected="false">Wallet ranking <span id="wallet-count">—</span></button>
+          <button class="view-tab" data-tab="clusters" role="tab" aria-selected="false">Flow clusters <span id="cluster-count">—</span></button>
+        </div>
+
+        <section class="view-panel active" id="panel-monitor">
+          <div class="panel-heading">
+            <div><h2>Smart Net Inflow</h2><p>Token dengan arus beli bersih terbesar dari wallet GMGN yang terpantau.</p></div>
+            <span class="derived-tag">DERIVED FROM TRADE FEED</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th class="align-left">TOKEN</th>
+                <th>BUY FLOW</th>
+                <th>SELL FLOW</th>
+                <th>NET FLOW</th>
+                <th>WALLETS</th>
+                <th>BUY / SELL TX</th>
+                <th>LAST ACTIVITY</th>
+              </tr></thead>
+              <tbody id="token-rows"><tr><td colspan="7" class="empty-cell">Menunggu data GMGN…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="panel-heading activity-heading">
+            <div><h2>Latest Smart Wallet Activity</h2><p>Transaksi terbaru dalam jendela waktu yang dipilih.</p></div>
+            <span class="subtle-counter" id="activity-count">0 events</span>
+          </div>
+          <div class="activity-list" id="activity-list"><div class="empty-state">Belum ada aktivitas yang dimuat.</div></div>
+        </section>
+
+        <section class="view-panel" id="panel-wallets">
+          <div class="panel-heading">
+            <div><h2>Wallet Performance</h2><p>Statistik GMGN periode terpilih; ranking bukan skor resmi GMGN.</p></div>
+            <span class="derived-tag">GMGN WALLET STATS</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th class="align-left">WALLET</th>
+                <th>REALIZED P&L</th>
+                <th>WIN RATE</th>
+                <th>PNL / COST</th>
+                <th>BUYS / SELLS</th>
+                <th>OBSERVED VOL.</th>
+                <th>LAST ACTIVE</th>
+              </tr></thead>
+              <tbody id="wallet-rows"><tr><td colspan="7" class="empty-cell">Menunggu statistik wallet…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="table-footnote">Wallet stats hanya diperkaya untuk maksimum 40 address per refresh pada MVP. Nilai yang tidak dikembalikan GMGN ditampilkan sebagai “—”, bukan dianggap nol.</p>
+        </section>
+
+        <section class="view-panel" id="panel-clusters">
+          <div class="panel-heading">
+            <div><h2>Convergence Signals</h2><p>Beberapa wallet berbeda membeli atau menjual token yang sama dalam 30 menit.</p></div>
+            <span class="signal-tag">STRONG ≥ 3 WALLETS</span>
+          </div>
+          <div class="cluster-grid" id="cluster-grid"><div class="empty-state">Belum ada cluster yang memenuhi ambang.</div></div>
+        </section>
+      </section>
+
+      <footer class="footer">
+        <span>IZI SMART WALLET RADAR · READ-ONLY RESEARCH TOOL</span>
+        <span>Not an execution system · Verify contract risk before acting</span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
