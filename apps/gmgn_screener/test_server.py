@@ -48,6 +48,18 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(result[0]["wallet_count"], 4)
         self.assertEqual(result[0]["buyer_count"], 3)
         self.assertEqual(result[0]["seller_count"], 1)
+        self.assertAlmostEqual(result[0]["buy_pressure_pct"], 88.89, places=2)
+        self.assertTrue(result[0]["flow_accumulation_candidate"])
+
+    def test_accumulation_candidate_requires_three_distinct_buyers(self):
+        trades = [
+            self.trade("w1", "buy", 100, self.now - 100),
+            self.trade("w2", "buy", 80, self.now - 80),
+            self.trade("w3", "sell", 10, self.now - 60),
+        ]
+        result = SERVER.aggregate_tokens(trades, self.now, 3600)[0]
+        self.assertEqual(result["buyer_count"], 2)
+        self.assertFalse(result["flow_accumulation_candidate"])
 
     def test_cluster_requires_three_distinct_wallets_same_side(self):
         trades = [
