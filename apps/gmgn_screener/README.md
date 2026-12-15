@@ -1,0 +1,73 @@
+# IZI Smart Wallet Radar (GMGN)
+
+Independent, read-only wallet screener for PROJECT IZI. It uses GMGN's official CLI/OpenAPI query capabilities and computes transparent token-flow and wallet-cluster summaries. It is not affiliated with GMGN and does not reproduce GMGN's proprietary source or exact scoring formulas.
+
+## Requirements
+
+- Python 3.11+
+- Node.js / npm (to install the official GMGN CLI)
+- A GMGN API Key configured locally
+- IPv4 outbound connectivity (GMGN documents that its API/agent integration does not support IPv6)
+
+## Local setup
+
+1. Install the official CLI:
+
+   `npm install -g gmgn-cli`
+
+2. Configure your GMGN API Key locally. Run this in your own terminal and enter it through the CLI's hidden input:
+
+   `gmgn-cli config --apply`
+
+3. Verify configuration:
+
+   `gmgn-cli config --check`
+
+4. Start the local screener from the repository root:
+
+   `python apps/gmgn_screener/server.py`
+
+5. Open:
+
+   `http://127.0.0.1:8787`
+
+The server binds to loopback (127.0.0.1) by default. Do not expose it publicly without adding authentication, TLS, rate-limits and a reviewed deployment design.
+
+## What the MVP does
+
+- Reads GMGN public Smart Money (`track smartmoney`) or KOL (`track kol`) activity.
+- Enriches up to 40 distinct wallet addresses with GMGN stats for the selected 7d / 30d period.
+- Computes buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample.
+- Flags same-token / same-direction clusters with at least 3 distinct wallets within 30 minutes.
+- Shows missing fields as unavailable rather than inventing zeros.
+- Caches the same query for 45 seconds by default.
+
+## Configuration
+
+Optional local environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IZI_GMGN_HOST` | `127.0.0.1` | Bind address; keep loopback for local use |
+| `IZI_GMGN_PORT` | `8787` | Local HTTP port |
+| `GMGN_CLI_BIN` | `gmgn-cli` | CLI executable |
+| `GMGN_TIMEOUT_SECONDS` | `35` | Per-command timeout |
+| `GMGN_CACHE_TTL_SECONDS` | `45` | Local cache TTL |
+
+The GMGN API Key is configured in the CLI's local config. It is not accepted by the web form, not passed as a command-line argument, and must never be committed. This screen uses query-only endpoints: no GMGN private key is needed. No wallet signing or trading endpoints are present.
+
+## Tests
+
+Run the offline helper tests:
+
+`python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v`
+
+The tests use synthetic in-memory records only; they do not contact GMGN or a blockchain.
+
+## Known limitations
+
+- GMGN returns a limited trade feed (MVP requests at most 200 records).
+- Wallet stats enrichment is capped at 40 addresses per refresh.
+- Token net flow is an IZI-derived sum over records returned by GMGN, not GMGN's exact proprietary `S-Flow` metric and not a complete on-chain index.
+- Live connection, API-plan quota, market data freshness and profile field availability depend on GMGN.
+- The browser-automation inspection of GMGN dynamic controls remains incomplete; see `docs/GMGN-SMART-WALLET-SCREENER.md`.
