@@ -130,6 +130,27 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(result["sell_volume_usd"], 25.0)
         self.assertEqual(result["net_flow_usd"], 95.0)
 
+    def test_wallet_quality_score_is_transparent_and_covered(self):
+        profile = {
+            "pnl": 0.5,
+            "winrate": 0.6,
+            "realized_profit": 100,
+            "buy_count": 15,
+            "sell_count": 15,
+        }
+        created_at = int(SERVER.time.time()) - 200 * 86400
+        result = SERVER.wallet_quality(profile, 20, created_at)
+        self.assertEqual(result["grade"], "A")
+        self.assertEqual(result["coverage_pct"], 100.0)
+        self.assertEqual(result["score"], 82.5)
+        self.assertIn("not GMGN score", result["method"])
+
+    def test_wallet_quality_withholds_score_when_data_coverage_is_low(self):
+        result = SERVER.wallet_quality({"realized_profit": 10}, 0, None)
+        self.assertIsNone(result["score"])
+        self.assertEqual(result["grade"], "INSUFFICIENT")
+        self.assertEqual(result["coverage_pct"], 15.0)
+
     def test_local_daily_budget_blocks_second_full_refresh(self):
         original_path = SERVER.QUOTA_STATE_PATH
         original_limit = SERVER.DAILY_BUDGET_UNITS
