@@ -40,6 +40,7 @@ The server binds to loopback (127.0.0.1) by default. Do not expose it publicly w
 - Computes selected-window buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample. Missing required USD values make the affected flow unavailable rather than zero.
 - Flags same-token / same-direction clusters with at least 3 distinct wallets within 30 minutes.
 - Shows missing fields as unavailable rather than inventing zeros.
+- Adds a transparent IZI wallet-quality heuristic (0–100) with explicit data coverage; this is not GMGN's score and is withheld when less than 50% of weighted inputs are available.
 - Uses manual refresh only; opening the page does not consume GMGN query quota.
 - Uses a conservative local daily budget of 4 estimated route-weight units (one track query + one wallet-stats query) and a 15-minute cache. This is a local safety ceiling, not a statement of GMGN's actual daily quota.
 
