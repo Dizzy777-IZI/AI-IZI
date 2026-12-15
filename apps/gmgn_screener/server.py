@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import time
+import threading
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -22,7 +23,13 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 CLI = os.environ.get("GMGN_CLI_BIN", "gmgn-cli")
 TIMEOUT = int(os.environ.get("GMGN_TIMEOUT_SECONDS", "35"))
-CACHE_TTL = int(os.environ.get("GMGN_CACHE_TTL_SECONDS", "45"))
+CACHE_TTL = int(os.environ.get("GMGN_CACHE_TTL_SECONDS", "900"))
+# Conservative local budget: one full refresh (track=1 + wallet_stats=3)
+# per UTC day by default. This is a local safety ceiling, NOT GMGN's published
+# daily quota. Override only after checking the active GMGN plan.
+DAILY_BUDGET_UNITS = max(1, int(os.environ.get("GMGN_DAILY_BUDGET_UNITS", "4")))
+QUOTA_STATE_PATH = ROOT / ".gmgn_quota_state.json"
+QUOTA_LOCK = threading.Lock()
 CACHE: dict[str, tuple[float, dict]] = {}
 WINDOWS = {"1m": 60, "5m": 300, "1h": 3600, "6h": 21600, "24h": 86400}
 CHAINS = {"sol", "bsc", "base", "eth"}
@@ -375,7 +382,39 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
     return wallets
 
 
+def reserve_daily_budget(units: int = 4) -> dict:
+    """Reserve estimated GMGN route-weight units once per UTC day.
+
+    Local conservative guard only; it does not know the provider's account usage.
+    Reserve before network calls so failures/429s cannot cause retry storms.
+    """
+    today = datetime.now(timezone.utc).date().isoformat()
+    with QUOTA_LOCK:
+        state = {"date_utc": today, "used_units": 0}
+        try:
+            loaded = json.loads(QUOTA_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and loaded.get("date_utc") == today:
+                state["used_units"] = max(0, int(loaded.get("used_units", 0)))
+        except (OSError, ValueError, TypeError):
+            pass
+        remaining = DAILY_BUDGET_UNITS - state["used_units"]
+        if units > remaining:
+            raise GMGNError(
+                "Batas aman lokal GMGN untuk hari UTC ini sudah tercapai. "
+                "Tunggu reset harian atau tinjau paket/kuota GMGN sebelum menaikkan batas.",
+                "GMGN_LOCAL_DAILY_BUDGET", 429
+            )
+        state["used_units"] += units
+        temporary = QUOTA_STATE_PATH.with_suffix(".tmp")
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        temporary.replace(QUOTA_STATE_PATH)
+        return {"date_utc": today, "used_units": state["used_units"],
+                "limit_units": DAILY_BUDGET_UNITS,
+                "remaining_units": DAILY_BUDGET_UNITS - state["used_units"]}
+
+
 def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
+    budget = reserve_daily_budget(4)
     now = int(time.time())
     trades = smartmoney_trades(chain, category)
     stats_error = None
@@ -407,6 +446,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
         "window": window,
         "window_seconds": WINDOWS[window],
         "updated_at": now,
+        "local_quota_guard": budget,
         "coverage": {
             "trade_records_returned": len(trades),
             "wallet_profiles_enriched": len(stats),
