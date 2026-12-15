@@ -28,6 +28,10 @@ jobs:
           python -m pip_audit --local --skip-editable --progress-spinner off
       - name: Compile source and tests
         run: python -m compileall -q src tests
+      - name: Compile GMGN screener and run offline aggregation tests
+        run: |
+          python -m compileall -q apps/gmgn_screener
+          python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
       - name: Run complete offline test suite
         env:
           PYTHONPATH: src
