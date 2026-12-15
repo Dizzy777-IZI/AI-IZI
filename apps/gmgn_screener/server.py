@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Local, read-only GMGN smart-wallet screener for PROJECT IZI.
+
+The server binds to loopback by default. It invokes the official gmgn-cli;
+it never accepts or stores private keys and exposes no trading endpoints.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from collections import defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+CLI = os.environ.get("GMGN_CLI_BIN", "gmgn-cli")
+TIMEOUT = int(os.environ.get("GMGN_TIMEOUT_SECONDS", "35"))
+CACHE_TTL = int(os.environ.get("GMGN_CACHE_TTL_SECONDS", "45"))
+CACHE: dict[str, tuple[float, dict]] = {}
+WINDOWS = {"1m": 60, "5m": 300, "1h": 3600, "6h": 21600, "24h": 86400}
+CHAINS = {"sol", "bsc", "base", "eth"}
+CATEGORIES = {"smartdegen": "smartmoney", "kol": "kol"}
+PERIODS = {"7d", "30d"}
+
+
+class GMGNError(RuntimeError):
+    def __init__(self, message: str, code: str = "GMGN_ERROR", status: int = 502):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def dec(value) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def number(value) -> float | None:
+    parsed = dec(value)
+    return float(parsed) if parsed is not None else None
+
+
+def first(mapping: dict, *keys, default=None):
+    for key in keys:
+        value = mapping.get(key)
+        if value is not None:
+            return value
+    return default
+
+
+def unwrap(payload):
+    if isinstance(payload, dict) and "data" in payload:
+        return payload["data"]
+    return payload
+
+
+def rows(payload, *keys) -> list[dict]:
+    value = unwrap(payload)
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if isinstance(value, dict):
+        for key in keys:
+            candidate = value.get(key)
+            if isinstance(candidate, list):
+                return [item for item in candidate if isinstance(item, dict)]
+    return []
+
+
+def cli_json(arguments: list[str]) -> object:
+    if not shutil.which(CLI):
+        raise GMGNError(
+            "GMGN CLI belum terpasang. Jalankan: npm install -g gmgn-cli",
+            "GMGN_CLI_MISSING", 503
+        )
+    try:
+        completed = subprocess.run(
+            [CLI, *arguments],
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+            check=False,
+            shell=False,
+            env=os.environ.copy(),
+        )
+    except subprocess.TimeoutExpired:
+        raise GMGNError("Permintaan GMGN melewati batas waktu. Coba lagi nanti.", "GMGN_TIMEOUT", 504)
+    except OSError:
+        raise GMGNError("GMGN CLI tidak dapat dijalankan.", "GMGN_CLI_ERROR", 503)
+
+    if completed.returncode != 0:
+        # Do not return raw stderr: provider messages may contain configuration details.
+        text = (completed.stderr or completed.stdout or "").lower()
+        if "rate_limit" in text or "429" in text:
+            raise GMGNError(
+                "GMGN membatasi frekuensi permintaan. Hentikan refresh dan tunggu cooldown provider.",
+                "GMGN_RATE_LIMIT", 429
+            )
+        if "api_key" in text or "config" in text or "auth_key" in text:
+            raise GMGNError(
+                "GMGN API Key belum terkonfigurasi atau tidak valid. Konfigurasikan lewat gmgn-cli config --apply pada mesin ini.",
+                "GMGN_NOT_CONFIGURED", 503
+            )
+        raise GMGNError("GMGN menolak permintaan. Periksa konfigurasi CLI dan coba lagi.", "GMGN_UPSTREAM_ERROR", 502)
+
+    output = completed.stdout.strip()
+    if not output:
+        raise GMGNError("GMGN mengembalikan respons kosong.", "GMGN_EMPTY_RESPONSE", 502)
+    # CLI --raw should produce JSON. Accept leading CLI banners without logging them.
+    start_candidates = [i for i in (output.find("{"), output.find("[")) if i >= 0]
+    if not start_candidates:
+        raise GMGNError("Respons GMGN bukan JSON yang dikenali.", "GMGN_BAD_JSON", 502)
+    try:
+        return json.loads(output[min(start_candidates):])
+    except json.JSONDecodeError:
+        raise GMGNError("Respons GMGN tidak dapat dibaca sebagai JSON.", "GMGN_BAD_JSON", 502)
+
+
+def timestamp_seconds(value) -> int | None:
+    parsed = number(value)
+    if parsed is None:
+        return None
+    if parsed > 10_000_000_000:
+        parsed /= 1000
+    return int(parsed)
+
+
+def normalise_trade(item: dict, category: str) -> dict | None:
+    maker_info = item.get("maker_info") or {}
+    token = item.get("base_token") or item.get("token") or {}
+    address = first(item, "maker", "wallet_address") or first(maker_info, "address")
+    token_address = first(item, "base_address", "token_address") or first(token, "address", "token_address")
+    if not address or not token_address:
+        return None
+    side = str(item.get("side", "")).lower()
+    if side not in {"buy", "sell"}:
+        return None
+    tags = maker_info.get("tags") or []
+    if not isinstance(tags, list):
+        tags = []
+    return {
+        "wallet": str(address),
+        "wallet_name": first(maker_info, "name", "twitter_name", default=""),
+        "twitter": first(maker_info, "twitter_username", default=""),
+        "tags": [str(tag) for tag in tags],
+        "token_address": str(token_address),
+        "symbol": str(first(token, "symbol", default="UNKNOWN")),
+        "token_name": str(first(token, "name", default="")),
+        "token_created_at": timestamp_seconds(first(token, "token_create_time", "token_open_time")),
+        "side": side,
+        "amount_usd": number(first(item, "amount_usd", "cost_usd")),
+        "price_usd": number(item.get("price_usd")),
+        "timestamp": timestamp_seconds(item.get("timestamp")),
+        "is_open_or_close": item.get("is_open_or_close"),
+        "tx_hash": first(item, "transaction_hash", "tx_hash", default=""),
+        "category": category,
+    }
+
+
+def smartmoney_trades(chain: str, category: str, limit: int = 200) -> list[dict]:
+    route = CATEGORIES[category]
+    payload = cli_json(["track", route, "--chain", chain, "--limit", str(limit), "--raw"])
+    raw_rows = rows(payload, "list", "records", "trades")
+    result = []
+    for item in raw_rows:
+        trade = normalise_trade(item, category)
+        if trade:
+            result.append(trade)
+    return result
+
+
+def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[dict]:
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for trade in trades:
+        ts = trade.get("timestamp")
+        if ts is not None and now - window_seconds <= ts <= now:
+            grouped[trade["token_address"]].append(trade)
+
+    output = []
+    for address, items in grouped.items():
+        buys = [item for item in items if item["side"] == "buy"]
+        sells = [item for item in items if item["side"] == "sell"]
+        buy_usd = sum((dec(item["amount_usd"]) or Decimal(0) for item in buys), Decimal(0))
+        sell_usd = sum((dec(item["amount_usd"]) or Decimal(0) for item in sells), Decimal(0))
+        net = buy_usd - sell_usd
+        makers = {item["wallet"] for item in items}
+        buy_makers = {item["wallet"] for item in buys}
+        sell_makers = {item["wallet"] for item in sells}
+        first_item = items[0]
+        output.append({
+            "address": address,
+            "symbol": first_item["symbol"],
+            "name": first_item["token_name"],
+            "token_created_at": first_item["token_created_at"],
+            "buy_usd": float(buy_usd),
+            "sell_usd": float(sell_usd),
+            "net_flow_usd": float(net),
+            "buy_count": len(buys),
+            "sell_count": len(sells),
+            "wallet_count": len(makers),
+            "buyer_count": len(buy_makers),
+            "seller_count": len(sell_makers),
+            "last_trade_at": max((item["timestamp"] or 0) for item in items),
+        })
+    return sorted(output, key=lambda item: item["net_flow_usd"], reverse=True)
+
+
+def cluster_signals(trades: list[dict], now: int, window_seconds: int = 1800) -> list[dict]:
+    grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for trade in trades:
+        ts = trade.get("timestamp")
+        if ts is not None and now - window_seconds <= ts <= now:
+            grouped[(trade["token_address"], trade["side"])].append(trade)
+
+    signals = []
+    for (address, side), items in grouped.items():
+        makers = {item["wallet"] for item in items}
+        if len(makers) >= 3:
+            signals.append({
+                "address": address,
+                "symbol": items[0]["symbol"],
+                "side": side,
+                "wallet_count": len(makers),
+                "trade_count": len(items),
+                "volume_usd": sum((item["amount_usd"] or 0) for item in items),
+                "first_trade_at": min(item["timestamp"] for item in items),
+                "last_trade_at": max(item["timestamp"] for item in items),
+                "strength": "STRONG",
+            })
+    return sorted(signals, key=lambda item: (item["wallet_count"], item["volume_usd"]), reverse=True)
+
+
+def query_wallet_stats(chain: str, wallets: list[str], period: str) -> dict[str, dict]:
+    if not wallets:
+        return {}
+    # Batch to reduce API calls and stay well below the documented 100-wallet profits limit.
+    stats_by_wallet: dict[str, dict] = {}
+    for offset in range(0, min(len(wallets), 40), 40):
+        batch = wallets[offset:offset + 40]
+        command = ["portfolio", "stats", "--chain", chain]
+        for wallet in batch:
+            command.extend(["--wallet", wallet])
+        command.extend(["--period", period, "--raw"])
+        payload = unwrap(cli_json(command))
+        if isinstance(payload, dict):
+            if first(payload, "wallet_address", "address"):
+                result_rows = [payload]
+            else:
+                result_rows = [value for value in payload.values() if isinstance(value, dict)]
+        elif isinstance(payload, list):
+            result_rows = [value for value in payload if isinstance(value, dict)]
+        else:
+            result_rows = []
+
+        for index, item in enumerate(result_rows):
+            address = first(item, "wallet_address", "address")
+            if not address and len(result_rows) == len(batch):
+                address = batch[index]
+            if address:
+                stats_by_wallet[str(address)] = item
+    return stats_by_wallet
+
+
+def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for trade in trades:
+        grouped[trade["wallet"]].append(trade)
+
+    wallets = []
+    for address, items in grouped.items():
+        profile = stats.get(address, {})
+        common = profile.get("common") or {}
+        buys = [item for item in items if item["side"] == "buy"]
+        sells = [item for item in items if item["side"] == "sell"]
+        wallets.append({
+            "address": address,
+            "name": items[0]["wallet_name"] or first(common, "name", "twitter_username", default=""),
+            "twitter": items[0]["twitter"] or common.get("twitter_username", ""),
+            "tags": sorted({tag for item in items for tag in item["tags"]} or set(common.get("tags") or [])),
+            "wallet_created_at": timestamp_seconds(common.get("created_at")),
+            "observed_buys": len(buys),
+            "observed_sells": len(sells),
+            "observed_volume_usd": sum((item["amount_usd"] or 0) for item in items),
+            "last_active_at": max((item["timestamp"] or 0) for item in items),
+            "winrate": number(profile.get("winrate")),
+            "pnl_ratio": number(profile.get("pnl")),
+            "realized_profit_usd": number(profile.get("realized_profit")),
+            "unrealized_profit_usd": number(profile.get("unrealized_profit")),
+            "total_cost_usd": number(profile.get("total_cost")),
+            "buy_count_7d_or_period": number(profile.get("buy_count")),
+            "sell_count_7d_or_period": number(profile.get("sell_count")),
+            "stats_period": "available" if profile else "unavailable",
+        })
+    wallets.sort(
+        key=lambda item: (
+            item["realized_profit_usd"] is not None,
+            item["realized_profit_usd"] if item["realized_profit_usd"] is not None else -1e30,
+            item["winrate"] if item["winrate"] is not None else -1,
+        ),
+        reverse=True,
+    )
+    return wallets
+
+
+def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
+    now = int(time.time())
+    trades = smartmoney_trades(chain, category)
+    stats_error = None
+    wallet_addresses = list(dict.fromkeys(trade["wallet"] for trade in trades))[:40]
+    try:
+        stats = query_wallet_stats(chain, wallet_addresses, period)
+    except GMGNError as exc:
+        stats = {}
+        stats_error = {"code": exc.code, "message": str(exc)}
+    wallets = build_wallets(trades, stats)
+    token_rows = aggregate_tokens(trades, now, WINDOWS[window])
+    clusters = cluster_signals(trades, now)
+    buys = [trade for trade in trades if trade["side"] == "buy"]
+    sells = [trade for trade in trades if trade["side"] == "sell"]
+    recent = sorted(
+        [trade for trade in trades if trade["timestamp"] and trade["timestamp"] >= now - WINDOWS[window]],
+        key=lambda item: item["timestamp"],
+        reverse=True,
+    )[:100]
+    return {
+        "source": "GMGN official CLI/OpenAPI",
+        "read_only": True,
+        "chain": chain,
+        "category": category,
+        "period": period,
+        "window": window,
+        "window_seconds": WINDOWS[window],
+        "updated_at": now,
+        "coverage": {
+            "trade_records_returned": len(trades),
+            "wallet_profiles_enriched": len(stats),
+            "wallet_profile_cap": 40,
+            "note": "Token flows and clusters are derived from the latest returned GMGN smart-money trade records; this is not a complete chain-wide ledger.",
+        },
+        "summary": {
+            "wallets_observed": len({trade["wallet"] for trade in trades}),
+            "trades_observed": len(trades),
+            "buy_volume_usd": sum((trade["amount_usd"] or 0) for trade in buys),
+            "sell_volume_usd": sum((trade["amount_usd"] or 0) for trade in sells),
+            "net_flow_usd": sum((trade["amount_usd"] or 0) * (1 if trade["side"] == "buy" else -1) for trade in trades),
+            "strong_clusters": len(clusters),
+        },
+        "wallets": wallets,
+        "tokens": token_rows,
+        "clusters": clusters,
+        "activity": recent,
+        "stats_error": stats_error,
+    }
+
+
+def cached_monitor(chain: str, category: str, period: str, window: str) -> dict:
+    key = f"{chain}:{category}:{period}:{window}"
+    now = time.time()
+    cached = CACHE.get(key)
+    if cached and now - cached[0] < CACHE_TTL:
+        response = dict(cached[1])
+        response["cached"] = True
+        return response
+    response = get_monitor(chain, category, period, window)
+    response["cached"] = False
+    CACHE[key] = (now, response)
+    return response
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(STATIC), **kwargs)
+
+    def log_message(self, fmt, *args):
+        # Keep local logs free of query strings that might contain wallet addresses.
+        super().log_message(fmt, *args)
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        super().end_headers()
+
+    def send_json(self, data: dict, status: int = 200):
+        body = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/health":
+            configured = False
+            cli_available = shutil.which(CLI) is not None
+            if cli_available:
+                try:
+                    check = subprocess.run([CLI, "config", "--check"], capture_output=True, text=True, timeout=8, check=False, shell=False)
+                    configured = check.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    configured = False
+            return self.send_json({
+                "ok": True,
+                "read_only": True,
+                "cli_available": cli_available,
+                "gmgn_configured": configured,
+                "private_key_required": False,
+                "message": "Query-only access uses GMGN API Key. No private key or trading permission is required."
+            })
+
+        if parsed.path == "/api/monitor":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            category = query.get("category", ["smartdegen"])[0].lower()
+            period = query.get("period", ["7d"])[0].lower()
+            window = query.get("window", ["1h"])[0].lower()
+            if chain not in CHAINS or category not in CATEGORIES or period not in PERIODS or window not in WINDOWS:
+                return self.send_json({"error": "Parameter tidak valid."}, 400)
+            try:
+                return self.send_json(cached_monitor(chain, category, period, window))
+            except GMGNError as exc:
+                return self.send_json({"error": str(exc), "code": exc.code, "read_only": True}, exc.status)
+            except Exception:
+                return self.send_json({"error": "Kesalahan internal saat membaca data GMGN.", "code": "INTERNAL_ERROR"}, 500)
+
+        if parsed.path.startswith("/api/"):
+            return self.send_json({"error": "Endpoint tidak ditemukan."}, 404)
+        if parsed.path == "/":
+            self.path = "/index.html"
+        return super().do_GET()
+
+
+def main():
+    host = os.environ.get("IZI_GMGN_HOST", "127.0.0.1")
+    port = int(os.environ.get("IZI_GMGN_PORT", "8787"))
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"IZI Smart Wallet Radar: http://{host}:{port}")
+    print("Read-only mode. No swap, copy-trade or wallet-signing routes are exposed.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
