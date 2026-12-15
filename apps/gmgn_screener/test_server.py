@@ -97,8 +97,62 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_missing_amount_is_not_fabricated(self):
         trade = self.trade("w1", "buy", None, self.now - 20)
         result = SERVER.aggregate_tokens([trade], self.now, 3600)
-        self.assertEqual(result[0]["buy_usd"], 0.0)
-        self.assertEqual(result[0]["net_flow_usd"], 0.0)
+        self.assertIsNone(result[0]["buy_usd"])
+        self.assertIsNone(result[0]["net_flow_usd"])
+        self.assertEqual(result[0]["unpriced_trade_count"], 1)
+
+    def test_summary_uses_selected_flow_window(self):
+        trades = [
+            self.trade("w1", "buy", 120, self.now - 100),
+            self.trade("w2", "sell", 25, self.now - 10),
+            self.trade("old", "buy", 500, self.now - 7200),
+        ]
+        result = SERVER.summarise_window(trades, self.now, 3600)
+        self.assertEqual(result["wallets_observed"], 2)
+        self.assertEqual(result["trades_observed"], 2)
+        self.assertEqual(result["buy_volume_usd"], 120.0)
+        self.assertEqual(result["sell_volume_usd"], 25.0)
+        self.assertEqual(result["net_flow_usd"], 95.0)
+
+    def test_smartdegen_category_requires_explicit_tag(self):
+        original = SERVER.cli_json
+        SERVER.cli_json = lambda args: {
+            "list": [
+                {
+                    "maker": "wallet-smart",
+                    "side": "buy",
+                    "base_address": "token-1",
+                    "amount_usd": "10",
+                    "timestamp": self.now,
+                    "maker_info": {"tags": ["smart_degen"]},
+                    "base_token": {"symbol": "SMART"},
+                },
+                {
+                    "maker": "wallet-whale",
+                    "side": "buy",
+                    "base_address": "token-2",
+                    "amount_usd": "20",
+                    "timestamp": self.now,
+                    "maker_info": {"tags": ["whale"]},
+                    "base_token": {"symbol": "WHALE"},
+                },
+                {
+                    "maker": "wallet-untagged",
+                    "side": "buy",
+                    "base_address": "token-3",
+                    "amount_usd": "30",
+                    "timestamp": self.now,
+                    "maker_info": {"tags": []},
+                    "base_token": {"symbol": "UNVERIFIED"},
+                },
+            ]
+        }
+        try:
+            result = SERVER.smartmoney_trades("sol", "smartdegen", limit=10)
+        finally:
+            SERVER.cli_json = original
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["wallet"], "wallet-smart")
 
 
 if __name__ == "__main__":
