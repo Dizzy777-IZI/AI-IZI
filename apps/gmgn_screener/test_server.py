@@ -76,6 +76,21 @@ class GMGNScreenerTests(unittest.TestCase):
         ]
         self.assertEqual(SERVER.cluster_signals(trades, self.now), [])
 
+    def test_cluster_sort_handles_missing_usd_volume(self):
+        trades = [
+            self.trade("a1", "buy", None, self.now - 120, address="token-a"),
+            self.trade("a2", "buy", None, self.now - 100, address="token-a"),
+            self.trade("a3", "buy", None, self.now - 80, address="token-a"),
+            self.trade("b1", "buy", 10, self.now - 120, address="token-b"),
+            self.trade("b2", "buy", 20, self.now - 100, address="token-b"),
+            self.trade("b3", "buy", 30, self.now - 80, address="token-b"),
+        ]
+        signals = SERVER.cluster_signals(trades, self.now)
+        self.assertEqual(len(signals), 2)
+        self.assertEqual(signals[0]["address"], "token-b")
+        self.assertEqual(signals[0]["volume_usd"], 60.0)
+        self.assertIsNone(signals[1]["volume_usd"])
+
     def test_normalise_trade_reads_smartmoney_wallet_and_token_fields(self):
         payload = {
             "maker": "wallet123",
