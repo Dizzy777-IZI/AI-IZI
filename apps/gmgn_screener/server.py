@@ -91,7 +91,13 @@ def cli_json(arguments: list[str]) -> object:
             timeout=TIMEOUT,
             check=False,
             shell=False,
-            env=os.environ.copy(),
+            # Keep query-only subprocesses isolated from any trading key that
+            # might exist in the caller's environment.
+            env={
+                key: value
+                for key, value in os.environ.items()
+                if key not in {"GMGN_PRIVATE_KEY", "GMGN_PRIVATE_KEY_PATH"}
+            },
         )
     except subprocess.TimeoutExpired:
         raise GMGNError("Permintaan GMGN melewati batas waktu. Coba lagi nanti.", "GMGN_TIMEOUT", 504)
@@ -174,9 +180,47 @@ def smartmoney_trades(chain: str, category: str, limit: int = 200) -> list[dict]
     result = []
     for item in raw_rows:
         trade = normalise_trade(item, category)
-        if trade:
-            result.append(trade)
+        if not trade:
+            continue
+        if category == "smartdegen":
+            # The GMGN public smart-money feed can carry multiple wallet tags.
+            # Keep this tab specific to the explicit smart_degen classification.
+            tags = {tag.lower().replace("-", "_") for tag in trade["tags"]}
+            if "smart_degen" not in tags:
+                continue
+        result.append(trade)
     return result
+
+
+def side_flow_usd(items: list[dict]) -> float | None:
+    """Return exact-side USD flow; None means at least one row lacks a USD amount."""
+    if not items:
+        return 0.0
+    amounts = [dec(item.get("amount_usd")) for item in items]
+    if any(amount is None for amount in amounts):
+        return None
+    return float(sum(amounts, Decimal(0)))
+
+
+def summarise_window(trades: list[dict], now: int, window_seconds: int) -> dict:
+    recent = [
+        trade for trade in trades
+        if trade.get("timestamp") is not None
+        and now - window_seconds <= trade["timestamp"] <= now
+    ]
+    buys = [trade for trade in recent if trade["side"] == "buy"]
+    sells = [trade for trade in recent if trade["side"] == "sell"]
+    buy_usd = side_flow_usd(buys)
+    sell_usd = side_flow_usd(sells)
+    net_usd = buy_usd - sell_usd if buy_usd is not None and sell_usd is not None else None
+    return {
+        "wallets_observed": len({trade["wallet"] for trade in recent}),
+        "trades_observed": len(recent),
+        "buy_volume_usd": buy_usd,
+        "sell_volume_usd": sell_usd,
+        "net_flow_usd": net_usd,
+        "unpriced_trades": sum(1 for trade in recent if dec(trade.get("amount_usd")) is None),
+    }
 
 
 def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[dict]:
@@ -190,9 +234,9 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
     for address, items in grouped.items():
         buys = [item for item in items if item["side"] == "buy"]
         sells = [item for item in items if item["side"] == "sell"]
-        buy_usd = sum((dec(item["amount_usd"]) or Decimal(0) for item in buys), Decimal(0))
-        sell_usd = sum((dec(item["amount_usd"]) or Decimal(0) for item in sells), Decimal(0))
-        net = buy_usd - sell_usd
+        buy_usd = side_flow_usd(buys)
+        sell_usd = side_flow_usd(sells)
+        net = buy_usd - sell_usd if buy_usd is not None and sell_usd is not None else None
         makers = {item["wallet"] for item in items}
         buy_makers = {item["wallet"] for item in buys}
         sell_makers = {item["wallet"] for item in sells}
@@ -202,9 +246,10 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
             "symbol": first_item["symbol"],
             "name": first_item["token_name"],
             "token_created_at": first_item["token_created_at"],
-            "buy_usd": float(buy_usd),
-            "sell_usd": float(sell_usd),
-            "net_flow_usd": float(net),
+            "buy_usd": buy_usd,
+            "sell_usd": sell_usd,
+            "net_flow_usd": net,
+            "unpriced_trade_count": sum(1 for item in items if dec(item.get("amount_usd")) is None),
             "buy_count": len(buys),
             "sell_count": len(sells),
             "wallet_count": len(makers),
@@ -212,7 +257,14 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
             "seller_count": len(sell_makers),
             "last_trade_at": max((item["timestamp"] or 0) for item in items),
         })
-    return sorted(output, key=lambda item: item["net_flow_usd"], reverse=True)
+    return sorted(
+        output,
+        key=lambda item: (
+            item["net_flow_usd"] is not None,
+            item["net_flow_usd"] if item["net_flow_usd"] is not None else float("-inf"),
+        ),
+        reverse=True,
+    )
 
 
 def cluster_signals(trades: list[dict], now: int, window_seconds: int = 1800) -> list[dict]:
@@ -325,10 +377,13 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
     wallets = build_wallets(trades, stats)
     token_rows = aggregate_tokens(trades, now, WINDOWS[window])
     clusters = cluster_signals(trades, now)
-    buys = [trade for trade in trades if trade["side"] == "buy"]
-    sells = [trade for trade in trades if trade["side"] == "sell"]
+    summary = summarise_window(trades, now, WINDOWS[window])
     recent = sorted(
-        [trade for trade in trades if trade["timestamp"] and trade["timestamp"] >= now - WINDOWS[window]],
+        [
+            trade for trade in trades
+            if trade.get("timestamp") is not None
+            and now - WINDOWS[window] <= trade["timestamp"] <= now
+        ],
         key=lambda item: item["timestamp"],
         reverse=True,
     )[:100]
@@ -348,11 +403,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
             "note": "Token flows and clusters are derived from the latest returned GMGN smart-money trade records; this is not a complete chain-wide ledger.",
         },
         "summary": {
-            "wallets_observed": len({trade["wallet"] for trade in trades}),
-            "trades_observed": len(trades),
-            "buy_volume_usd": sum((trade["amount_usd"] or 0) for trade in buys),
-            "sell_volume_usd": sum((trade["amount_usd"] or 0) for trade in sells),
-            "net_flow_usd": sum((trade["amount_usd"] or 0) * (1 if trade["side"] == "buy" else -1) for trade in trades),
+            **summary,
             "strong_clusters": len(clusters),
         },
         "wallets": wallets,
