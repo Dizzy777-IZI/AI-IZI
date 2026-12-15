@@ -1,0 +1,111 @@
+# IZI Smart Wallet Radar — GMGN Research Notes
+
+Status: MVP under development. This is an independent read-only screener inspired by publicly observable GMGN workflows. It is not affiliated with GMGN and does not copy GMGN source code, private assets, or internal APIs.
+
+## 1. Source inspection
+
+Inspected the supplied public URL:
+
+- `https://gmgn.ai/monitor?chain=sol&ref=emkfmN0S&tab=smartdegen`
+- Page title: `Monitor SOL | GMGN.AI`
+- Observed page labels in the fetched public content: `Track`, `Smart`, `KOL`, `SkyEye`, `P1`, `P2`, `P3`, `Smart Degen`, and `Smart Net Inflow`.
+- The visible table text exposed token rows with an `Age / TXs` heading and an `S-Flow / %` heading.
+- A dynamic browser session could not be used during this inspection because the browser-automation wallet had a negative balance. Sorting, hover states, tooltips, menu behavior, and live filter interactions are therefore **not verified**.
+
+We intentionally use descriptive labels and transparent formulas in IZI rather than claiming to reproduce the exact GMGN calculation behind `S-Flow / %`.
+
+## 2. GMGN concepts confirmed from first-party material
+
+Official GMGN documentation and the GMGNAI public `gmgn-skills` repository distinguish:
+
+- `follow-wallet`: wallets the API owner's GMGN account personally follows; user-specific and signed-auth.
+- `kol`: platform-tagged KOL / renowned wallets.
+- `smartmoney`: platform-tagged public smart-money / whale wallets. GMGN's skill describes Smart Money / `smart_degen` as wallets selected by GMGN's performance algorithm.
+
+The first MVP uses `track smartmoney` and `portfolio stats`. These are read-only query operations and require the GMGN API Key, not a private key. We do not use `follow-wallet`, wallet signing, swap, copy-trade, or trade execution endpoints.
+
+## 3. First-party data access path
+
+The MVP uses the official GMGN CLI, not scraped private endpoints:
+
+- `gmgn-cli track smartmoney --chain sol --limit 200 --raw`
+- `gmgn-cli track kol --chain sol --limit 200 --raw`
+- `gmgn-cli portfolio stats --chain sol --wallet <address> ... --period 7d --raw`
+- `gmgn-cli portfolio stats --chain sol --wallet <address> ... --period 30d --raw`
+
+Documented route weights:
+
+- `GET /v1/user/smartmoney`: weight 1
+- `GET /v1/user/kol`: weight 1
+- `GET /v1/user/wallet_stats`: weight 3
+
+GMGN documents plan-based rate limits (Free: 5 rate / 5 capacity; Plus: 20 / 20; Pro: 50 / 50). The local server caches results and batches wallet stats for up to 40 addresses per refresh. Do not spam refreshes after a 429 response.
+
+GMGN CLI configuration must be performed on the user's local machine using `gmgn-cli config --apply`; never paste the API Key into this repository or chat. The app does not request or use `GMGN_PRIVATE_KEY`.
+
+## 4. What IZI computes
+
+### Smart Net Inflow
+
+For the selected chain, category and time window:
+
+- Buy flow = sum of returned `amount_usd` for `side=buy`.
+- Sell flow = sum of returned `amount_usd` for `side=sell`.
+- Net flow = buy flow minus sell flow.
+- Unique wallets = count of distinct maker addresses.
+- Buy / sell TX = count of returned buy / sell trade records.
+
+This is an IZI-derived metric over the latest GMGN records returned by the API. It is **not** asserted to be GMGN's proprietary `S-Flow` calculation or a complete chain-wide ledger.
+
+### Wallet ranking
+
+Wallet rows combine observed activity with GMGN `portfolio stats` fields where returned:
+
+- `realized_profit`, `unrealized_profit`, `winrate`, `total_cost`, `buy_count`, `sell_count`, `pnl`.
+- `common.created_at` may be used as wallet-age context when present.
+- Missing values stay unavailable (`—`); they are never silently converted to zero.
+- The MVP does not claim an official GMGN ranking score. A future IZI score must be separately defined and labeled as our own heuristic.
+
+### Cluster signals
+
+A strong cluster is defined as at least 3 distinct smart-money maker addresses trading the same token in the same direction within 30 minutes. This criterion follows the public GMGN skill's convergence-signal guidance. It is a screening signal, not proof that the wallets are independent or coordinated.
+
+## 5. Important interpretation limits
+
+- The first MVP reads at most 200 recent trade records per refresh.
+- Wallet statistics are enriched for at most 40 distinct addresses per refresh.
+- A trade feed sample is not the complete history of every wallet.
+- GMGN's `is_open_or_close` field has command-specific semantics; do not assume the same meaning for `follow-wallet` and `smartmoney`.
+- Wallet labels are GMGN classifications, not guarantees of future profitability.
+- Realized P&L, win rate, and unrealized P&L are different measures and must remain separate.
+- Token flow can be affected by a partial result set, token transfers, wallet clustering, and changing prices.
+- No buy/sell recommendation is generated from a single wallet trade.
+
+## 6. MVP scope and safety
+
+Included:
+- SOL, BSC, Base and Ethereum chain selector (where GMGN supports the queried route).
+- Smart Degen / KOL public trade feed.
+- Derived token net-flow table.
+- Wallet performance table using returned stats.
+- 30-minute wallet convergence clusters.
+- Read-only local API and browser dashboard.
+
+Not included:
+- Private wallet import.
+- Seed phrase, private key or signing.
+- Swap, copy trade, order submission, or transaction execution.
+- Bypassing GMGN login, anti-bot, rate limits, or access controls.
+- Claiming real-time zero-latency data.
+
+## References
+
+- GMGN Agent API: https://docs.gmgn.ai/index/gmgn-agent-api
+- GMGN Smart Money tracking tutorial: https://docs.gmgn.ai/index/track-smart-money
+- GMGN Wallet Radar: https://docs.gmgn.ai/index/wallet-radar
+- GMGN Wallet detail page: https://docs.gmgn.ai/index/wallet-detail-page
+- GMGN Monitor Square / Follow: https://docs.gmgn.ai/index/follow-monitor-square-follow-watchlist
+- Official GMGN skills: https://github.com/GMGNAI/gmgn-skills
+- GMGN track skill: https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-track/SKILL.md
+- GMGN portfolio skill: https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-portfolio/SKILL.md
+- GMGN Callout OpenAPI: https://docs.gmgn.ai/index/gmgn-callout-openapi
