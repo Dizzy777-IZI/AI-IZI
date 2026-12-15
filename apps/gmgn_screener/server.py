@@ -341,6 +341,65 @@ def query_wallet_stats(chain: str, wallets: list[str], period: str) -> dict[str,
     return stats_by_wallet
 
 
+def wallet_quality(profile: dict, observed_trade_count: int, wallet_created_at: int | None) -> dict:
+    """Transparent IZI heuristic; never presented as GMGN's proprietary score.
+
+    Missing components are excluded from the denominator and reported through
+    coverage. Scores with less than 50% data coverage are withheld.
+    """
+    components: dict[str, float] = {}
+    weights = {"pnl_cost": 30.0, "winrate": 25.0, "realized_pnl_sign": 15.0,
+               "period_trade_sample": 10.0, "observed_trade_sample": 10.0,
+               "wallet_age": 10.0}
+
+    pnl_ratio = number(profile.get("pnl"))
+    if pnl_ratio is not None:
+        components["pnl_cost"] = max(0.0, min(30.0, (pnl_ratio + 1.0) * 15.0))
+
+    winrate = number(profile.get("winrate"))
+    if winrate is not None:
+        if winrate > 1.0 and winrate <= 100.0:
+            winrate /= 100.0
+        components["winrate"] = max(0.0, min(25.0, winrate * 25.0))
+
+    realized = number(profile.get("realized_profit"))
+    if realized is not None:
+        components["realized_pnl_sign"] = 15.0 if realized > 0 else (7.5 if realized == 0 else 0.0)
+
+    period_count_values = [number(profile.get("buy_count")), number(profile.get("sell_count"))]
+    if all(value is not None for value in period_count_values):
+        components["period_trade_sample"] = min(10.0, (sum(period_count_values) / 30.0) * 10.0)
+
+    if observed_trade_count is not None:
+        components["observed_trade_sample"] = min(10.0, (max(0, observed_trade_count) / 20.0) * 10.0)
+
+    if wallet_created_at is not None:
+        age_days = max(0.0, (time.time() - wallet_created_at) / 86400.0)
+        components["wallet_age"] = min(10.0, (age_days / 180.0) * 10.0)
+
+    available_weight = sum(weights[key] for key in components)
+    coverage = available_weight
+    score = (sum(components.values()) / available_weight * 100.0) if available_weight else None
+    if coverage < 50.0:
+        grade = "INSUFFICIENT"
+        score = None
+    elif score >= 80:
+        grade = "A"
+    elif score >= 65:
+        grade = "B"
+    elif score >= 50:
+        grade = "C"
+    else:
+        grade = "D"
+    return {
+        "score": round(score, 1) if score is not None else None,
+        "grade": grade,
+        "coverage_pct": round(coverage, 1),
+        "components": {key: round(value, 2) for key, value in components.items()},
+        "method": "IZI heuristic v1; not GMGN score; missing fields excluded",
+    }
+
+
 def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
     grouped: dict[str, list[dict]] = defaultdict(list)
     for trade in trades:
@@ -352,7 +411,14 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
         common = profile.get("common") or {}
         buys = [item for item in items if item["side"] == "buy"]
         sells = [item for item in items if item["side"] == "sell"]
+        observed_trade_count = len(items)
+        quality = wallet_quality(profile, observed_trade_count, timestamp_seconds(common.get("created_at")))
         wallets.append({
+            "quality_score": quality["score"],
+            "quality_grade": quality["grade"],
+            "quality_coverage_pct": quality["coverage_pct"],
+            "quality_components": quality["components"],
+            "quality_method": quality["method"],
             "address": address,
             "name": items[0]["wallet_name"] or first(common, "name", "twitter_username", default=""),
             "twitter": items[0]["twitter"] or common.get("twitter_username", ""),
