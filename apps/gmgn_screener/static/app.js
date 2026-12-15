@@ -135,9 +135,11 @@ async function checkHealth() {
 function renderSummary(data) {
   $("metric-wallets").textContent = Number(data.summary?.wallets_observed || 0).toLocaleString("en-US");
   $("metric-trades").textContent = Number(data.summary?.trades_observed || 0).toLocaleString("en-US");
-  const net = Number(data.summary?.net_flow_usd || 0);
+  const rawNet = data.summary?.net_flow_usd;
+  const net = rawNet === null || rawNet === undefined ? null : Number(rawNet);
   $("metric-flow").textContent = fmtUsd(net);
-  $("metric-flow").className = "metric-value " + (net >= 0 ? "positive" : "negative");
+  $("metric-flow").className = "metric-value " +
+    (net === null ? "" : (net >= 0 ? "positive" : "negative"));
   $("metric-clusters").textContent = Number(data.summary?.strong_clusters || 0).toLocaleString("en-US");
   $("token-count").textContent = data.tokens?.length ?? "0";
   $("wallet-count").textContent = data.wallets?.length ?? "0";
@@ -147,11 +149,17 @@ function renderSummary(data) {
   $("cache-status").textContent = data.cached ? "Cached result" : "Fresh API response";
   $("chain-label").textContent = ({ sol: "Solana", bsc: "BNB Chain", base: "Base", eth: "Ethereum" })[data.chain] || data.chain;
   const coverage = data.coverage || {};
+  const budget = data.local_quota_guard;
+  const budgetNote = budget
+    ? " Local safety budget: " + budget.used_units + "/" + budget.limit_units +
+      " units used today (UTC); " + budget.remaining_units + " remain."
+    : "";
   $("coverage-note").textContent =
     "GMGN returned " + (coverage.trade_records_returned ?? 0) +
     " trade records; wallet stats enriched for " + (coverage.wallet_profiles_enriched ?? 0) +
     " of up to " + (coverage.wallet_profile_cap ?? 40) +
-    " wallets. Net flow and clusters are derived from this returned sample, not a full on-chain ledger.";
+    " wallets. Net flow and clusters are derived from this returned sample, not a full on-chain ledger." +
+    budgetNote;
 }
 
 function renderTokens(tokens) {
@@ -348,10 +356,12 @@ $("window-select").addEventListener("change", loadMonitor);
 (async function boot() {
   const configured = await checkHealth();
   if (configured) {
-    await loadMonitor();
+    setError("GMGN siap. Data belum diminta; tekan Apply filters saat ingin memakai satu siklus kuota harian.");
+    showEmpty($("token-rows"), 7, "Tekan Apply filters untuk mengambil sampel GMGN.");
+    showEmpty($("wallet-rows"), 8, "Tekan Apply filters untuk mengambil sampel GMGN.");
   } else {
     setError("Untuk memuat data live, pasang gmgn-cli dan konfigurasikan API Key secara lokal. Website ini tidak menyediakan kolom untuk memasukkan secret.");
     showEmpty($("token-rows"), 7, "Belum terhubung ke GMGN.");
-    showEmpty($("wallet-rows"), 7, "Belum terhubung ke GMGN.");
+    showEmpty($("wallet-rows"), 8, "Belum terhubung ke GMGN.");
   }
 })();
