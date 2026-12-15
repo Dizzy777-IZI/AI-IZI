@@ -70,7 +70,23 @@ Wallet rows show wallet age when GMGN returns `common.created_at`, observed trad
 
 A strong cluster is defined as at least 3 distinct smart-money maker addresses trading the same token in the same direction within 30 minutes. This criterion follows the public GMGN skill's convergence-signal guidance. It is a screening signal, not proof that the wallets are independent or coordinated.
 
-## 5. Important interpretation limits
+## 5. IZI wallet-quality heuristic v1
+
+The wallet table now includes an independently defined 0–100 heuristic. It is not a GMGN score and must not be interpreted as a prediction of future returns.
+
+Weighted components when present:
+- PnL/cost ratio: 30 points.
+- Win rate: 25 points.
+- Sign of realized PnL: 15 points.
+- GMGN period trade sample: 10 points.
+- Trades observed in the current feed sample: 10 points.
+- Wallet age: 10 points.
+
+Missing components are excluded from the denominator and reported as coverage. If less than 50% of the weighted inputs are available, the score is withheld as INSUFFICIENT. The score is a ranking aid only; it does not establish wallet independence, strategy persistence, or future profitability.
+
+The selected 7d / 30d GMGN profile is a rolling period summary. It is not a complete transaction history or a historical equity curve. IZI must not call the difference between two rolling snapshots realized profit over the intervening interval. A proper profit-history view requires verified dated GMGN history records or a separately maintained daily snapshot series.
+
+## 6. Important interpretation limits
 
 - The first MVP reads at most 200 recent trade records per refresh.
 - Wallet statistics are enriched for at most 40 distinct addresses per refresh.
