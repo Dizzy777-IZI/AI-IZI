@@ -199,10 +199,16 @@ function renderTokens(tokens) {
 function renderWallets(wallets, chain) {
   const tbody = $("wallet-rows");
   tbody.replaceChildren();
-  if (!wallets?.length) return showEmpty(tbody, 8, "Belum ada wallet GMGN yang dikembalikan untuk filter ini.");
+  if (!wallets?.length) return showEmpty(tbody, 9, "Belum ada wallet GMGN yang dikembalikan untuk filter ini.");
   for (const wallet of wallets) {
     const tr = document.createElement("tr");
     tr.appendChild(makeWalletLink(chain, wallet.address));
+    const scoreText = wallet.quality_score === null || wallet.quality_score === undefined
+      ? "INSUFFICIENT · " + (wallet.quality_coverage_pct ?? 0) + "% data"
+      : wallet.quality_score.toFixed(1) + " / 100 · " + wallet.quality_grade +
+        " · " + wallet.quality_coverage_pct + "% data";
+    addCell(tr, scoreText, wallet.quality_grade === "INSUFFICIENT" ? "muted" :
+      (wallet.quality_grade === "A" || wallet.quality_grade === "B" ? "positive" : ""));
     const observedTx = Number(wallet.observed_buys || 0) + Number(wallet.observed_sells || 0);
     addCell(tr, ago(wallet.wallet_created_at) + " / " + observedTx);
     const pnl = addCell(tr, fmtUsd(wallet.realized_profit_usd),
