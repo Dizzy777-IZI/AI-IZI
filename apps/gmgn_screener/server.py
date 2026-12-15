@@ -251,6 +251,12 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
         buy_makers = {item["wallet"] for item in buys}
         sell_makers = {item["wallet"] for item in sells}
         first_item = items[0]
+        gross_flow = (buy_usd + sell_usd) if buy_usd is not None and sell_usd is not None else None
+        buy_pressure_pct = (buy_usd / gross_flow * 100.0) if gross_flow and gross_flow > 0 else None
+        flow_accumulation = bool(
+            len(buy_makers) >= 3 and net is not None and net > 0
+            and buy_pressure_pct is not None and buy_pressure_pct >= 70.0
+        )
         output.append({
             "address": address,
             "symbol": first_item["symbol"],
@@ -265,6 +271,8 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
             "wallet_count": len(makers),
             "buyer_count": len(buy_makers),
             "seller_count": len(sell_makers),
+            "buy_pressure_pct": round(buy_pressure_pct, 2) if buy_pressure_pct is not None else None,
+            "flow_accumulation_candidate": flow_accumulation,
             "last_trade_at": max((item["timestamp"] or 0) for item in items),
         })
     return sorted(
