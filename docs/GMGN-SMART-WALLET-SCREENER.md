@@ -66,9 +66,13 @@ Wallet rows show wallet age when GMGN returns `common.created_at`, observed trad
 - Missing values stay unavailable (`—`); they are never silently converted to zero.
 - The MVP does not claim an official GMGN ranking score. A future IZI score must be separately defined and labeled as our own heuristic.
 
-### Cluster signals
+### Cluster and flow-accumulation signals
 
 A strong cluster is defined as at least 3 distinct smart-money maker addresses trading the same token in the same direction within 30 minutes. This criterion follows the public GMGN skill's convergence-signal guidance. It is a screening signal, not proof that the wallets are independent or coordinated.
+
+The token table also marks an **IZI flow-accumulation candidate** when the returned sample shows at least 3 distinct buyers, positive net USD flow, and buy-side share of at least 70% of known gross buy+sell flow in the selected window. Buyer/seller counts and buy pressure are displayed separately.
+
+This is deliberately called a *flow candidate*, not a pre-pump signal. The MVP does not yet combine verified market-cap/liquidity/price-change history, holder concentration, LP lock status, deployer history, or a complete on-chain transfer graph. A token may already have moved sharply before the sampled buys, and one entity may control multiple wallets.
 
 ## 5. IZI wallet-quality heuristic v1
 
