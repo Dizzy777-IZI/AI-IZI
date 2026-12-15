@@ -292,7 +292,15 @@ def cluster_signals(trades: list[dict], now: int, window_seconds: int = 1800) ->
                 "last_trade_at": max(item["timestamp"] for item in items),
                 "strength": "STRONG",
             })
-    return sorted(signals, key=lambda item: (item["wallet_count"], item["volume_usd"]), reverse=True)
+    return sorted(
+        signals,
+        key=lambda item: (
+            item["wallet_count"],
+            item["volume_usd"] is not None,
+            item["volume_usd"] if item["volume_usd"] is not None else float("-inf"),
+        ),
+        reverse=True,
+    )
 
 
 def query_wallet_stats(chain: str, wallets: list[str], period: str) -> dict[str, dict]:
