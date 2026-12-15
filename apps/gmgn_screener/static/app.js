@@ -165,7 +165,7 @@ function renderSummary(data) {
 function renderTokens(tokens) {
   const tbody = $("token-rows");
   tbody.replaceChildren();
-  if (!tokens?.length) return showEmpty(tbody, 7, "Tidak ada token flow pada jendela waktu ini.");
+  if (!tokens?.length) return showEmpty(tbody, 9, "Tidak ada token flow pada jendela waktu ini.");
   for (const token of tokens) {
     const tr = document.createElement("tr");
     const first = document.createElement("td");
@@ -190,7 +190,11 @@ function renderTokens(tokens) {
     addCell(tr, fmtUsd(token.sell_usd));
     const netCell = addCell(tr, fmtUsd(token.net_flow_usd), Number(token.net_flow_usd) >= 0 ? "positive" : "negative");
     addCell(tr, token.wallet_count);
-    addCell(tr, token.buy_count + " / " + token.sell_count);
+    addCell(tr, (token.buyer_count ?? "—") + " / " + (token.seller_count ?? "—"));
+    addCell(tr, token.buy_pressure_pct === null || token.buy_pressure_pct === undefined
+      ? "—" : token.buy_pressure_pct.toFixed(1) + "%");
+    addCell(tr, token.flow_accumulation_candidate ? "FLOW ACCUMULATION" : "—",
+      token.flow_accumulation_candidate ? "positive" : "");
     addCell(tr, ago(token.last_trade_at));
     tbody.appendChild(tr);
   }
