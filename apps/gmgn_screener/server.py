@@ -154,6 +154,9 @@ def normalise_trade(item: dict, category: str) -> dict | None:
     tags = maker_info.get("tags") or []
     if not isinstance(tags, list):
         tags = []
+    token_created_at = timestamp_seconds(first(token, "token_create_time", "token_open_time"))
+    if token_created_at == 0:
+        token_created_at = None
     return {
         "wallet": str(address),
         "wallet_name": first(maker_info, "name", "twitter_name", default=""),
@@ -162,7 +165,7 @@ def normalise_trade(item: dict, category: str) -> dict | None:
         "token_address": str(token_address),
         "symbol": str(first(token, "symbol", default="UNKNOWN")),
         "token_name": str(first(token, "name", default="")),
-        "token_created_at": timestamp_seconds(first(token, "token_create_time", "token_open_time")),
+        "token_created_at": token_created_at,
         "side": side,
         "amount_usd": number(first(item, "amount_usd", "cost_usd")),
         "price_usd": number(item.get("price_usd")),
@@ -284,7 +287,7 @@ def cluster_signals(trades: list[dict], now: int, window_seconds: int = 1800) ->
                 "side": side,
                 "wallet_count": len(makers),
                 "trade_count": len(items),
-                "volume_usd": sum((item["amount_usd"] or 0) for item in items),
+                "volume_usd": side_flow_usd(items),
                 "first_trade_at": min(item["timestamp"] for item in items),
                 "last_trade_at": max(item["timestamp"] for item in items),
                 "strength": "STRONG",
@@ -342,7 +345,7 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
             "wallet_created_at": timestamp_seconds(common.get("created_at")),
             "observed_buys": len(buys),
             "observed_sells": len(sells),
-            "observed_volume_usd": sum((item["amount_usd"] or 0) for item in items),
+            "observed_volume_usd": side_flow_usd(items),
             "last_active_at": max((item["timestamp"] or 0) for item in items),
             "winrate": number(profile.get("winrate")),
             "pnl_ratio": number(profile.get("pnl")),
@@ -400,7 +403,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
             "trade_records_returned": len(trades),
             "wallet_profiles_enriched": len(stats),
             "wallet_profile_cap": 40,
-            "note": "Token flows and clusters are derived from the latest returned GMGN smart-money trade records; this is not a complete chain-wide ledger.",
+            "note": "Flows are derived from the returned GMGN trade sample and selected window; missing USD amounts are not treated as zero. This is not a complete chain-wide ledger.",
         },
         "summary": {
             **summary,
