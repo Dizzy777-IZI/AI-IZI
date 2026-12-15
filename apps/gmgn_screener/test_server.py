@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
 
 SERVER_PATH = Path(__file__).with_name("server.py")
@@ -128,6 +129,23 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(result["buy_volume_usd"], 120.0)
         self.assertEqual(result["sell_volume_usd"], 25.0)
         self.assertEqual(result["net_flow_usd"], 95.0)
+
+    def test_local_daily_budget_blocks_second_full_refresh(self):
+        original_path = SERVER.QUOTA_STATE_PATH
+        original_limit = SERVER.DAILY_BUDGET_UNITS
+        with tempfile.TemporaryDirectory() as directory:
+            SERVER.QUOTA_STATE_PATH = Path(directory) / "quota.json"
+            SERVER.DAILY_BUDGET_UNITS = 4
+            try:
+                first = SERVER.reserve_daily_budget(4)
+                self.assertEqual(first["used_units"], 4)
+                self.assertEqual(first["remaining_units"], 0)
+                with self.assertRaises(SERVER.GMGNError) as raised:
+                    SERVER.reserve_daily_budget(4)
+                self.assertEqual(raised.exception.code, "GMGN_LOCAL_DAILY_BUDGET")
+            finally:
+                SERVER.QUOTA_STATE_PATH = original_path
+                SERVER.DAILY_BUDGET_UNITS = original_limit
 
     def test_smartdegen_category_requires_explicit_tag(self):
         original = SERVER.cli_json
