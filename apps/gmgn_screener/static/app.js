@@ -1,0 +1,354 @@
+const $ = (id) => document.getElementById(id);
+
+const fmtUsd = (value) => {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const n = Number(value);
+  const abs = Math.abs(n);
+  const digits = abs >= 1000 ? 0 : abs >= 1 ? 2 : 4;
+  return (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: digits });
+};
+
+const fmtPct = (value) => {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const n = Number(value) * 100;
+  return n.toFixed(1) + "%";
+};
+
+const fmtRatio = (value) => {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  return (Number(value) * 100).toFixed(1) + "%";
+};
+
+const shortAddress = (address) => {
+  if (!address) return "Unknown wallet";
+  return address.length > 15 ? address.slice(0, 6) + "…" + address.slice(-5) : address;
+};
+
+const ago = (timestamp) => {
+  if (!timestamp) return "—";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000 - Number(timestamp)));
+  if (diff < 60) return diff + "s ago";
+  if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+  if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+  return Math.floor(diff / 86400) + "d ago";
+};
+
+const dateTime = (timestamp) => {
+  if (!timestamp) return "—";
+  return new Date(Number(timestamp) * 1000).toLocaleString("id-ID", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+  });
+};
+
+const addCell = (row, value, className = "") => {
+  const td = document.createElement("td");
+  td.textContent = value === null || value === undefined ? "—" : String(value);
+  if (className) td.className = className;
+  row.appendChild(td);
+  return td;
+};
+
+const makeWalletLink = (chain, address) => {
+  const td = document.createElement("td");
+  td.className = "align-left";
+  const wrap = document.createElement("div");
+  wrap.className = "wallet-cell";
+  const avatar = document.createElement("span");
+  avatar.className = "token-avatar";
+  avatar.textContent = "W";
+  const meta = document.createElement("span");
+  meta.className = "wallet-meta";
+  const name = document.createElement("strong");
+  const link = document.createElement("a");
+  link.textContent = shortAddress(address);
+  link.href = explorerUrl(chain, address);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.className = "address-link";
+  name.appendChild(link);
+  const small = document.createElement("small");
+  small.textContent = "GMGN tagged wallet";
+  meta.append(name, small);
+  wrap.append(avatar, meta);
+  td.appendChild(wrap);
+  return td;
+};
+
+const explorerUrl = (chain, address) => {
+  const bases = {
+    sol: "https://solscan.io/account/",
+    bsc: "https://bscscan.com/address/",
+    base: "https://basescan.org/address/",
+    eth: "https://etherscan.io/address/"
+  };
+  return (bases[chain] || bases.sol) + encodeURIComponent(address || "");
+};
+
+const setError = (message) => {
+  const notice = $("error-notice");
+  if (!message) {
+    notice.textContent = "";
+    notice.classList.add("hidden");
+    return;
+  }
+  notice.textContent = message;
+  notice.classList.remove("hidden");
+};
+
+const setSource = (ok, title, detail) => {
+  $("source-dot").className = "status-dot " + (ok ? "good" : "bad");
+  $("source-status").textContent = title;
+  $("source-detail").textContent = detail;
+};
+
+const showEmpty = (tbody, cols, message) => {
+  tbody.replaceChildren();
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
+  td.colSpan = cols;
+  td.className = "empty-cell";
+  td.textContent = message;
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+};
+
+async function checkHealth() {
+  try {
+    const response = await fetch("/api/health", { cache: "no-store" });
+    const health = await response.json();
+    if (!health.cli_available) {
+      setSource(false, "CLI not installed", "Install gmgn-cli on this machine");
+      return false;
+    }
+    if (!health.gmgn_configured) {
+      setSource(false, "GMGN not configured", "Set API Key via local gmgn-cli config");
+      return false;
+    }
+    setSource(true, "GMGN connected", "Official read-only query access");
+    return true;
+  } catch (error) {
+    setSource(false, "Local server unavailable", "Start server.py and reload this page");
+    return false;
+  }
+}
+
+function renderSummary(data) {
+  $("metric-wallets").textContent = Number(data.summary?.wallets_observed || 0).toLocaleString("en-US");
+  $("metric-trades").textContent = Number(data.summary?.trades_observed || 0).toLocaleString("en-US");
+  const net = Number(data.summary?.net_flow_usd || 0);
+  $("metric-flow").textContent = fmtUsd(net);
+  $("metric-flow").className = "metric-value " + (net >= 0 ? "positive" : "negative");
+  $("metric-clusters").textContent = Number(data.summary?.strong_clusters || 0).toLocaleString("en-US");
+  $("token-count").textContent = data.tokens?.length ?? "0";
+  $("wallet-count").textContent = data.wallets?.length ?? "0";
+  $("cluster-count").textContent = data.clusters?.length ?? "0";
+  $("activity-count").textContent = (data.activity?.length || 0) + " events";
+  $("last-update").textContent = dateTime(data.updated_at);
+  $("cache-status").textContent = data.cached ? "Cached result" : "Fresh API response";
+  $("chain-label").textContent = ({ sol: "Solana", bsc: "BNB Chain", base: "Base", eth: "Ethereum" })[data.chain] || data.chain;
+  const coverage = data.coverage || {};
+  $("coverage-note").textContent =
+    "GMGN returned " + (coverage.trade_records_returned ?? 0) +
+    " trade records; wallet stats enriched for " + (coverage.wallet_profiles_enriched ?? 0) +
+    " of up to " + (coverage.wallet_profile_cap ?? 40) +
+    " wallets. Net flow and clusters are derived from this returned sample, not a full on-chain ledger.";
+}
+
+function renderTokens(tokens) {
+  const tbody = $("token-rows");
+  tbody.replaceChildren();
+  if (!tokens?.length) return showEmpty(tbody, 7, "Tidak ada token flow pada jendela waktu ini.");
+  for (const token of tokens) {
+    const tr = document.createElement("tr");
+    const first = document.createElement("td");
+    first.className = "align-left";
+    const wrap = document.createElement("div");
+    wrap.className = "token-cell";
+    const avatar = document.createElement("span");
+    avatar.className = "token-avatar";
+    avatar.textContent = (token.symbol || "?").slice(0, 2).toUpperCase();
+    const meta = document.createElement("span");
+    meta.className = "token-meta";
+    const strong = document.createElement("strong");
+    strong.textContent = token.symbol || "UNKNOWN";
+    const small = document.createElement("small");
+    small.textContent = token.address ? token.address.slice(0, 5) + "…" + token.address.slice(-4) : "";
+    meta.append(strong, small);
+    wrap.append(avatar, meta);
+    first.appendChild(wrap);
+    tr.appendChild(first);
+    addCell(tr, fmtUsd(token.buy_usd));
+    addCell(tr, fmtUsd(token.sell_usd));
+    const netCell = addCell(tr, fmtUsd(token.net_flow_usd), Number(token.net_flow_usd) >= 0 ? "positive" : "negative");
+    addCell(tr, token.wallet_count);
+    addCell(tr, token.buy_count + " / " + token.sell_count);
+    addCell(tr, ago(token.last_trade_at));
+    tbody.appendChild(tr);
+  }
+}
+
+function renderWallets(wallets, chain) {
+  const tbody = $("wallet-rows");
+  tbody.replaceChildren();
+  if (!wallets?.length) return showEmpty(tbody, 7, "Belum ada wallet GMGN yang dikembalikan untuk filter ini.");
+  for (const wallet of wallets) {
+    const tr = document.createElement("tr");
+    tr.appendChild(makeWalletLink(chain, wallet.address));
+    const pnl = addCell(tr, fmtUsd(wallet.realized_profit_usd),
+      wallet.realized_profit_usd === null ? "" : (wallet.realized_profit_usd >= 0 ? "positive" : "negative"));
+    addCell(tr, fmtPct(wallet.winrate));
+    addCell(tr, fmtPct(wallet.pnl_ratio));
+    addCell(tr, wallet.buy_count_7d_or_period === null || wallet.sell_count_7d_or_period === null
+      ? "—" : wallet.buy_count_7d_or_period + " / " + wallet.sell_count_7d_or_period);
+    addCell(tr, fmtUsd(wallet.observed_volume_usd));
+    addCell(tr, ago(wallet.last_active_at));
+    tbody.appendChild(tr);
+  }
+}
+
+function renderActivity(activity) {
+  const list = $("activity-list");
+  list.replaceChildren();
+  if (!activity?.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Tidak ada trade pada window yang dipilih.";
+    list.appendChild(empty);
+    return;
+  }
+  for (const item of activity) {
+    const row = document.createElement("div");
+    row.className = "activity-row";
+    const side = document.createElement("span");
+    side.className = "trade-side " + (item.side === "buy" ? "buy" : "sell");
+    side.textContent = item.side.toUpperCase();
+    const token = document.createElement("span");
+    token.className = "activity-token";
+    const tokenName = document.createElement("strong");
+    tokenName.textContent = item.symbol || "UNKNOWN";
+    const tokenSub = document.createElement("small");
+    tokenSub.textContent = item.token_address ? item.token_address.slice(0, 6) + "…" + item.token_address.slice(-4) : "";
+    token.append(tokenName, tokenSub);
+    const wallet = document.createElement("span");
+    wallet.className = "activity-wallet";
+    const walletName = document.createElement("strong");
+    walletName.textContent = item.wallet_name || shortAddress(item.wallet);
+    const walletSub = document.createElement("small");
+    walletSub.textContent = (item.tags || []).join(", ") || "GMGN smart money";
+    wallet.append(walletName, walletSub);
+    const amount = document.createElement("span");
+    amount.className = "activity-amount";
+    amount.textContent = fmtUsd(item.amount_usd);
+    const time = document.createElement("span");
+    time.className = "activity-time";
+    time.textContent = ago(item.timestamp);
+    row.append(side, token, wallet, amount, time);
+    list.appendChild(row);
+  }
+}
+
+function renderClusters(clusters) {
+  const grid = $("cluster-grid");
+  grid.replaceChildren();
+  if (!clusters?.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Belum ada cluster kuat: perlu ≥3 wallet berbeda pada token dan arah yang sama dalam 30 menit.";
+    grid.appendChild(empty);
+    return;
+  }
+  for (const cluster of clusters) {
+    const card = document.createElement("article");
+    card.className = "cluster-card";
+    const top = document.createElement("div");
+    top.className = "cluster-top";
+    const name = document.createElement("strong");
+    name.textContent = cluster.symbol + " · " + cluster.side.toUpperCase();
+    const pill = document.createElement("span");
+    pill.className = "cluster-pill";
+    pill.textContent = cluster.strength;
+    top.append(name, pill);
+    const stats = document.createElement("div");
+    stats.className = "cluster-stats";
+    const fields = [
+      ["WALLETS", cluster.wallet_count],
+      ["VOLUME", fmtUsd(cluster.volume_usd)],
+      ["TRADES", cluster.trade_count]
+    ];
+    for (const [label, value] of fields) {
+      const item = document.createElement("span");
+      const key = document.createElement("small");
+      key.textContent = label;
+      const val = document.createElement("b");
+      val.textContent = value;
+      item.append(key, val);
+      stats.appendChild(item);
+    }
+    card.append(top, stats);
+    grid.appendChild(card);
+  }
+}
+
+function setTab(tab) {
+  document.querySelectorAll("[data-tab]").forEach((button) => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle("active", active);
+    if (button.getAttribute("role") === "tab") button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  document.querySelectorAll(".view-panel").forEach((panel) => panel.classList.toggle("active", panel.id === "panel-" + tab));
+}
+
+async function loadMonitor() {
+  setError("");
+  $("apply-button").disabled = true;
+  $("apply-button").textContent = "Loading…";
+  const params = new URLSearchParams({
+    chain: $("chain-select").value,
+    category: $("category-select").value,
+    period: $("period-select").value,
+    window: $("window-select").value
+  });
+  try {
+    const response = await fetch("/api/monitor?" + params.toString(), { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "GMGN query failed");
+    renderSummary(data);
+    renderTokens(data.tokens);
+    renderWallets(data.wallets, data.chain);
+    renderActivity(data.activity);
+    renderClusters(data.clusters);
+    if (data.stats_error) {
+      setError("Trade feed berhasil dibaca, tetapi pengayaan wallet stats gagal: " + data.stats_error.message);
+    }
+  } catch (error) {
+    setError(error.message || "Tidak dapat mengambil data GMGN.");
+    showEmpty($("token-rows"), 7, "Data belum tersedia.");
+    showEmpty($("wallet-rows"), 7, "Data wallet belum tersedia.");
+    $("activity-list").textContent = "Data aktivitas belum tersedia.";
+    $("cluster-grid").textContent = "Data cluster belum tersedia.";
+  } finally {
+    $("apply-button").disabled = false;
+    $("apply-button").innerHTML = "<span>⌕</span> Apply filters";
+  }
+}
+
+document.querySelectorAll("[data-tab]").forEach((button) => {
+  button.addEventListener("click", () => setTab(button.dataset.tab));
+});
+$("apply-button").addEventListener("click", loadMonitor);
+$("refresh-button").addEventListener("click", loadMonitor);
+$("chain-select").addEventListener("change", loadMonitor);
+$("category-select").addEventListener("change", loadMonitor);
+$("period-select").addEventListener("change", loadMonitor);
+$("window-select").addEventListener("change", loadMonitor);
+
+(async function boot() {
+  const configured = await checkHealth();
+  if (configured) {
+    await loadMonitor();
+  } else {
+    setError("Untuk memuat data live, pasang gmgn-cli dan konfigurasikan API Key secara lokal. Website ini tidak menyediakan kolom untuk memasukkan secret.");
+    showEmpty($("token-rows"), 7, "Belum terhubung ke GMGN.");
+    showEmpty($("wallet-rows"), 7, "Belum terhubung ke GMGN.");
+  }
+})();
