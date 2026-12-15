@@ -17,3 +17,5 @@ dist/
 *.log
 
 data/
+
+apps/gmgn_screener/.gmgn_quota_state.json
