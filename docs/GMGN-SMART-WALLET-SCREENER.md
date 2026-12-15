@@ -22,7 +22,7 @@ Official GMGN documentation and the GMGNAI public `gmgn-skills` repository disti
 - `kol`: platform-tagged KOL / renowned wallets.
 - `smartmoney`: platform-tagged public smart-money / whale wallets. GMGN's skill describes Smart Money / `smart_degen` as wallets selected by GMGN's performance algorithm.
 
-The first MVP uses `track smartmoney` and `portfolio stats`. These are read-only query operations and require the GMGN API Key, not a private key. We do not use `follow-wallet`, wallet signing, swap, copy-trade, or trade execution endpoints.
+The first MVP uses `track smartmoney` and `portfolio stats`. The `Smart Degen` tab filters the returned public Smart Money feed to records whose `maker_info.tags` explicitly include `smart_degen`; untagged and other wallet classes are excluded instead of being guessed. The `KOL / Renowned` tab uses `track kol`. These are read-only query operations and require the GMGN API Key, not a private key. We do not use `follow-wallet`, wallet signing, swap, copy-trade, or trade execution endpoints.
 
 ## 3. First-party data access path
 
@@ -55,11 +55,11 @@ For the selected chain, category and time window:
 - Unique wallets = count of distinct maker addresses.
 - Buy / sell TX = count of returned buy / sell trade records.
 
-This is an IZI-derived metric over the latest GMGN records returned by the API. It is **not** asserted to be GMGN's proprietary `S-Flow` calculation or a complete chain-wide ledger.
+This is an IZI-derived metric over the latest GMGN records returned by the API and the selected time window. If any included trade is missing its USD amount, the affected side's flow and net flow are marked unavailable rather than treating the missing value as zero. It is **not** asserted to be GMGN's proprietary `S-Flow` calculation or a complete chain-wide ledger.
 
 ### Wallet ranking
 
-Wallet rows combine observed activity with GMGN `portfolio stats` fields where returned:
+Wallet rows show wallet age when GMGN returns `common.created_at`, observed trade count, and GMGN `portfolio stats` fields where returned:
 
 - `realized_profit`, `unrealized_profit`, `winrate`, `total_cost`, `buy_count`, `sell_count`, `pnl`.
 - `common.created_at` may be used as wallet-age context when present.
