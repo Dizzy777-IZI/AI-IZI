@@ -172,7 +172,8 @@ function renderTokens(tokens) {
     const strong = document.createElement("strong");
     strong.textContent = token.symbol || "UNKNOWN";
     const small = document.createElement("small");
-    small.textContent = token.address ? token.address.slice(0, 5) + "…" + token.address.slice(-4) : "";
+    small.textContent = "Age " + ago(token.token_created_at) + " · " +
+      (token.address ? token.address.slice(0, 5) + "…" + token.address.slice(-4) : "address unavailable");
     meta.append(strong, small);
     wrap.append(avatar, meta);
     first.appendChild(wrap);
@@ -190,10 +191,12 @@ function renderTokens(tokens) {
 function renderWallets(wallets, chain) {
   const tbody = $("wallet-rows");
   tbody.replaceChildren();
-  if (!wallets?.length) return showEmpty(tbody, 7, "Belum ada wallet GMGN yang dikembalikan untuk filter ini.");
+  if (!wallets?.length) return showEmpty(tbody, 8, "Belum ada wallet GMGN yang dikembalikan untuk filter ini.");
   for (const wallet of wallets) {
     const tr = document.createElement("tr");
     tr.appendChild(makeWalletLink(chain, wallet.address));
+    const observedTx = Number(wallet.observed_buys || 0) + Number(wallet.observed_sells || 0);
+    addCell(tr, ago(wallet.wallet_created_at) + " / " + observedTx);
     const pnl = addCell(tr, fmtUsd(wallet.realized_profit_usd),
       wallet.realized_profit_usd === null ? "" : (wallet.realized_profit_usd >= 0 ? "positive" : "negative"));
     addCell(tr, fmtPct(wallet.winrate));
