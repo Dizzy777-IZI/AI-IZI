@@ -6,6 +6,8 @@ it never accepts or stores private keys and exposes no trading endpoints.
 """
 from __future__ import annotations
 
+import getpass
+import hmac
 import ipaddress
 import json
 import math
@@ -14,7 +16,7 @@ import shutil
 import subprocess
 import time
 import threading
-from observation_store import ObservationStore
+from observation_store import ObservationStore, ObservationStoreError
 from gmgn_analysis import (
     ACTIVITY_MAX_PAGES_PER_SCAN,
     activity_command,
@@ -44,7 +46,9 @@ DAILY_BUDGET_UNITS = max(1, int(os.environ.get("GMGN_DAILY_BUDGET_UNITS", "4")))
 QUOTA_STATE_PATH = ROOT / ".gmgn_quota_state.json"
 QUOTA_LOCK = threading.Lock()
 OBSERVATION_DB_PATH = os.environ.get("IZI_GMGN_DB_PATH", str(ROOT / "izi_observations.sqlite3"))
-OBSERVATION_STORE = ObservationStore(OBSERVATION_DB_PATH)
+# Deliberately lazy: the encrypted store must not be opened before a hidden
+# passphrase has been entered interactively by the local operator.
+OBSERVATION_STORE: ObservationStore | None = None
 CACHE: dict[str, tuple[float, dict]] = {}
 WINDOWS = {"1m": 60, "5m": 300, "1h": 3600, "6h": 21600, "24h": 86400}
 CHAINS = {"sol", "bsc", "base", "eth"}
@@ -1069,11 +1073,66 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
 
+def _database_passphrase(database_path: str) -> str:
+    path = Path(database_path).expanduser()
+    is_existing = path.exists() and path.stat().st_size > 0
+    is_legacy_plaintext = False
+    if is_existing:
+        try:
+            with path.open("rb") as handle:
+                is_legacy_plaintext = handle.read(16) == b"SQLite format 3\\x00"
+        except OSError:
+            raise RuntimeError("Local observation database cannot be inspected.") from None
+
+    if not getattr(__import__("sys").stdin, "isatty", lambda: False)():
+        raise RuntimeError(
+            "Encrypted database requires an interactive terminal. "
+            "Start the screener in a local terminal; do not put its passphrase in an environment variable."
+        )
+
+    if is_existing and not is_legacy_plaintext:
+        passphrase = getpass.getpass("Enter IZI database passphrase (input hidden): ")
+        if len(passphrase) < ObservationStore.MIN_PASSPHRASE_LENGTH:
+            raise RuntimeError("Database passphrase is too short; minimum is 20 characters.")
+        return passphrase
+
+    if is_legacy_plaintext:
+        print("Existing plaintext database detected. It will be migrated to encrypted SQLCipher storage.")
+        first_prompt = "Create a new IZI database passphrase (20+ characters, hidden): "
+        confirm_prompt = "Confirm new IZI database passphrase (hidden): "
+    else:
+        first_prompt = "Create IZI database passphrase (20+ characters, hidden): "
+        confirm_prompt = "Confirm IZI database passphrase (hidden): "
+
+    passphrase = getpass.getpass(first_prompt)
+    confirmation = getpass.getpass(confirm_prompt)
+    if len(passphrase) < ObservationStore.MIN_PASSPHRASE_LENGTH:
+        raise RuntimeError("Database passphrase is too short; minimum is 20 characters.")
+    if not hmac.compare_digest(passphrase, confirmation):
+        raise RuntimeError("Database passphrases do not match; no database was opened or changed.")
+    return passphrase
+
+
 def main():
+    global OBSERVATION_STORE
     host = validate_loopback_bind_host(os.environ.get("IZI_GMGN_HOST", "127.0.0.1"))
     port = int(os.environ.get("IZI_GMGN_PORT", "8787"))
     if not 1024 <= port <= 65535:
         raise ValueError("IZI_GMGN_PORT must be between 1024 and 65535")
+
+    passphrase = _database_passphrase(OBSERVATION_DB_PATH)
+    try:
+        OBSERVATION_STORE = ObservationStore(OBSERVATION_DB_PATH, passphrase=passphrase)
+    except ObservationStoreError:
+        raise RuntimeError(
+            "Encrypted observation database could not be opened or migrated. "
+            "Check the passphrase and ensure no other IZI process is using this database."
+        ) from None
+    finally:
+        # The store retains the passphrase in-process to open each encrypted
+        # connection. Do not print it or place it in the child process environment.
+        del passphrase
+
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"IZI Smart Wallet Radar: http://{host}:{port}")
     print("Read-only mode. No swap, copy-trade or wallet-signing routes are exposed.")
