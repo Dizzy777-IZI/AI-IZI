@@ -211,8 +211,9 @@
           </div>
           <div class="history-actions">
             <button class="primary-button" id="history-wallet-activity-sync" type="button">Sync next activity page · 3 units</button>
+            <button class="secondary-button" id="history-wallet-activity-restart" type="button">Start new 3-page sample · 3 units</button>
             <button class="secondary-button" id="history-wallet-activity-show" type="button">Read daily realized P&amp;L</button>
-            <span class="table-footnote">One page per click (up to 100 rows); three pages maximum per sample. This consumes provider quota only after an explicit click.</span>
+            <span class="table-footnote">One page per click (up to 100 rows); three pages per sample. A new sample keeps prior rows and deduplicates repeated transactions.</span>
           </div>
           <div class="history-list" id="history-wallet-pnl"><div class="empty-state">Activity history has not been synchronized.</div></div>
           <div class="panel-heading"><div><h2>Persisted accumulation candidates</h2><p>Seven-day sample; three distinct open/add wallets, positive net flow, and complete USD values.</p></div></div>
