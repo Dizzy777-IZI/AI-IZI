@@ -40,7 +40,7 @@ The server is hard-restricted to an IPv4 loopback address (127.0.0.1 by default)
 - The unauthenticated server can bind only to an IPv4 loopback address. Requests with a non-loopback Host, mismatched Origin, or cross-site Fetch Metadata are rejected. POST API requests require a same-origin Origin and `application/json` Content-Type.
 - `shell=False` is used for CLI execution. Public address inputs are passed as argument values only after strict validation; private-key environment variables are removed from the query subprocess environment.
 - CSP remains restrictive (`script-src 'self'`, no `unsafe-inline`), and dynamic UI values are rendered as text rather than HTML.
-- On POSIX systems, the local SQLite wallet/activity database is created with owner-only file permissions (`0600`); keep the computer account protected and do not sync the database into public folders.
+- On POSIX systems, the local SQLite wallet/activity database is created with owner-only file permissions (`0600`). The database is **not encrypted at rest**; protect the OS account and do not sync it into public folders.
 - The GMGN API Key stays in the official CLI's local configuration. Never put it in browser storage, environment files committed to Git, issue comments, logs, screenshots, or chat. No seed phrase, private key, wallet connection, signing, swap, approval, or trading permission is needed.
 
 ## What the MVP does
