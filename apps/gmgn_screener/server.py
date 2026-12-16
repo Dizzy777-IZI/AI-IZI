@@ -107,6 +107,13 @@ def allow_local_api_request(headers, server_port: int, require_origin: bool = Fa
         return False
 
 
+def query_only_environment(environment=None) -> dict[str, str]:
+    """Remove GMGN signing/private-key environment variables from every CLI subprocess."""
+    source = os.environ if environment is None else environment
+    blocked = {"GMGN_PRIVATE_KEY", "GMGN_PRIVATE_KEY_PATH"}
+    return {str(key): str(value) for key, value in source.items() if key not in blocked}
+
+
 def dec(value) -> Decimal | None:
     if value is None or value == "":
         return None
@@ -167,11 +174,7 @@ def cli_json(arguments: list[str]) -> object:
             shell=False,
             # Keep query-only subprocesses isolated from any trading key that
             # might exist in the caller's environment.
-            env={
-                key: value
-                for key, value in os.environ.items()
-                if key not in {"GMGN_PRIVATE_KEY", "GMGN_PRIVATE_KEY_PATH"}
-            },
+            env=query_only_environment(),
         )
     except subprocess.TimeoutExpired:
         raise GMGNError("Permintaan GMGN melewati batas waktu. Coba lagi nanti.", "GMGN_TIMEOUT", 504)
@@ -677,6 +680,7 @@ def ensure_cli_configured() -> None:
         check = subprocess.run(
             [CLI, "config", "--check"],
             capture_output=True, text=True, timeout=8, check=False, shell=False,
+            env=query_only_environment(),
         )
     except (OSError, subprocess.TimeoutExpired):
         raise GMGNError("GMGN CLI tidak dapat memverifikasi konfigurasi lokal.", "GMGN_CONFIG_CHECK_FAILED", 503)
@@ -926,7 +930,10 @@ class Handler(SimpleHTTPRequestHandler):
             cli_available = shutil.which(CLI) is not None
             if cli_available:
                 try:
-                    check = subprocess.run([CLI, "config", "--check"], capture_output=True, text=True, timeout=8, check=False, shell=False)
+                    check = subprocess.run(
+                        [CLI, "config", "--check"], capture_output=True, text=True,
+                        timeout=8, check=False, shell=False, env=query_only_environment(),
+                    )
                     configured = check.returncode == 0
                 except (OSError, subprocess.TimeoutExpired):
                     configured = False
