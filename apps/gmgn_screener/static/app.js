@@ -195,6 +195,7 @@ function renderTokens(tokens) {
       ? "—" : token.buy_pressure_pct.toFixed(1) + "%");
     addCell(tr, token.flow_accumulation_candidate ? "FLOW ACCUMULATION" : "—",
       token.flow_accumulation_candidate ? "positive" : "");
+    addCell(tr, (token.buy_count ?? "—") + " / " + (token.sell_count ?? "—"));
     addCell(tr, ago(token.last_trade_at));
     tbody.appendChild(tr);
   }
@@ -343,8 +344,8 @@ async function loadMonitor() {
     }
   } catch (error) {
     setError(error.message || "Tidak dapat mengambil data GMGN.");
-    showEmpty($("token-rows"), 7, "Data belum tersedia.");
-    showEmpty($("wallet-rows"), 7, "Data wallet belum tersedia.");
+    showEmpty($("token-rows"), 10, "Data belum tersedia.");
+    showEmpty($("wallet-rows"), 9, "Data wallet belum tersedia.");
     $("activity-list").textContent = "Data aktivitas belum tersedia.";
     $("cluster-grid").textContent = "Data cluster belum tersedia.";
   } finally {
@@ -367,11 +368,11 @@ $("window-select").addEventListener("change", loadMonitor);
   const configured = await checkHealth();
   if (configured) {
     setError("GMGN siap. Data belum diminta; tekan Apply filters saat ingin memakai satu siklus kuota harian.");
-    showEmpty($("token-rows"), 7, "Tekan Apply filters untuk mengambil sampel GMGN.");
-    showEmpty($("wallet-rows"), 8, "Tekan Apply filters untuk mengambil sampel GMGN.");
+    showEmpty($("token-rows"), 10, "Tekan Apply filters untuk mengambil sampel GMGN.");
+    showEmpty($("wallet-rows"), 9, "Tekan Apply filters untuk mengambil sampel GMGN.");
   } else {
     setError("Untuk memuat data live, pasang gmgn-cli dan konfigurasikan API Key secara lokal. Website ini tidak menyediakan kolom untuk memasukkan secret.");
-    showEmpty($("token-rows"), 7, "Belum terhubung ke GMGN.");
-    showEmpty($("wallet-rows"), 8, "Belum terhubung ke GMGN.");
+    showEmpty($("token-rows"), 10, "Belum terhubung ke GMGN.");
+    showEmpty($("wallet-rows"), 9, "Belum terhubung ke GMGN.");
   }
 })();

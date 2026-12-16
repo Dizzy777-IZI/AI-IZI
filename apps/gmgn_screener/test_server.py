@@ -161,7 +161,7 @@ class GMGNScreenerTests(unittest.TestCase):
         result = SERVER.wallet_quality({"realized_profit": 10}, 0, None)
         self.assertIsNone(result["score"])
         self.assertEqual(result["grade"], "INSUFFICIENT")
-        self.assertEqual(result["coverage_pct"], 15.0)
+        self.assertEqual(result["coverage_pct"], 25.0)
 
     def test_local_daily_budget_blocks_second_full_refresh(self):
         original_path = SERVER.QUOTA_STATE_PATH
