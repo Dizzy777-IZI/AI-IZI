@@ -1080,7 +1080,7 @@ def _database_passphrase(database_path: str) -> str:
     if is_existing:
         try:
             with path.open("rb") as handle:
-                is_legacy_plaintext = handle.read(16) == b"SQLite format 3\\x00"
+                is_legacy_plaintext = handle.read(16) == b"SQLite format 3\x00"
         except OSError:
             raise RuntimeError("Local observation database cannot be inspected.") from None
 
