@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import unittest
 import tempfile
@@ -136,6 +137,26 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertIsNone(SERVER.dec("Infinity"))
         self.assertIsNone(SERVER.number("1e10000"))
         self.assertIsNone(SERVER.side_flow_usd([{"amount_usd": "1e10000"}]))
+
+    def test_analysis_outputs_never_emit_infinite_float_values(self):
+        from gmgn_analysis import daily_realized_pnl, normalise_token_dossier, parse_created_tokens
+        pnl = daily_realized_pnl([{
+            "event_type": "sell", "timestamp": self.now, "token_address": "token-a",
+            "cost_usd": "1e10000", "buy_cost_usd": "0", "gas_usd": "1e10000",
+        }])
+        self.assertIsNone(pnl["days"][0]["gross_realized_pnl_usd"])
+        self.assertEqual(pnl["days"][0]["coverage"], "INCOMPLETE_NUMERIC_RANGE")
+        dossier = normalise_token_dossier(
+            {"price": {"price": "1e10000"}, "circulating_supply": "1e10000"},
+            {}, {}, {"list": []}
+        )
+        self.assertIsNone(dossier["market_cap_usd"])
+        self.assertIsNone(dossier["price_usd"])
+        creator = parse_created_tokens({"tokens": [{
+            "token_address": "t1", "market_cap": "1e10000", "token_ath_mc": "1e10000"
+        }]})
+        self.assertIsNone(creator["tokens"][0]["market_cap_usd"])
+        json.dumps({"pnl": pnl, "dossier": dossier, "creator": creator}, allow_nan=False)
 
     def test_chain_specific_address_validation_accepts_wallet_and_token_formats(self):
         from gmgn_analysis import validate_chain_address
