@@ -160,7 +160,17 @@ class GMGNScreenerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             activity_command("sol", "--wallet")
         with self.assertRaises(ValueError):
+            activity_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy", "--help")
+        with self.assertRaises(ValueError):
             created_tokens_command("sol", "--raw")
+
+    def test_activity_command_rejects_option_like_or_controlled_cursor_values(self):
+        from gmgn_analysis import activity_command
+        wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        for cursor in ("--help", "cursor with spaces", "cursor\\nheader"):
+            with self.subTest(cursor=cursor):
+                with self.assertRaises(ValueError):
+                    activity_command("sol", wallet, cursor)
 
     def test_local_api_request_guard_blocks_cross_origin_and_dns_rebinding(self):
         port = 8787
