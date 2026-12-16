@@ -246,14 +246,20 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_query_only_environment_removes_signing_key_variables(self):
         filtered = SERVER.query_only_environment({
             "PATH": "/usr/bin",
-            "GMGN_API_KEY": "query-api-key-placeholder",
+            "GMGN_API_KEY": "api-key-placeholder",
+            "GMGN_API_SECRET": "api-secret-placeholder",
+            "GMGN_AUTH_KEY": "auth-key-placeholder",
+            "GMGN_AUTH_TOKEN": "auth-token-placeholder",
+            "GMGN_ACCESS_TOKEN": "access-token-placeholder",
             "GMGN_PRIVATE_KEY": "private-key-placeholder",
             "GMGN_PRIVATE_KEY_PATH": "/tmp/private-key-placeholder",
         })
         self.assertEqual(filtered["PATH"], "/usr/bin")
-        self.assertEqual(filtered["GMGN_API_KEY"], "query-api-key-placeholder")
-        self.assertNotIn("GMGN_PRIVATE_KEY", filtered)
-        self.assertNotIn("GMGN_PRIVATE_KEY_PATH", filtered)
+        for secret_name in (
+            "GMGN_API_KEY", "GMGN_API_SECRET", "GMGN_AUTH_KEY", "GMGN_AUTH_TOKEN",
+            "GMGN_ACCESS_TOKEN", "GMGN_PRIVATE_KEY", "GMGN_PRIVATE_KEY_PATH",
+        ):
+            self.assertNotIn(secret_name, filtered)
 
     def test_summary_uses_selected_flow_window(self):
         trades = [
