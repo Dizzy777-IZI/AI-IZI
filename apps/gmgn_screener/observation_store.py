@@ -25,7 +25,7 @@ class ObservationStore:
     def __init__(self, database_path: str | Path, passphrase: str):
         if not isinstance(passphrase, str) or len(passphrase) < self.MIN_PASSPHRASE_LENGTH:
             raise ValueError("database passphrase must contain at least 20 characters")
-        if "\\x00" in passphrase:
+        if "\x00" in passphrase:
             raise ValueError("database passphrase contains an unsupported character")
         self.database_path = (
             ":memory:" if str(database_path) == ":memory:"
@@ -60,7 +60,9 @@ class ObservationStore:
             return db
         except Exception:
             db.close()
-            raise
+            raise ObservationStoreError(
+                "Encrypted database could not be opened. Check the passphrase or database integrity."
+            ) from None
 
     def _connect(self) -> sqlcipher.Connection:
         db = self._connect_path(self.database_path, self._passphrase)
@@ -77,7 +79,7 @@ class ObservationStore:
     def _is_plaintext_sqlite(path: Path) -> bool:
         try:
             with path.open("rb") as handle:
-                return handle.read(16) == b"SQLite format 3\\x00"
+                return handle.read(16) == b"SQLite format 3\x00"
         except FileNotFoundError:
             return False
 
@@ -130,7 +132,7 @@ class ObservationStore:
 
             # No uncheckpointed plaintext WAL/SHM sidecars may remain beside the
             # replaced database. If removal fails, abort before replacing source.
-            for suffix in ("-wal", "-shm"):
+            for suffix in ("-wal", "-shm", "-journal"):
                 sidecar = Path(str(path) + suffix)
                 if sidecar.exists():
                     sidecar.unlink()
@@ -147,7 +149,7 @@ class ObservationStore:
         finally:
             if source is not None:
                 source.close()
-            for candidate in (temp_path, Path(str(temp_path) + "-wal"), Path(str(temp_path) + "-shm")):
+            for candidate in (temp_path, Path(str(temp_path) + "-wal"), Path(str(temp_path) + "-shm"), Path(str(temp_path) + "-journal")):
                 try:
                     if candidate.exists():
                         candidate.unlink()
