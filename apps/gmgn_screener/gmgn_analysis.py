@@ -1,0 +1,371 @@
+"""Pure, defensive analysis helpers for GMGN wallet activity and token dossiers.
+
+No API calls are made here. The caller owns explicit quota reservation before any
+provider request. Missing fields remain unknown; partial provider samples are
+never promoted to complete chain-wide history.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+
+ACTIVITY_PAGE_LIMIT = 100
+ACTIVITY_MAX_PAGES_PER_SCAN = 3
+
+
+def decimal_value(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return parsed if parsed.is_finite() else None
+
+
+def timestamp_seconds(value: Any) -> int | None:
+    parsed = decimal_value(value)
+    if parsed is None:
+        return None
+    if parsed > Decimal("10000000000"):
+        parsed /= Decimal(1000)
+    try:
+        return int(parsed)
+    except (ValueError, OverflowError):
+        return None
+
+
+def unwrap(payload: Any) -> Any:
+    if isinstance(payload, dict) and "data" in payload:
+        return payload["data"]
+    return payload
+
+
+def activity_command(chain: str, wallet: str, cursor: str | None = None,
+                     limit: int = ACTIVITY_PAGE_LIMIT) -> list[str]:
+    if not chain or not wallet or len(wallet) > 128:
+        raise ValueError("chain and wallet are required")
+    safe_limit = max(1, min(int(limit), ACTIVITY_PAGE_LIMIT))
+    command = ["portfolio", "activity", "--chain", chain, "--wallet", wallet,
+               "--limit", str(safe_limit), "--raw"]
+    if cursor:
+        if len(cursor) > 1024:
+            raise ValueError("cursor is too long")
+        command.extend(["--cursor", cursor])
+    return command
+
+
+def normalise_activity_event(item: dict, chain: str, wallet: str) -> dict | None:
+    token = item.get("token") or {}
+    if not isinstance(token, dict):
+        token = {}
+    raw_type = str(item.get("event_type") or item.get("type") or "").strip()
+    kind = raw_type.lower().replace("-", "").replace("_", "")
+    event_type = {
+        "buy": "buy",
+        "sell": "sell",
+        "transferin": "transfer_in",
+        "transferout": "transfer_out",
+        "add": "add",
+        "remove": "remove",
+    }.get(kind, "unknown")
+    token_address = token.get("address") or token.get("token_address")
+    timestamp = timestamp_seconds(item.get("timestamp"))
+    tx_hash = item.get("tx_hash") or ""
+    if not token_address or timestamp is None:
+        return None
+    return {
+        "chain": chain,
+        "wallet": wallet,
+        "token_address": str(token_address),
+        "symbol": str(token.get("symbol") or "UNKNOWN"),
+        "event_type": event_type,
+        "raw_event_type": raw_type,
+        "token_amount": decimal_value(item.get("token_amount")),
+        "cost_usd": decimal_value(item.get("cost_usd")),
+        "buy_cost_usd": decimal_value(item.get("buy_cost_usd")),
+        "gas_usd": decimal_value(item.get("gas_usd")),
+        "price_usd": decimal_value(item.get("price_usd")),
+        "timestamp": timestamp,
+        "tx_hash": str(tx_hash),
+        "is_trade": event_type in {"buy", "sell"},
+    }
+
+
+def parse_activity_page(payload: Any, chain: str, wallet: str) -> dict:
+    value = unwrap(payload)
+    if not isinstance(value, dict) or not isinstance(value.get("activities"), list):
+        raise ValueError("portfolio activity response must contain an activities array")
+    events = []
+    rejected_rows = 0
+    for item in value["activities"]:
+        if not isinstance(item, dict):
+            rejected_rows += 1
+            continue
+        normalised = normalise_activity_event(item, chain, wallet)
+        if normalised is None:
+            rejected_rows += 1
+            continue
+        events.append(normalised)
+    next_cursor = value.get("next")
+    if next_cursor in (None, "", False):
+        next_cursor = None
+    else:
+        next_cursor = str(next_cursor)
+        if len(next_cursor) > 1024:
+            raise ValueError("activity cursor is too long")
+    return {
+        "events": events,
+        "next_cursor": next_cursor,
+        "rows_returned": len(value["activities"]),
+        "rows_rejected": rejected_rows,
+    }
+
+
+def daily_realized_pnl(events: list[dict]) -> dict:
+    """Compute dated gross realized P&L from sell proceeds minus GMGN sell cost basis.
+
+    Transfers are excluded. Gas is reported separately because the activity
+    reference does not guarantee that buy-side and sell-side fee allocation is
+    complete enough to call the resulting figure net P&L.
+    """
+    grouped: dict[str, dict] = defaultdict(lambda: {
+        "buy_events": 0, "sell_events": 0, "transfer_events": 0, "other_events": 0,
+        "known_gross_pnl": Decimal(0), "incomplete_sell_events": 0,
+        "known_sell_gas": Decimal(0), "missing_sell_gas_events": 0,
+        "token_count": set(),
+    })
+    for event in events:
+        ts = timestamp_seconds(event.get("timestamp"))
+        if ts is None:
+            continue
+        day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
+        row = grouped[day]
+        event_type = str(event.get("event_type") or "unknown").lower()
+        if event_type == "buy":
+            row["buy_events"] += 1
+        elif event_type == "sell":
+            row["sell_events"] += 1
+            proceeds = decimal_value(event.get("cost_usd"))
+            basis = decimal_value(event.get("buy_cost_usd"))
+            if proceeds is None or basis is None:
+                row["incomplete_sell_events"] += 1
+            else:
+                row["known_gross_pnl"] += proceeds - basis
+            gas = decimal_value(event.get("gas_usd"))
+            if gas is None:
+                row["missing_sell_gas_events"] += 1
+            else:
+                row["known_sell_gas"] += gas
+        elif event_type in {"transfer_in", "transfer_out"}:
+            row["transfer_events"] += 1
+        else:
+            row["other_events"] += 1
+        token_address = event.get("token_address")
+        if token_address:
+            row["token_count"].add(str(token_address))
+
+    daily = []
+    cumulative = Decimal(0)
+    cumulative_complete = True
+    for day in sorted(grouped):
+        row = grouped[day]
+        pnl_complete = row["incomplete_sell_events"] == 0
+        gross_pnl = row["known_gross_pnl"] if pnl_complete else None
+        if gross_pnl is not None and cumulative_complete:
+            cumulative += gross_pnl
+            cumulative_value = float(cumulative)
+        else:
+            cumulative_complete = False
+            cumulative_value = None
+        fees_complete = row["missing_sell_gas_events"] == 0
+        daily.append({
+            "date_utc": day,
+            "buy_events": row["buy_events"],
+            "sell_events": row["sell_events"],
+            "transfer_events_excluded": row["transfer_events"],
+            "other_events_excluded": row["other_events"],
+            "gross_realized_pnl_usd": float(gross_pnl) if gross_pnl is not None else None,
+            "known_gross_realized_pnl_usd": float(row["known_gross_pnl"]),
+            "incomplete_sell_events": row["incomplete_sell_events"],
+            "gas_usd_on_sell_events": float(row["known_sell_gas"]) if fees_complete else None,
+            "missing_sell_gas_events": row["missing_sell_gas_events"],
+            "cumulative_gross_realized_pnl_usd": cumulative_value,
+            "cumulative_complete": cumulative_complete,
+            "distinct_tokens": len(row["token_count"]),
+            "coverage": "COMPLETE_FOR_RETURNED_SELL_EVENTS" if pnl_complete else "INCOMPLETE",
+        })
+    return {
+        "days": daily,
+        "gross_realized_pnl_total_usd": (
+            float(sum((decimal_value(item["gross_realized_pnl_usd"]) for item in daily), Decimal(0)))
+            if daily and all(item["gross_realized_pnl_usd"] is not None for item in daily)
+            else None
+        ),
+        "sell_events": sum(item["sell_events"] for item in daily),
+        "transfer_events_excluded": sum(item["transfer_events_excluded"] for item in daily),
+        "incomplete_sell_events": sum(item["incomplete_sell_events"] for item in daily),
+        "coverage_note": (
+            "Reconstructed from returned activity sell rows only. Gross realized P&L is cost_usd - "
+            "buy_cost_usd. Transfers are excluded. This is not net P&L, not an equity curve, and "
+            "not complete beyond the paginated sample received from GMGN."
+        ),
+    }
+
+
+def _nested(mapping: Any, *keys: str) -> dict:
+    current = mapping if isinstance(mapping, dict) else {}
+    for key in keys:
+        current = current.get(key) if isinstance(current, dict) else None
+    return current if isinstance(current, dict) else {}
+
+
+def normalise_token_dossier(info_payload: Any, security_payload: Any,
+                            pool_payload: Any, holders_payload: Any) -> dict:
+    info = unwrap(info_payload)
+    security = unwrap(security_payload)
+    pool = unwrap(pool_payload)
+    holders_root = unwrap(holders_payload)
+    if not isinstance(info, dict):
+        info = {}
+    if not isinstance(security, dict):
+        security = {}
+    if not isinstance(pool, dict):
+        pool = {}
+    holder_rows = holders_root.get("list", []) if isinstance(holders_root, dict) else []
+    if not isinstance(holder_rows, list):
+        holder_rows = []
+
+    price = info.get("price") if isinstance(info.get("price"), dict) else {}
+    info_pool = _nested(info, "pool")
+    dev = _nested(info, "dev")
+    stat = _nested(info, "stat")
+    top10_security = security.get("top_10_holder_rate")
+    if top10_security is None:
+        top10_security = stat.get("top_10_holder_rate")
+    top10_security = decimal_value(top10_security)
+
+    holders = []
+    for row in holder_rows:
+        if not isinstance(row, dict):
+            continue
+        pct = decimal_value(row.get("amount_percentage"))
+        addr_type = row.get("addr_type")
+        try:
+            addr_type = int(addr_type) if addr_type is not None else None
+        except (TypeError, ValueError):
+            addr_type = None
+        holders.append({
+            "address": str(row.get("address") or ""),
+            "addr_type": addr_type,
+            "exchange": row.get("exchange"),
+            "amount_percentage": pct,
+            "usd_value": decimal_value(row.get("usd_value")),
+            "is_new": row.get("is_new") if isinstance(row.get("is_new"), bool) else None,
+            "is_suspicious": row.get("is_suspicious") if isinstance(row.get("is_suspicious"), bool) else None,
+            "transfer_in": row.get("transfer_in") if isinstance(row.get("transfer_in"), bool) else None,
+        })
+
+    regular = [row for row in holders if row["addr_type"] != 2 and row["address"]]
+    known_regular = [row for row in regular if row["amount_percentage"] is not None]
+    known_regular.sort(key=lambda row: row["amount_percentage"], reverse=True)
+    top10 = known_regular[:10]
+    top10_value = sum((row["amount_percentage"] for row in top10), Decimal(0)) if len(top10) >= 10 else None
+    top_sample_value = sum(
+        (row["amount_percentage"] for row in holders if row["amount_percentage"] is not None),
+        Decimal(0),
+    )
+    all_holder_pct_known = bool(holders) and all(row["amount_percentage"] is not None for row in holders)
+
+    def ratio_value(mapping: dict, key: str):
+        value = decimal_value(mapping.get(key))
+        return float(value) if value is not None else None
+
+    return {
+        "address": str(info.get("address") or ""),
+        "symbol": str(info.get("symbol") or "UNKNOWN"),
+        "name": str(info.get("name") or ""),
+        "price_usd": ratio_value(price, "price"),
+        "market_cap_usd": ratio_value(info, "market_cap") or ratio_value(price, "market_cap"),
+        "migration_market_cap_usd": ratio_value(info, "migration_market_cap"),
+        "market_cap_source": (
+            "provider_current_market_cap_field"
+            if info.get("market_cap") is not None or price.get("market_cap") is not None
+            else "unavailable"
+        ),
+        "liquidity_usd": (
+            ratio_value(pool, "liquidity")
+            if pool.get("liquidity") is not None
+            else ratio_value(info_pool, "liquidity")
+            if info_pool.get("liquidity") is not None
+            else ratio_value(info, "liquidity")
+        ),
+        "holder_count": info.get("holder_count") if info.get("holder_count") is not None else stat.get("holder_count"),
+        "locked_supply_ratio": ratio_value(info, "locked_ratio"),
+        "lp_burn_status": security.get("burn_status"),
+        "lp_lock_status": "NOT_CONFIRMED_BY_DOCUMENTED_FIELDS",
+        "top_10_holder_rate_security": float(top10_security) if top10_security is not None else None,
+        "dev_team_hold_rate": ratio_value(security, "dev_team_hold_rate") or ratio_value(stat, "dev_team_hold_rate"),
+        "creator_hold_rate": ratio_value(security, "creator_balance_rate") or ratio_value(stat, "creator_hold_rate"),
+        "suspected_insider_hold_rate": ratio_value(security, "suspected_insider_hold_rate"),
+        "is_honeypot": security.get("is_honeypot"),
+        "open_source": security.get("open_source"),
+        "owner_renounced": security.get("owner_renounced"),
+        "renounced_mint": security.get("renounced_mint"),
+        "renounced_freeze_account": security.get("renounced_freeze_account"),
+        "buy_tax": ratio_value(security, "buy_tax"),
+        "sell_tax": ratio_value(security, "sell_tax"),
+        "rug_ratio": ratio_value(security, "rug_ratio"),
+        "is_wash_trading": security.get("is_wash_trading"),
+        "burn_status": security.get("burn_status"),
+        "creator_address": dev.get("creator_address"),
+        "creator_token_status": dev.get("creator_token_status") or security.get("creator_token_status"),
+        "creator_open_count": dev.get("creator_open_count"),
+        "creator_funder_address": dev.get("fund_from"),
+        "creator_funded_at": timestamp_seconds(dev.get("fund_from_ts")),
+        "main_pool_address": info.get("biggest_pool_address") or info_pool.get("pool_address") or pool.get("address"),
+        "main_pool_exchange": info_pool.get("exchange") or pool.get("exchange"),
+        "top_holder_rows_returned": len(holders),
+        "regular_wallet_rows_returned": len(regular),
+        "top_10_available_wallets": len(top10),
+        "top_10_wallet_concentration_pct": float(top10_value * 100) if top10_value is not None else None,
+        "top_holder_sample_supply_pct": float(top_sample_value * 100),
+        "top_holder_sample_percentages_complete": all_holder_pct_known,
+        "sampled_suspicious_wallets": sum(1 for row in regular if row["is_suspicious"] is True),
+        "sampled_fresh_wallets": sum(1 for row in regular if row["is_new"] is True),
+        "sampled_transfer_in_wallets": sum(1 for row in regular if row["transfer_in"] is True),
+        "holder_distribution_status": "NO_DATA" if not holders else (
+            "TOP_10_COMPLETE_IN_RETURNED_SAMPLE" if len(top10) == 10 else "PARTIAL_TOP_HOLDER_SAMPLE"
+        ),
+        "holders": [
+            {
+                **row,
+                "amount_percentage": float(row["amount_percentage"]) if row["amount_percentage"] is not None else None,
+                "usd_value": float(row["usd_value"]) if row["usd_value"] is not None else None,
+            }
+            for row in holders
+        ],
+    }
+
+
+def shared_funder_clusters(wallet_profiles: list[dict], minimum_wallets: int = 3) -> list[dict]:
+    """Detect shared funding sources; never claim that addresses share one controller."""
+    groups: dict[str, set[str]] = defaultdict(set)
+    for profile in wallet_profiles:
+        address = str(profile.get("address") or "")
+        funder = str(profile.get("funding_source_address") or "").strip()
+        if address and funder and address.lower() != funder.lower():
+            groups[funder].add(address)
+    clusters = []
+    for funder, wallets in groups.items():
+        if len(wallets) >= minimum_wallets:
+            clusters.append({
+                "funding_source_address": funder,
+                "wallet_count": len(wallets),
+                "wallets": sorted(wallets),
+                "interpretation": "SHARED_FUNDING_SOURCE_PATTERN_NOT_PROOF_OF_COMMON_CONTROL",
+            })
+    return sorted(clusters, key=lambda item: item["wallet_count"], reverse=True)
