@@ -489,6 +489,8 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(dossier["holder_distribution_status"], "NO_DATA")
         self.assertIsNone(dossier["top_10_wallet_concentration_pct"])
         self.assertIsNone(dossier["top_10_holder_rate_security"])
+        self.assertIsNone(dossier["top_holder_sample_supply_pct"])
+        self.assertIsNone(dossier["sampled_suspicious_wallets"])
 
     def test_token_dossier_preserves_explicit_zero_security_hold_rates(self):
         from gmgn_analysis import normalise_token_dossier
