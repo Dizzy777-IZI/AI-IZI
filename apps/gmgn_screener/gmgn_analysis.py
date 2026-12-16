@@ -378,3 +378,65 @@ def shared_funder_clusters(wallet_profiles: list[dict], minimum_wallets: int = 3
                 "interpretation": "SHARED_FUNDING_SOURCE_PATTERN_NOT_PROOF_OF_COMMON_CONTROL",
             })
     return sorted(clusters, key=lambda item: item["wallet_count"], reverse=True)
+
+
+def created_tokens_command(chain: str, wallet: str) -> list[str]:
+    if not chain or not wallet or len(wallet) > 128:
+        raise ValueError("chain and creator wallet are required")
+    return [
+        "portfolio", "created-tokens", "--chain", chain, "--wallet", wallet,
+        "--order-by", "token_ath_mc", "--direction", "desc", "--raw",
+    ]
+
+
+def parse_created_tokens(payload: Any) -> dict:
+    """Parse the documented bare-object/data-wrapped created-tokens envelope.
+
+    The returned tokens array can be capped at 100; use aggregate counts for
+    creator history totals, never len(tokens) as a total launch count.
+    """
+    value = unwrap(payload)
+    if not isinstance(value, dict):
+        raise ValueError("portfolio created-tokens response must be an object")
+    rows = value.get("tokens")
+    if not isinstance(rows, list):
+        rows = []
+    tokens = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        tokens.append({
+            "token_address": str(row.get("token_address") or ""),
+            "symbol": str(row.get("token_symbol") or row.get("symbol") or "UNKNOWN"),
+            "name": str(row.get("token_name") or row.get("name") or ""),
+            "is_open": row.get("is_open") if isinstance(row.get("is_open"), bool) else None,
+            "pool_liquidity_usd": float(decimal_value(row.get("pool_liquidity")))
+                if decimal_value(row.get("pool_liquidity")) is not None else None,
+            "created_at": timestamp_seconds(row.get("create_timestamp")),
+            "market_cap_usd": float(decimal_value(row.get("market_cap")))
+                if decimal_value(row.get("market_cap")) is not None else None,
+            "ath_market_cap_usd": float(decimal_value(row.get("token_ath_mc")))
+                if decimal_value(row.get("token_ath_mc")) is not None else None,
+            "migration_state": row.get("migrate_state"),
+        })
+    open_count = decimal_value(value.get("open_count"))
+    inner_count = decimal_value(value.get("inner_count"))
+    declared_total = (
+        int(open_count + inner_count)
+        if open_count is not None and inner_count is not None else None
+    )
+    return {
+        "open_count": int(open_count) if open_count is not None else None,
+        "inner_count": int(inner_count) if inner_count is not None else None,
+        "open_ratio": float(decimal_value(value.get("open_ratio")))
+            if decimal_value(value.get("open_ratio")) is not None else None,
+        "declared_total_created": declared_total,
+        "tokens_returned": len(tokens),
+        "token_rows_may_be_truncated": bool(declared_total is not None and len(tokens) < declared_total),
+        "creator_ath_info": value.get("creator_ath_info") if isinstance(value.get("creator_ath_info"), dict) else {},
+        "tokens": tokens,
+        "coverage_note": (
+            "Creator aggregate counts are authoritative when present. The tokens array is capped at 100 "
+            "and must not be treated as the total launch history."
+        ),
+    }
