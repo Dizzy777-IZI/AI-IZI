@@ -21,3 +21,4 @@ data/
 apps/gmgn_screener/.gmgn_quota_state.*
 
 apps/gmgn_screener/izi_observations.sqlite3*
+apps/gmgn_screener/.*.encrypted.tmp*
