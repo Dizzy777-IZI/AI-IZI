@@ -49,6 +49,8 @@ The local dashboard is not a hosted service. Its server is restricted to an IPv4
 
 The API Key stays in the official CLI's local configuration. It must not be copied into Git, browser storage, chat, screenshots, issue comments or logs. Do not relax the loopback, origin, content-type, CSP or address-validation checks to make remote access easier. A remote deployment requires separate authentication, TLS, CSRF protection and security review; it is not supported by this MVP.
 
+The local observation store uses SQLCipher full-database encryption. A passphrase of at least 20 characters is entered through a hidden interactive terminal prompt at startup and retained in process memory only; it is never persisted by the application. The passphrase is not recoverable by the project if lost. Existing plaintext SQLite databases are exported into a temporary encrypted database, verified for integrity and schema, then atomically replaced; failures leave the original database in place. No plaintext backup is intentionally created, but secure forensic erasure of prior filesystem blocks cannot be guaranteed. Use full-disk encryption and do not keep unmanaged plaintext copies/backups.
+
 ## 4. What IZI computes
 
 ### Smart Net Inflow
