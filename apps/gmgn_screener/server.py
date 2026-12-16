@@ -318,34 +318,60 @@ def cluster_signals(trades: list[dict], now: int, window_seconds: int = 1800) ->
     )
 
 
+WALLET_STATS_FIELDS = {
+    "realized_profit", "unrealized_profit", "winrate", "total_cost",
+    "buy_count", "sell_count", "pnl",
+}
+
+
+def wallet_stats_command(chain: str, wallets: list[str], period: str) -> list[str]:
+    if period not in PERIODS:
+        raise ValueError("Unsupported wallet stats period")
+    command = ["portfolio", "stats", "--chain", chain]
+    for wallet in wallets:
+        command.extend(["--wallet", wallet])
+    command.extend(["--period", period, "--raw"])
+    return command
+
+
+def normalise_wallet_stats(payload, requested_wallets: list[str]) -> dict[str, dict]:
+    """Handle documented GMGN single-object and batch-array responses."""
+    value = unwrap(payload)
+    candidates: list[tuple[str | None, dict]] = []
+    if isinstance(value, list):
+        candidates = [(None, row) for row in value if isinstance(row, dict)]
+    elif isinstance(value, dict):
+        if WALLET_STATS_FIELDS.intersection(value):
+            candidates = [(None, value)]
+        else:
+            for address, row in value.items():
+                if str(address) in requested_wallets and isinstance(row, dict) and WALLET_STATS_FIELDS.intersection(row):
+                    candidates.append((str(address), row))
+            if not candidates:
+                nested = first(value, "list", "wallets", "results")
+                if isinstance(nested, list):
+                    candidates = [(None, row) for row in nested if isinstance(row, dict)]
+
+    mapped: dict[str, dict] = {}
+    for index, (key_address, row) in enumerate(candidates):
+        address = key_address or first(row, "wallet_address", "address")
+        if not address and len(requested_wallets) == 1 and len(candidates) == 1:
+            address = requested_wallets[0]
+        elif not address and len(candidates) == len(requested_wallets):
+            address = requested_wallets[index]
+        if address and str(address) in requested_wallets:
+            mapped[str(address)] = row
+    return mapped
+
+
 def query_wallet_stats(chain: str, wallets: list[str], period: str) -> dict[str, dict]:
     if not wallets:
         return {}
-    # Batch to reduce API calls and stay well below the documented 100-wallet profits limit.
     stats_by_wallet: dict[str, dict] = {}
     for offset in range(0, min(len(wallets), 40), 40):
         batch = wallets[offset:offset + 40]
-        command = ["portfolio", "stats", "--chain", chain]
-        for wallet in batch:
-            command.extend(["--wallet", wallet])
-        command.extend(["--period", period, "--raw"])
-        payload = unwrap(cli_json(command))
-        if isinstance(payload, dict):
-            if first(payload, "wallet_address", "address"):
-                result_rows = [payload]
-            else:
-                result_rows = [value for value in payload.values() if isinstance(value, dict)]
-        elif isinstance(payload, list):
-            result_rows = [value for value in payload if isinstance(value, dict)]
-        else:
-            result_rows = []
-
-        for index, item in enumerate(result_rows):
-            address = first(item, "wallet_address", "address")
-            if not address and len(result_rows) == len(batch):
-                address = batch[index]
-            if address:
-                stats_by_wallet[str(address)] = item
+        payload = cli_json(wallet_stats_command(chain, batch, period))
+        stats_by_wallet.update(normalise_wallet_stats(payload, batch))
     return stats_by_wallet
 
 
