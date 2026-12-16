@@ -622,6 +622,12 @@ def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = Fa
     ensure_cli_configured()
     state = OBSERVATION_STORE.activity_sync_state(chain, wallet)
 
+    if not restart_sample:
+        if int(state.get("pages_read", 0)) >= ACTIVITY_MAX_PAGES_PER_SCAN:
+            raise GMGNError("Batas sampel activity tiga halaman (maksimum 300 baris) telah tercapai; mulai sampel baru untuk lanjut memantau.", "ACTIVITY_SAMPLE_CAP", 409)
+        if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
+            raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir; mulai sampel baru untuk mengambil snapshot terbaru.", "ACTIVITY_SYNC_COMPLETE", 409)
+
     # One explicit user click = one provider page. Weight 3 is reserved before
     # the request; remaining pages require separate clicks when local budget
     # allows them. Starting another sample resets only the cursor/page counter;
@@ -629,12 +635,6 @@ def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = Fa
     budget = reserve_daily_budget(3)
     if restart_sample:
         state = OBSERVATION_STORE.restart_activity_sample(chain, wallet, int(time.time()))
-    else:
-        if int(state.get("pages_read", 0)) >= ACTIVITY_MAX_PAGES_PER_SCAN:
-            raise GMGNError("Batas sampel activity tiga halaman (maksimum 300 baris) telah tercapai; mulai sampel baru untuk lanjut memantau.", "ACTIVITY_SAMPLE_CAP", 409)
-        if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
-            raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir; mulai sampel baru untuk mengambil snapshot terbaru.", "ACTIVITY_SYNC_COMPLETE", 409)
-
     cursor = state.get("next_cursor")
     payload = cli_json(activity_command(chain, wallet, cursor=cursor, limit=100))
     parsed = parse_activity_page(payload, chain, wallet)
