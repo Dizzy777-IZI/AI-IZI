@@ -13,6 +13,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import subprocess
 import time
 import threading
@@ -1084,7 +1085,7 @@ def _database_passphrase(database_path: str) -> str:
         except OSError:
             raise RuntimeError("Local observation database cannot be inspected.") from None
 
-    if not getattr(__import__("sys").stdin, "isatty", lambda: False)():
+    if not sys.stdin.isatty():
         raise RuntimeError(
             "Encrypted database requires an interactive terminal. "
             "Start the screener in a local terminal; do not put its passphrase in an environment variable."
