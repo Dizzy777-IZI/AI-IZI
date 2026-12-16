@@ -285,27 +285,27 @@ class GMGNScreenerTests(unittest.TestCase):
         SERVER.cli_json = lambda args: {
             "list": [
                 {
-                    "maker": "wallet-smart",
+                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
                     "side": "buy",
-                    "base_address": "token-1",
+                    "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "10",
                     "timestamp": self.now,
                     "maker_info": {"tags": ["smart_degen"]},
                     "base_token": {"symbol": "SMART"},
                 },
                 {
-                    "maker": "wallet-whale",
+                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
                     "side": "buy",
-                    "base_address": "token-2",
+                    "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "20",
                     "timestamp": self.now,
                     "maker_info": {"tags": ["whale"]},
                     "base_token": {"symbol": "WHALE"},
                 },
                 {
-                    "maker": "wallet-untagged",
+                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
                     "side": "buy",
-                    "base_address": "token-3",
+                    "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "30",
                     "timestamp": self.now,
                     "maker_info": {"tags": []},
@@ -318,7 +318,7 @@ class GMGNScreenerTests(unittest.TestCase):
         finally:
             SERVER.cli_json = original
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["wallet"], "wallet-smart")
+        self.assertEqual(result[0]["wallet"], "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy")
 
 
 
@@ -413,7 +413,7 @@ class GMGNScreenerTests(unittest.TestCase):
         from gmgn_analysis import activity_command
         self.assertEqual(
             activity_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy", "cursor-2", 999),
-            ["portfolio", "activity", "--chain", "sol", "--wallet", "wallet-a",
+            ["portfolio", "activity", "--chain", "sol", "--wallet", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
              "--limit", "100", "--raw", "--cursor", "cursor-2"],
         )
 
