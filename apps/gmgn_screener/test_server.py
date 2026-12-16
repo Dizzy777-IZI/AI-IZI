@@ -406,7 +406,7 @@ class GMGNScreenerTests(unittest.TestCase):
                     ("sol", "smartdegen", "7d", "1h", 100, 1, 1, '{"coverage":"test-private-value"}'),
                 )
             raw_bytes = database.read_bytes()
-            self.assertNotEqual(raw_bytes[:16], b"SQLite format 3\\x00")
+            self.assertNotEqual(raw_bytes[:16], b"SQLite format 3\x00")
             self.assertNotIn(b"test-private-value", raw_bytes)
             with self.assertRaises(ObservationStoreError):
                 ObservationStore(database, passphrase="incorrect-test-passphrase-do-not-use")
@@ -425,7 +425,7 @@ class GMGNScreenerTests(unittest.TestCase):
             legacy.close()
 
             ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
-            self.assertNotEqual(database.read_bytes()[:16], b"SQLite format 3\\x00")
+            self.assertNotEqual(database.read_bytes()[:16], b"SQLite format 3\x00")
             encrypted = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
             with encrypted._connect() as connection:
                 row = connection.execute(
