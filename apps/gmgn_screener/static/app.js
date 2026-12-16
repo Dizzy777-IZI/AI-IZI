@@ -215,7 +215,7 @@ function renderWallets(wallets, chain) {
     addCell(tr, scoreText, wallet.quality_grade === "INSUFFICIENT" ? "muted" :
       (wallet.quality_grade === "A" || wallet.quality_grade === "B" ? "positive" : ""));
     const observedTx = Number(wallet.observed_buys || 0) + Number(wallet.observed_sells || 0);
-    addCell(tr, ago(wallet.wallet_created_at) + " / " + observedTx);
+    addCell(tr, ago(wallet.wallet_first_funded_at) + " / " + observedTx);
     const pnl = addCell(tr, fmtUsd(wallet.realized_profit_usd),
       wallet.realized_profit_usd === null ? "" : (wallet.realized_profit_usd >= 0 ? "positive" : "negative"));
     addCell(tr, fmtPct(wallet.winrate));
@@ -311,6 +311,115 @@ function renderClusters(clusters) {
   }
 }
 
+
+function renderHistorySummary(data) {
+  $("history-trades").textContent = Number(data.trade_observations || 0).toLocaleString("en-US");
+  $("history-wallets").textContent = Number(data.wallets_observed || 0).toLocaleString("en-US");
+  $("history-tokens").textContent = Number(data.tokens_observed || 0).toLocaleString("en-US");
+  $("history-runs").textContent = Number(data.refresh_runs || 0).toLocaleString("en-US");
+  $("history-updated").textContent = data.last_observed_at
+    ? "Last seen " + dateTime(data.last_observed_at) : "No local snapshots yet";
+}
+
+function renderHistoryRows(records, kind) {
+  const target = $("history-results");
+  target.replaceChildren();
+  if (!records || !records.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Belum ada histori tersimpan untuk alamat ini.";
+    target.appendChild(empty);
+    return;
+  }
+  for (const item of records) {
+    const row = document.createElement("div");
+    row.className = "history-record";
+    const title = document.createElement("strong");
+    const meta = document.createElement("small");
+    const detail = document.createElement("span");
+    if (kind === "wallet") {
+      title.textContent = dateTime(item.observed_at) + " · " + item.period;
+      meta.textContent = item.stats_available
+        ? "IZI score " + (item.quality_score ?? "—") + " / 100 · " +
+          (item.quality_grade || "INSUFFICIENT") + " · coverage " + (item.coverage_pct ?? 0) + "%"
+        : "GMGN wallet stats unavailable in this snapshot";
+      detail.textContent = "Realized " + fmtUsd(item.realized_profit_usd) +
+        " · Unrealized " + fmtUsd(item.unrealized_profit_usd) +
+        " · Win rate " + fmtPct(item.winrate) +
+        " · PnL/cost " + fmtRatio(item.pnl_ratio) +
+        " · Buys/Sells " + (item.buy_count ?? "—") + "/" + (item.sell_count ?? "—");
+    } else {
+      title.textContent = dateTime(item.observed_at) + " · " + item.flow_window;
+      meta.textContent = (item.symbol || "UNKNOWN") + " · " + (item.buyer_count ?? 0) +
+        " buyers / " + (item.seller_count ?? 0) + " sellers";
+      detail.textContent = "Net " + fmtUsd(item.net_flow_usd) +
+        " · Buy pressure " + (item.buy_pressure_pct == null ? "—" :
+          Number(item.buy_pressure_pct).toFixed(1) + "%") +
+        " · IZI candidate " + (item.flow_candidate ? "YES" : "NO");
+    }
+    row.append(title, meta, detail);
+    target.appendChild(row);
+  }
+}
+
+async function loadHistoryDashboard() {
+  const chain = $("chain-select").value;
+  const category = $("category-select").value;
+  try {
+    const qs = "chain=" + encodeURIComponent(chain);
+    const [summaryResponse, candidatesResponse] = await Promise.all([
+      fetch("/api/history/summary?" + qs, { cache: "no-store" }),
+      fetch("/api/history/accumulation?" + qs + "&category=" + encodeURIComponent(category), { cache: "no-store" })
+    ]);
+    if (!summaryResponse.ok || !candidatesResponse.ok) throw new Error("Local history unavailable");
+    renderHistorySummary(await summaryResponse.json());
+    const payload = await candidatesResponse.json();
+    const list = $("history-accumulation");
+    list.replaceChildren();
+    if (!payload.candidates || !payload.candidates.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Belum ada kandidat historis. Diperlukan tiga wallet berbeda yang membuka/menambah posisi.";
+      list.appendChild(empty);
+    } else {
+      for (const candidate of payload.candidates) {
+        const row = document.createElement("div");
+        row.className = "history-record";
+        const title = document.createElement("strong");
+        title.textContent = candidate.symbol + " · " + candidate.token_address;
+        const meta = document.createElement("small");
+        meta.textContent = candidate.opening_buyer_count + " opening wallets · " +
+          candidate.buy_count + " buys / " + candidate.sell_count + " sells · " +
+          candidate.observed_events + " stored events";
+        const detail = document.createElement("span");
+        detail.textContent = "Net " + fmtUsd(candidate.net_flow_usd) +
+          " · Buy pressure " + Number(candidate.buy_pressure_pct).toFixed(1) +
+          "% · Sample " + candidate.lookback_days + "d · Research signal only";
+        row.append(title, meta, detail);
+        list.appendChild(row);
+      }
+    }
+  } catch (error) {
+    $("history-updated").textContent = "Local database could not be read";
+  }
+}
+
+async function loadAddressHistory(kind) {
+  const addressInput = $(kind === "wallet" ? "history-wallet-address" : "history-token-address");
+  const address = addressInput.value.trim();
+  if (!address) {
+    $("history-results").textContent = "Masukkan address terlebih dahulu.";
+    return;
+  }
+  const chain = $("chain-select").value;
+  const endpoint = kind === "wallet" ? "/api/history/wallet?wallet=" : "/api/history/token?address=";
+  const response = await fetch(endpoint + encodeURIComponent(address) +
+    "&chain=" + encodeURIComponent(chain) + "&limit=30", { cache: "no-store" });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "History query failed");
+  renderHistoryRows(payload.observations, kind);
+}
+
 function setTab(tab) {
   document.querySelectorAll("[data-tab]").forEach((button) => {
     const active = button.dataset.tab === tab;
@@ -318,6 +427,7 @@ function setTab(tab) {
     if (button.getAttribute("role") === "tab") button.setAttribute("aria-selected", active ? "true" : "false");
   });
   document.querySelectorAll(".view-panel").forEach((panel) => panel.classList.toggle("active", panel.id === "panel-" + tab));
+  if (tab === "history") loadHistoryDashboard();
 }
 
 async function loadMonitor() {
@@ -359,12 +469,20 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
 });
 $("apply-button").addEventListener("click", loadMonitor);
 $("refresh-button").addEventListener("click", loadMonitor);
-$("chain-select").addEventListener("change", loadMonitor);
-$("category-select").addEventListener("change", loadMonitor);
-$("period-select").addEventListener("change", loadMonitor);
-$("window-select").addEventListener("change", loadMonitor);
+$("chain-select").addEventListener("change", () => {
+  $("chain-label").textContent = ({ sol: "Solana", bsc: "BNB Chain", base: "Base", eth: "Ethereum" })[$("chain-select").value];
+  if ($("panel-history").classList.contains("active")) loadHistoryDashboard();
+});
+// Only explicit Apply filters / Refresh controls start a GMGN provider refresh.
+$("history-wallet-search").addEventListener("click", () => loadAddressHistory("wallet").catch((error) => {
+  $("history-results").textContent = error.message || "Wallet history unavailable.";
+}));
+$("history-token-search").addEventListener("click", () => loadAddressHistory("token").catch((error) => {
+  $("history-results").textContent = error.message || "Token history unavailable.";
+}));
 
 (async function boot() {
+  await loadHistoryDashboard();
   const configured = await checkHealth();
   if (configured) {
     setError("GMGN siap. Data belum diminta; tekan Apply filters saat ingin memakai satu siklus kuota harian.");

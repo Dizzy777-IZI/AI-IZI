@@ -129,3 +129,22 @@ Not included:
 - GMGN track skill: https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-track/SKILL.md
 - GMGN portfolio skill: https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-portfolio/SKILL.md
 - GMGN Callout OpenAPI: https://docs.gmgn.ai/index/gmgn-callout-openapi
+
+
+## 7. IZI observation history and accumulation
+
+IZI stores normalized trade observations, refresh-run metadata, point-in-time wallet statistics and
+token-flow snapshots in a local SQLite database. Repeated transaction observations are deduplicated;
+first-seen and last-seen timestamps are kept. The database remains local and is excluded from Git.
+
+Wallet history is a set of observed rolling 7d/30d portfolio statistics, not a daily realized-P&L curve.
+IZI does not calculate interval profit by subtracting overlapping rolling-window snapshots. Token flow
+history represents only records returned by the GMGN feed and observed by IZI, not the complete chain.
+
+For GMGN `smartmoney` and `kol` feeds, `is_open_or_close=0` denotes opening/adding a position and
+`1` denotes closing/reducing it. IZI's persisted accumulation screen requires at least three distinct
+opening buyers, positive net flow, at least 70% buy pressure and complete USD values within the stored
+sample. It is a screening candidate, not a price prediction or guarantee.
+
+The local endpoints `/api/history/summary`, `/api/history/wallet`, `/api/history/token` and
+`/api/history/accumulation` are local-database reads and consume no GMGN route budget.

@@ -76,3 +76,19 @@ The tests use synthetic in-memory records only; they do not contact GMGN or a bl
 - Token net flow is an IZI-derived sum over records returned by GMGN, not GMGN's exact proprietary `S-Flow` metric and not a complete on-chain index.
 - Live connection, API-plan quota, market data freshness and profile field availability depend on GMGN.
 - The browser-automation inspection of GMGN dynamic controls remains incomplete; see `docs/GMGN-SMART-WALLET-SCREENER.md`.
+
+
+## Local observation database
+
+The dashboard persists normalized snapshots in SQLite at
+`apps/gmgn_screener/izi_observations.sqlite3`. Set `IZI_GMGN_DB_PATH` to use another local path.
+The database stores deduplicated trade observations, first/last-seen timestamps, refresh-run coverage,
+point-in-time wallet stats and IZI score snapshots, and token flow snapshots.
+
+The Observation DB panel and `/api/history/*` endpoints read SQLite only; they do not call GMGN.
+Wallet history is a series of point-in-time rolling-period stats, not a reconstructed realized-P&L curve.
+Token flow history is limited to the provider records actually returned and persisted by IZI.
+
+The 7-day historical accumulation screen requires at least three distinct Smart Money wallets whose
+records indicate `is_open_or_close=0` (opened/added position), positive net USD flow, at least 70%
+buy pressure, and complete USD values. This is a sampled research signal, not a pre-pump prediction.
