@@ -247,6 +247,13 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
     if top10_security is None:
         top10_security = stat.get("top_10_holder_rate")
     top10_security = decimal_value(top10_security)
+    current_price = decimal_value(price.get("price"))
+    circulating_supply = decimal_value(info.get("circulating_supply"))
+    derived_current_market_cap = (
+        current_price * circulating_supply
+        if current_price is not None and circulating_supply is not None
+        else None
+    )
 
     holders = []
     for row in holder_rows:
@@ -290,13 +297,13 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "symbol": str(info.get("symbol") or "UNKNOWN"),
         "name": str(info.get("name") or ""),
         "price_usd": ratio_value(price, "price"),
-        "market_cap_usd": ratio_value(info, "market_cap") or ratio_value(price, "market_cap"),
-        "migration_market_cap_usd": ratio_value(info, "migration_market_cap"),
+        "market_cap_usd": float(derived_current_market_cap) if derived_current_market_cap is not None else None,
         "market_cap_source": (
-            "provider_current_market_cap_field"
-            if info.get("market_cap") is not None or price.get("market_cap") is not None
-            else "unavailable"
+            "derived_current_price_times_circulating_supply"
+            if derived_current_market_cap is not None else "unavailable"
         ),
+        "circulating_supply": float(circulating_supply) if circulating_supply is not None else None,
+        "migration_market_cap_usd": ratio_value(info, "migration_market_cap"),
         "liquidity_usd": (
             ratio_value(pool, "liquidity")
             if pool.get("liquidity") is not None
