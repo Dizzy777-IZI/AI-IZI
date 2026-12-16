@@ -122,10 +122,13 @@ IZI stores the activity cursor and deduplicated rows locally. The screen compute
 `cost_usd - buy_cost_usd`
 
 Transfers are excluded. `gas_usd` on sell records is reported separately because available
-fields do not establish complete fee allocation across all buy and sell legs. Therefore this
-is not net account P&L, not a fully reconstructed equity curve, and not complete history beyond
-the pages GMGN returned. A sell missing proceeds or cost basis makes that day incomplete and
-suppresses the cumulative total after the gap.
+fields do not establish complete fee allocation across all buy and sell legs. This is not net
+account P&L or a complete on-chain equity curve. Activity is fetched one page per explicit
+click (up to 100 rows) with a maximum of three pages per sample. The user can start another
+sample after the cap or after a final cursor; older events stay stored and repeated transactions
+are deduplicated. Daily P&L is aggregated across all stored activity events up to a 100,000-row
+safety cap. A sell missing proceeds or cost basis makes that day incomplete and suppresses the
+cumulative total after the gap.
 
 ### Token and deployer intelligence
 

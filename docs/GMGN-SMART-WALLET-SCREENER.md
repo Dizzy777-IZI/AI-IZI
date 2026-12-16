@@ -174,9 +174,12 @@ reported; IZI does not label gross P&L as net P&L. See the current official
 [Portfolio Skill](https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-portfolio/SKILL.md).
 
 Activity is fetched one page at a time by an explicit button click, up to 100 rows per page
-and a hard cap of three pages / 300 rows for one stored sample. Cursors, rejected-row counts
-and first/last observation times are retained. A sample is not the wallet's full transaction
-history, and incomplete sell basis/proceeds suppress the daily realized P&L figure.
+and a hard cap of three pages / 300 rows per sample. The user can start another sample
+explicitly after the cap or when the prior cursor is exhausted; earlier events stay stored
+and transaction identities are deduplicated across samples. Daily P&L is computed over all
+stored events up to a 100,000-row safety cap. This remains only the union of fetched pages,
+not the wallet's complete transaction history. Incomplete sell basis/proceeds suppress the
+affected day and cumulative P&L.
 
 ### Token and creator history
 
