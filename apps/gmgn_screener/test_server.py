@@ -353,7 +353,8 @@ class GMGNScreenerTests(unittest.TestCase):
         ]
         holder_rows.append({"address": "pool-a", "addr_type": 2, "amount_percentage": "0.30"})
         dossier = normalise_token_dossier(
-            {"address": "token-a", "symbol": "ALPHA", "migration_market_cap": "500000",
+            {"address": "token-a", "symbol": "ALPHA", "price": {"price": "2"},
+             "circulating_supply": "1000000", "migration_market_cap": "500000",
              "liquidity": "100000", "locked_ratio": "0.25"},
             {"top_10_holder_rate": "0.40", "burn_status": "none"},
             {"liquidity": "100000", "exchange": "raydium"},
@@ -363,7 +364,8 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertAlmostEqual(dossier["top_holder_sample_supply_pct"], 40.0)
         self.assertEqual(dossier["regular_wallet_rows_returned"], 10)
         self.assertEqual(dossier["lp_lock_status"], "NOT_CONFIRMED_BY_DOCUMENTED_FIELDS")
-        self.assertEqual(dossier["market_cap_usd"], None)
+        self.assertEqual(dossier["market_cap_usd"], 2000000.0)
+        self.assertEqual(dossier["market_cap_source"], "derived_current_price_times_circulating_supply")
         self.assertEqual(dossier["migration_market_cap_usd"], 500000.0)
 
     def test_token_dossier_never_turns_empty_holders_into_zero_risk(self):
@@ -440,6 +442,45 @@ class GMGNScreenerTests(unittest.TestCase):
             finally:
                 SERVER.QUOTA_STATE_PATH = original_path
                 SERVER.DAILY_BUDGET_UNITS = original_limit
+
+
+    def test_created_tokens_command_sorts_by_ath_without_extra_calls(self):
+        from gmgn_analysis import created_tokens_command
+        self.assertEqual(
+            created_tokens_command("sol", "creator-a"),
+            ["portfolio", "created-tokens", "--chain", "sol", "--wallet", "creator-a",
+             "--order-by", "token_ath_mc", "--direction", "desc", "--raw"],
+        )
+
+    def test_created_tokens_uses_aggregate_counts_not_sample_array_length(self):
+        from gmgn_analysis import parse_created_tokens
+        result = parse_created_tokens({"data": {
+            "open_count": 3, "inner_count": 2, "open_ratio": "0.6",
+            "creator_ath_info": {"token_symbol": "BEST", "ath_mc": "1000000"},
+            "tokens": [{"token_address": "t1", "token_symbol": "ONE", "is_open": True,
+                        "token_ath_mc": "500000"}],
+        }})
+        self.assertEqual(result["declared_total_created"], 5)
+        self.assertEqual(result["tokens_returned"], 1)
+        self.assertTrue(result["token_rows_may_be_truncated"])
+        self.assertEqual(result["creator_ath_info"]["token_symbol"], "BEST")
+
+    def test_current_market_cap_is_not_confused_with_migration_market_cap(self):
+        from gmgn_analysis import normalise_token_dossier
+        dossier = normalise_token_dossier(
+            {"price": {"price": "0.25"}, "circulating_supply": "4000000",
+             "migration_market_cap": "900000"},
+            {}, {}, {"list": []}
+        )
+        self.assertEqual(dossier["market_cap_usd"], 1000000.0)
+        self.assertEqual(dossier["migration_market_cap_usd"], 900000.0)
+
+    def test_wallet_builds_shared_funder_source_from_common_profile(self):
+        trade = self.trade("wallet-a", "buy", 10, self.now - 10)
+        wallet = SERVER.build_wallets([trade], {
+            "wallet-a": {"common": {"fund_from_address": "source-wallet"}}
+        })[0]
+        self.assertEqual(wallet["funding_source_address"], "source-wallet")
 
 if __name__ == "__main__":
     unittest.main()
