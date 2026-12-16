@@ -115,6 +115,8 @@ class ObservationStore:
             source.execute("DETACH DATABASE encrypted")
             source.close()
             source = None
+            if os.name == "posix":
+                os.chmod(temp_path, 0o600)
 
             encrypted = self._connect_path(str(temp_path), self._passphrase)
             try:
@@ -155,78 +157,6 @@ class ObservationStore:
                         candidate.unlink()
                 except OSError:
                     pass
-
-    def initialise(self) -> None:
-        db = self._connect()
-        try:
-            if self.database_path != ":memory:":
-                db.execute("PRAGMA journal_mode=WAL")
-            db.executescript("""
-            CREATE TABLE IF NOT EXISTS refresh_runs (
-              run_id INTEGER PRIMARY KEY AUTOINCREMENT, chain TEXT NOT NULL, category TEXT NOT NULL,
-              period TEXT NOT NULL, flow_window TEXT NOT NULL, observed_at INTEGER NOT NULL,
-              trade_records_returned INTEGER NOT NULL, wallet_profiles_enriched INTEGER NOT NULL,
-              coverage_json TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_runs_chain_time ON refresh_runs(chain, observed_at DESC);
-            CREATE TABLE IF NOT EXISTS trade_observations (
-              chain TEXT NOT NULL, category TEXT NOT NULL, observation_key TEXT NOT NULL,
-              wallet TEXT NOT NULL, token_address TEXT NOT NULL, symbol TEXT, side TEXT NOT NULL,
-              position_action TEXT, amount_usd TEXT, price_usd TEXT, upstream_timestamp INTEGER,
-              tx_hash TEXT, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
-              record_json TEXT NOT NULL, PRIMARY KEY(chain, category, observation_key)
-            );
-            CREATE INDEX IF NOT EXISTS idx_trade_wallet_time
-              ON trade_observations(chain, wallet, upstream_timestamp DESC);
-            CREATE INDEX IF NOT EXISTS idx_trade_token_time
-              ON trade_observations(chain, category, token_address, upstream_timestamp DESC);
-            CREATE TABLE IF NOT EXISTS wallet_observations (
-              chain TEXT NOT NULL, wallet TEXT NOT NULL, period TEXT NOT NULL, observed_at INTEGER NOT NULL,
-              first_funded_at INTEGER, stats_available INTEGER NOT NULL, quality_score REAL, quality_grade TEXT,
-              coverage_pct REAL, realized_profit_usd REAL, unrealized_profit_usd REAL, winrate REAL,
-              pnl_ratio REAL, total_cost_usd REAL, buy_count REAL, sell_count REAL,
-              observed_feed_trades INTEGER NOT NULL, record_json TEXT NOT NULL,
-              PRIMARY KEY(chain, wallet, period, observed_at)
-            );
-            CREATE INDEX IF NOT EXISTS idx_wallet_history
-              ON wallet_observations(chain, wallet, observed_at DESC);
-            CREATE TABLE IF NOT EXISTS token_observations (
-              run_id INTEGER NOT NULL, chain TEXT NOT NULL, category TEXT NOT NULL, flow_window TEXT NOT NULL,
-              token_address TEXT NOT NULL, symbol TEXT, observed_at INTEGER NOT NULL, buy_usd REAL,
-              sell_usd REAL, net_flow_usd REAL, buyer_count INTEGER NOT NULL, seller_count INTEGER NOT NULL,
-              buy_pressure_pct REAL, buy_count INTEGER NOT NULL, sell_count INTEGER NOT NULL,
-              flow_candidate INTEGER NOT NULL, record_json TEXT NOT NULL,
-              PRIMARY KEY(run_id, token_address), FOREIGN KEY(run_id) REFERENCES refresh_runs(run_id)
-            );
-            CREATE INDEX IF NOT EXISTS idx_token_history
-              ON token_observations(chain, token_address, observed_at DESC);
-            CREATE TABLE IF NOT EXISTS wallet_activity_sync_state (
-              chain TEXT NOT NULL, wallet TEXT NOT NULL, pages_read INTEGER NOT NULL,
-              next_cursor TEXT, has_more INTEGER NOT NULL, status TEXT NOT NULL,
-              last_synced_at INTEGER NOT NULL, first_sync_at INTEGER NOT NULL,
-              rows_returned INTEGER NOT NULL, rows_rejected INTEGER NOT NULL,
-              PRIMARY KEY(chain, wallet)
-            );
-            CREATE TABLE IF NOT EXISTS wallet_activity_events (
-              chain TEXT NOT NULL, wallet TEXT NOT NULL, event_key TEXT NOT NULL,
-              token_address TEXT NOT NULL, symbol TEXT, event_type TEXT NOT NULL,
-              token_amount TEXT, cost_usd TEXT, buy_cost_usd TEXT, gas_usd TEXT,
-              price_usd TEXT, upstream_timestamp INTEGER NOT NULL, tx_hash TEXT,
-              first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
-              record_json TEXT NOT NULL, PRIMARY KEY(chain, wallet, event_key)
-            );
-            CREATE INDEX IF NOT EXISTS idx_activity_wallet_time
-              ON wallet_activity_events(chain, wallet, upstream_timestamp DESC);
-            CREATE TABLE IF NOT EXISTS token_intelligence_snapshots (
-              chain TEXT NOT NULL, token_address TEXT NOT NULL, observed_at INTEGER NOT NULL,
-              record_json TEXT NOT NULL, PRIMARY KEY(chain, token_address, observed_at)
-            );
-            CREATE INDEX IF NOT EXISTS idx_token_intelligence_history
-              ON token_intelligence_snapshots(chain, token_address, observed_at DESC);
-            """)
-            db.commit()
-        finally:
-            db.close()
 
     @staticmethod
     def _json(value) -> str:
