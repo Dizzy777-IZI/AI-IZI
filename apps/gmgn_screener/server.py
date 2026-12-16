@@ -7,6 +7,7 @@ it never accepts or stores private keys and exposes no trading endpoints.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -60,14 +61,18 @@ def dec(value) -> Decimal | None:
     if value is None or value == "":
         return None
     try:
-        return Decimal(str(value))
+        parsed = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
+    return parsed if parsed.is_finite() else None
 
 
 def number(value) -> float | None:
     parsed = dec(value)
-    return float(parsed) if parsed is not None else None
+    if parsed is None:
+        return None
+    converted = float(parsed)
+    return converted if math.isfinite(converted) else None
 
 
 def first(mapping: dict, *keys, default=None):
@@ -224,7 +229,11 @@ def side_flow_usd(items: list[dict]) -> float | None:
     amounts = [dec(item.get("amount_usd")) for item in items]
     if any(amount is None for amount in amounts):
         return None
-    return float(sum(amounts, Decimal(0)))
+    try:
+        total = float(sum(amounts, Decimal(0)))
+    except (OverflowError, ValueError):
+        return None
+    return total if math.isfinite(total) else None
 
 
 def summarise_window(trades: list[dict], now: int, window_seconds: int) -> dict:
