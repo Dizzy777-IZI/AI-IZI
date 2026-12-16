@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import unittest
 import tempfile
 from pathlib import Path
@@ -334,6 +335,14 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(wallet["wallet_first_funded_at"], self.now - 1000)
         self.assertEqual(wallet["stats_period"], "30d")
         self.assertNotIn("wallet_created_at", wallet)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permission check")
+    def test_observation_database_file_is_owner_only(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "private-wallet-history.sqlite3"
+            ObservationStore(database)
+            self.assertEqual(database.stat().st_mode & 0o777, 0o600)
 
     def test_sqlite_store_deduplicates_trade_and_records_snapshots(self):
         from observation_store import ObservationStore
