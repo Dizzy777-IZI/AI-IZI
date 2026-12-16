@@ -412,6 +412,7 @@ class GMGNScreenerTests(unittest.TestCase):
                     "wallet_profiles_enriched, coverage_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     ("sol", "smartdegen", "7d", "1h", 100, 1, 1, '{"coverage":"test-private-value"}'),
                 )
+                connection.commit()
             finally:
                 connection.close()
             raw_bytes = database.read_bytes()
