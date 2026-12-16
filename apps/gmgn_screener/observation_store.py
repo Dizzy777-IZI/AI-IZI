@@ -219,6 +219,39 @@ class ObservationStore:
         finally:
             db.close()
 
+    def restart_activity_sample(self, chain: str, wallet: str, started_at: int) -> dict:
+        """Reset the cursor for a new bounded scan but keep all stored events."""
+        db = self._connect()
+        try:
+            current = db.execute(
+                "SELECT * FROM wallet_activity_sync_state WHERE chain = ? AND lower(wallet) = lower(?)",
+                (chain, wallet),
+            ).fetchone()
+            if current is None:
+                db.execute(
+                    """INSERT INTO wallet_activity_sync_state
+                    (chain, wallet, pages_read, next_cursor, has_more, status, last_synced_at,
+                     first_sync_at, rows_returned, rows_rejected)
+                    VALUES (?, ?, 0, NULL, 1, 'NOT_STARTED', ?, ?, 0, 0)""",
+                    (chain, wallet, int(started_at), int(started_at)),
+                )
+            else:
+                db.execute(
+                    """UPDATE wallet_activity_sync_state
+                    SET pages_read = 0, next_cursor = NULL, has_more = 1,
+                        status = 'NOT_STARTED', last_synced_at = ?, first_sync_at = ?,
+                        rows_returned = 0, rows_rejected = 0
+                    WHERE chain = ? AND lower(wallet) = lower(?)""",
+                    (int(started_at), int(started_at), chain, wallet),
+                )
+            db.commit()
+            return self.activity_sync_state(chain, wallet)
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def record_activity_page(self, chain: str, wallet: str, observed_at: int,
                              events: list[dict], next_cursor: str | None,
                              rows_returned: int, rows_rejected: int,
@@ -297,33 +330,55 @@ class ObservationStore:
     def wallet_activity_history(self, chain: str, wallet: str, limit: int = 300) -> dict:
         db = self._connect()
         try:
+            stored_count_row = db.execute(
+                "SELECT COUNT(*) AS n FROM wallet_activity_events WHERE chain = ? AND lower(wallet) = lower(?)",
+                (chain, wallet),
+            ).fetchone()
+            stored_count = int(stored_count_row["n"] or 0)
             rows = db.execute(
                 """SELECT * FROM wallet_activity_events
                 WHERE chain = ? AND lower(wallet) = lower(?)
                 ORDER BY upstream_timestamp DESC LIMIT ?""",
                 (chain, wallet, max(1, min(int(limit), 300))),
             ).fetchall()
+            all_pnl_rows = db.execute(
+                """SELECT event_type, cost_usd, buy_cost_usd, gas_usd,
+                          upstream_timestamp, token_address
+                FROM wallet_activity_events
+                WHERE chain = ? AND lower(wallet) = lower(?)
+                ORDER BY upstream_timestamp ASC LIMIT 100000""",
+                (chain, wallet),
+            ).fetchall()
             events = []
             for row in rows:
                 item = dict(row)
                 item["record"] = json.loads(item.pop("record_json"))
                 events.append(item)
+            pnl_events = [dict(row) for row in all_pnl_rows]
         finally:
             db.close()
         state = self.activity_sync_state(chain, wallet)
         from gmgn_analysis import daily_realized_pnl
-        daily = daily_realized_pnl(events)
+        daily = daily_realized_pnl(pnl_events)
+        pnl_truncated = stored_count > len(pnl_events)
         return {
             "chain": chain, "wallet": wallet, "sync": state,
             "events": events, "daily_pnl": daily,
+            "pnl_history_coverage": {
+                "stored_event_count": stored_count,
+                "events_used_for_pnl": len(pnl_events),
+                "truncated_at_100k": pnl_truncated,
+                "complete_for_stored_events": not pnl_truncated,
+                "note": "P&L uses all stored activity events up to a 100,000-row safety cap; stored events may still represent only partial GMGN pages.",
+            },
             "coverage": {
-                "pages_read": state.get("pages_read", 0),
-                "max_pages_per_scan": 3,
-                "rows_returned": state.get("rows_returned", 0),
-                "rows_rejected": state.get("rows_rejected", 0),
-                "has_more": state.get("has_more", False),
+                "pages_read_current_sample": state.get("pages_read", 0),
+                "max_pages_per_sample": 3,
+                "rows_returned_current_sample": state.get("rows_returned", 0),
+                "rows_rejected_current_sample": state.get("rows_rejected", 0),
+                "has_more_current_sample": state.get("has_more", False),
                 "status": state.get("status", "NOT_STARTED"),
-                "note": "Bounded activity sample. Daily P&L is gross realized sell P&L from returned rows only; it is not net account P&L.",
+                "note": "Daily P&L aggregates all locally stored activity events, but overall coverage remains limited to fetched GMGN pages; it is not complete on-chain P&L.",
             },
         }
 
