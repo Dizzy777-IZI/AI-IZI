@@ -292,6 +292,15 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         value = decimal_value(mapping.get(key))
         return float(value) if value is not None else None
 
+    # Zero is a meaningful risk value. Only fall back when the primary field
+    # is absent/invalid, never when it is explicitly 0.
+    dev_team_hold_rate = ratio_value(security, "dev_team_hold_rate")
+    if dev_team_hold_rate is None:
+        dev_team_hold_rate = ratio_value(stat, "dev_team_hold_rate")
+    creator_hold_rate = ratio_value(security, "creator_balance_rate")
+    if creator_hold_rate is None:
+        creator_hold_rate = ratio_value(stat, "creator_hold_rate")
+
     return {
         "address": str(info.get("address") or ""),
         "symbol": str(info.get("symbol") or "UNKNOWN"),
@@ -316,8 +325,8 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "lp_burn_status": security.get("burn_status"),
         "lp_lock_status": "NOT_CONFIRMED_BY_DOCUMENTED_FIELDS",
         "top_10_holder_rate_security": float(top10_security) if top10_security is not None else None,
-        "dev_team_hold_rate": ratio_value(security, "dev_team_hold_rate") or ratio_value(stat, "dev_team_hold_rate"),
-        "creator_hold_rate": ratio_value(security, "creator_balance_rate") or ratio_value(stat, "creator_hold_rate"),
+        "dev_team_hold_rate": dev_team_hold_rate,
+        "creator_hold_rate": creator_hold_rate,
         "suspected_insider_hold_rate": ratio_value(security, "suspected_insider_hold_rate"),
         "is_honeypot": security.get("is_honeypot"),
         "open_source": security.get("open_source"),
