@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import math
 import re
 from typing import Any
 
@@ -48,6 +49,16 @@ def decimal_value(value: Any) -> Decimal | None:
     except (InvalidOperation, ValueError, TypeError):
         return None
     return parsed if parsed.is_finite() else None
+
+
+def finite_float(value: Decimal | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        converted = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return converted if math.isfinite(converted) else None
 
 
 def timestamp_seconds(value: Any) -> int | None:
@@ -196,11 +207,16 @@ def daily_realized_pnl(events: list[dict]) -> dict:
     cumulative_complete = True
     for day in sorted(grouped):
         row = grouped[day]
-        pnl_complete = row["incomplete_sell_events"] == 0
+        known_gross_float = finite_float(row["known_gross_pnl"])
+        numeric_range_error = known_gross_float is None
+        pnl_complete = row["incomplete_sell_events"] == 0 and not numeric_range_error
         gross_pnl = row["known_gross_pnl"] if pnl_complete else None
-        if gross_pnl is not None and cumulative_complete:
+        gross_float = finite_float(gross_pnl)
+        if gross_float is not None and cumulative_complete:
             cumulative += gross_pnl
-            cumulative_value = float(cumulative)
+            cumulative_value = finite_float(cumulative)
+            if cumulative_value is None:
+                cumulative_complete = False
         else:
             cumulative_complete = False
             cumulative_value = None
@@ -211,23 +227,29 @@ def daily_realized_pnl(events: list[dict]) -> dict:
             "sell_events": row["sell_events"],
             "transfer_events_excluded": row["transfer_events"],
             "other_events_excluded": row["other_events"],
-            "gross_realized_pnl_usd": float(gross_pnl) if gross_pnl is not None else None,
-            "known_gross_realized_pnl_usd": float(row["known_gross_pnl"]),
+            "gross_realized_pnl_usd": gross_float,
+            "known_gross_realized_pnl_usd": known_gross_float,
             "incomplete_sell_events": row["incomplete_sell_events"],
-            "gas_usd_on_sell_events": float(row["known_sell_gas"]) if fees_complete else None,
+            "numeric_range_error": numeric_range_error,
+            "gas_usd_on_sell_events": finite_float(row["known_sell_gas"]) if fees_complete else None,
             "missing_sell_gas_events": row["missing_sell_gas_events"],
             "cumulative_gross_realized_pnl_usd": cumulative_value,
             "cumulative_complete": cumulative_complete,
             "distinct_tokens": len(row["token_count"]),
-            "coverage": "COMPLETE_FOR_RETURNED_SELL_EVENTS" if pnl_complete else "INCOMPLETE",
+            "coverage": (
+                "INCOMPLETE_NUMERIC_RANGE" if numeric_range_error
+                else "COMPLETE_FOR_RETURNED_SELL_EVENTS" if pnl_complete
+                else "INCOMPLETE"
+            ),
         })
+    total_decimal = (
+        sum((decimal_value(item["gross_realized_pnl_usd"]) for item in daily), Decimal(0))
+        if daily and all(item["gross_realized_pnl_usd"] is not None for item in daily)
+        else None
+    )
     return {
         "days": daily,
-        "gross_realized_pnl_total_usd": (
-            float(sum((decimal_value(item["gross_realized_pnl_usd"]) for item in daily), Decimal(0)))
-            if daily and all(item["gross_realized_pnl_usd"] is not None for item in daily)
-            else None
-        ),
+        "gross_realized_pnl_total_usd": finite_float(total_decimal),
         "sell_events": sum(item["sell_events"] for item in daily),
         "transfer_events_excluded": sum(item["transfer_events_excluded"] for item in daily),
         "incomplete_sell_events": sum(item["incomplete_sell_events"] for item in daily),
@@ -313,7 +335,7 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
 
     def ratio_value(mapping: dict, key: str):
         value = decimal_value(mapping.get(key))
-        return float(value) if value is not None else None
+        return finite_float(value)
 
     # Zero is a meaningful risk value. Only fall back when the primary field
     # is absent/invalid, never when it is explicitly 0.
@@ -329,12 +351,12 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "symbol": str(info.get("symbol") or "UNKNOWN"),
         "name": str(info.get("name") or ""),
         "price_usd": ratio_value(price, "price"),
-        "market_cap_usd": float(derived_current_market_cap) if derived_current_market_cap is not None else None,
+        "market_cap_usd": finite_float(derived_current_market_cap),
         "market_cap_source": (
             "derived_current_price_times_circulating_supply"
             if derived_current_market_cap is not None else "unavailable"
         ),
-        "circulating_supply": float(circulating_supply) if circulating_supply is not None else None,
+        "circulating_supply": finite_float(circulating_supply),
         "migration_market_cap_usd": ratio_value(info, "migration_market_cap"),
         "liquidity_usd": (
             ratio_value(pool, "liquidity")
@@ -347,7 +369,7 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "locked_supply_ratio": ratio_value(info, "locked_ratio"),
         "lp_burn_status": security.get("burn_status"),
         "lp_lock_status": "NOT_CONFIRMED_BY_DOCUMENTED_FIELDS",
-        "top_10_holder_rate_security": float(top10_security) if top10_security is not None else None,
+        "top_10_holder_rate_security": finite_float(top10_security),
         "dev_team_hold_rate": dev_team_hold_rate,
         "creator_hold_rate": creator_hold_rate,
         "suspected_insider_hold_rate": ratio_value(security, "suspected_insider_hold_rate"),
@@ -372,8 +394,8 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "regular_wallet_rows_returned": len(regular),
         "unclassified_holder_rows": unclassified_holder_rows,
         "top_10_available_wallets": len(top10),
-        "top_10_wallet_concentration_pct": float(top10_value * 100) if top10_value is not None else None,
-        "top_holder_sample_supply_pct": float(top_sample_value * 100),
+        "top_10_wallet_concentration_pct": finite_float(top10_value * 100) if top10_value is not None else None,
+        "top_holder_sample_supply_pct": finite_float(top_sample_value * 100),
         "top_holder_sample_percentages_complete": all_holder_pct_known,
         "sampled_suspicious_wallets": sum(1 for row in regular if row["is_suspicious"] is True),
         "sampled_fresh_wallets": sum(1 for row in regular if row["is_new"] is True),
@@ -384,8 +406,8 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "holders": [
             {
                 **row,
-                "amount_percentage": float(row["amount_percentage"]) if row["amount_percentage"] is not None else None,
-                "usd_value": float(row["usd_value"]) if row["usd_value"] is not None else None,
+                "amount_percentage": finite_float(row["amount_percentage"]),
+                "usd_value": finite_float(row["usd_value"]),
             }
             for row in holders
         ],
@@ -441,12 +463,12 @@ def parse_created_tokens(payload: Any) -> dict:
             "symbol": str(row.get("token_symbol") or row.get("symbol") or "UNKNOWN"),
             "name": str(row.get("token_name") or row.get("name") or ""),
             "is_open": row.get("is_open") if isinstance(row.get("is_open"), bool) else None,
-            "pool_liquidity_usd": float(decimal_value(row.get("pool_liquidity")))
+            "pool_liquidity_usd": finite_float(decimal_value(row.get("pool_liquidity")))
                 if decimal_value(row.get("pool_liquidity")) is not None else None,
             "created_at": timestamp_seconds(row.get("create_timestamp")),
-            "market_cap_usd": float(decimal_value(row.get("market_cap")))
+            "market_cap_usd": finite_float(decimal_value(row.get("market_cap")))
                 if decimal_value(row.get("market_cap")) is not None else None,
-            "ath_market_cap_usd": float(decimal_value(row.get("token_ath_mc")))
+            "ath_market_cap_usd": finite_float(decimal_value(row.get("token_ath_mc")))
                 if decimal_value(row.get("token_ath_mc")) is not None else None,
             "migration_state": row.get("migrate_state"),
         })
@@ -459,7 +481,7 @@ def parse_created_tokens(payload: Any) -> dict:
     return {
         "open_count": int(open_count) if open_count is not None else None,
         "inner_count": int(inner_count) if inner_count is not None else None,
-        "open_ratio": float(decimal_value(value.get("open_ratio")))
+        "open_ratio": finite_float(decimal_value(value.get("open_ratio")))
             if decimal_value(value.get("open_ratio")) is not None else None,
         "declared_total_created": declared_total,
         "tokens_returned": len(tokens),
