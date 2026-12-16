@@ -13,6 +13,12 @@ import subprocess
 import time
 import threading
 from observation_store import ObservationStore
+from gmgn_analysis import (
+    ACTIVITY_MAX_PAGES_PER_SCAN,
+    activity_command,
+    normalise_token_dossier,
+    parse_activity_page,
+)
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -473,6 +479,7 @@ def build_wallets(trades: list[dict], stats: dict[str, dict], period: str = "7d"
             "twitter": items[0]["twitter"] or common.get("twitter_username", ""),
             "tags": sorted({tag for item in items for tag in item["tags"]} or set(common.get("tags") or [])),
             "wallet_first_funded_at": first_funded_at,
+            "funding_source_address": first(common, "fund_from_address", "fund_from", default=""),
             "observed_buys": len(buys),
             "observed_sells": len(sells),
             "observed_volume_usd": side_flow_usd(items),
@@ -588,6 +595,104 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
     return result
 
 
+def ensure_cli_configured() -> None:
+    if not shutil.which(CLI):
+        raise GMGNError("GMGN CLI belum terpasang.", "GMGN_CLI_MISSING", 503)
+    try:
+        check = subprocess.run(
+            [CLI, "config", "--check"],
+            capture_output=True, text=True, timeout=8, check=False, shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise GMGNError("GMGN CLI tidak dapat memverifikasi konfigurasi lokal.", "GMGN_CONFIG_CHECK_FAILED", 503)
+    if check.returncode != 0:
+        raise GMGNError(
+            "GMGN belum dikonfigurasi. Jalankan gmgn-cli config --apply di terminal lokal; jangan kirim API Key ke chat.",
+            "GMGN_NOT_CONFIGURED", 503,
+        )
+
+
+def sync_wallet_activity_page(chain: str, wallet: str) -> dict:
+    ensure_cli_configured()
+    state = OBSERVATION_STORE.activity_sync_state(chain, wallet)
+    if int(state.get("pages_read", 0)) >= ACTIVITY_MAX_PAGES_PER_SCAN:
+        raise GMGNError("Batas sampel activity tiga halaman (maksimum 300 baris) telah tercapai.", "ACTIVITY_SAMPLE_CAP", 409)
+    if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
+        raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir.", "ACTIVITY_SYNC_COMPLETE", 409)
+
+    # One explicit user click = one provider page. Weight 3 is reserved before
+    # the request; remaining pages require separate clicks on later UTC days
+    # when the local budget allows them.
+    budget = reserve_daily_budget(3)
+    cursor = state.get("next_cursor")
+    payload = cli_json(activity_command(chain, wallet, cursor=cursor, limit=100))
+    parsed = parse_activity_page(payload, chain, wallet)
+    observed_at = int(time.time())
+    sync = OBSERVATION_STORE.record_activity_page(
+        chain, wallet, observed_at, parsed["events"], parsed["next_cursor"],
+        parsed["rows_returned"], parsed["rows_rejected"], cursor,
+    )
+    result = OBSERVATION_STORE.wallet_activity_history(chain, wallet, 300)
+    result["page"] = {
+        "rows_returned": parsed["rows_returned"],
+        "rows_rejected": parsed["rows_rejected"],
+        "events_normalised": len(parsed["events"]),
+        "local_quota_guard": budget,
+        "sync_state": sync,
+    }
+    return result
+
+
+def inspect_token_base(chain: str, address: str) -> dict:
+    ensure_cli_configured()
+    # token info/security/pool are each weight 1. Reserve all 3 units atomically
+    # before any of the three provider calls is made.
+    budget = reserve_daily_budget(3)
+    info = cli_json(["token", "info", "--chain", chain, "--address", address, "--raw"])
+    security = cli_json(["token", "security", "--chain", chain, "--address", address, "--raw"])
+    pool = cli_json(["token", "pool", "--chain", chain, "--address", address, "--raw"])
+    dossier = normalise_token_dossier(info, security, pool, {"list": []})
+    dossier["provider_raw"] = {
+        "info": info.get("data", info) if isinstance(info, dict) else info,
+        "security": security.get("data", security) if isinstance(security, dict) else security,
+        "pool": pool.get("data", pool) if isinstance(pool, dict) else pool,
+        "holders": {"list": []},
+    }
+    dossier["observation_scope"] = "TOKEN_INFO_SECURITY_POOL; HOLDERS_NOT_YET_FETCHED"
+    observed_at = int(time.time())
+    OBSERVATION_STORE.record_token_intelligence(chain, address, observed_at, dossier)
+    dossier["observed_at"] = observed_at
+    dossier["local_quota_guard"] = budget
+    return dossier
+
+
+def inspect_token_holders(chain: str, address: str) -> dict:
+    ensure_cli_configured()
+    # GMGN documents token holders at route weight 5. The default local budget
+    # is 4, so this operation is deliberately blocked unless the user has
+    # explicitly set a compatible local ceiling and unused budget remains.
+    budget = reserve_daily_budget(5)
+    payload = cli_json(["token", "holders", "--chain", chain, "--address", address,
+                        "--limit", "100", "--raw"])
+    history = OBSERVATION_STORE.token_intelligence_history(chain, address, 1)
+    prior = history[0]["dossier"] if history else {}
+    raw = prior.get("provider_raw") if isinstance(prior.get("provider_raw"), dict) else {}
+    info = raw.get("info") or {}
+    security = raw.get("security") or {}
+    pool = raw.get("pool") or {}
+    dossier = normalise_token_dossier(info, security, pool, payload)
+    dossier["provider_raw"] = {
+        "info": info, "security": security, "pool": pool,
+        "holders": payload.get("data", payload) if isinstance(payload, dict) else payload,
+    }
+    dossier["observation_scope"] = "TOKEN_INFO_SECURITY_POOL_AND_TOP_HOLDER_SAMPLE"
+    observed_at = int(time.time())
+    OBSERVATION_STORE.record_token_intelligence(chain, address, observed_at, dossier)
+    dossier["observed_at"] = observed_at
+    dossier["local_quota_guard"] = budget
+    return dossier
+
+
 def cached_monitor(chain: str, category: str, period: str, window: str) -> dict:
     key = f"{chain}:{category}:{period}:{window}"
     now = time.time()
@@ -626,6 +731,54 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if not parsed.path.startswith("/api/"):
+            return self.send_json({"error": "Endpoint tidak ditemukan."}, 404)
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json({"error": "Content-Length tidak valid."}, 400)
+        if content_length < 1 or content_length > 8192:
+            return self.send_json({"error": "Ukuran request tidak valid."}, 413)
+        try:
+            body = json.loads(self.rfile.read(content_length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return self.send_json({"error": "Body harus berupa JSON yang valid."}, 400)
+        if not isinstance(body, dict):
+            return self.send_json({"error": "Body request tidak valid."}, 400)
+
+        chain = str(body.get("chain") or "sol").lower()
+        if chain not in CHAINS:
+            return self.send_json({"error": "Chain tidak valid."}, 400)
+
+        try:
+            if parsed.path == "/api/history/wallet/activity/sync":
+                wallet = str(body.get("wallet") or "").strip()
+                if not wallet or len(wallet) > 128:
+                    return self.send_json({"error": "Alamat wallet tidak valid."}, 400)
+                return self.send_json(sync_wallet_activity_page(chain, wallet))
+
+            if parsed.path == "/api/history/token/inspect":
+                address = str(body.get("address") or "").strip()
+                if not address or len(address) > 128:
+                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                return self.send_json(inspect_token_base(chain, address))
+
+            if parsed.path == "/api/history/token/holders":
+                address = str(body.get("address") or "").strip()
+                if not address or len(address) > 128:
+                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                return self.send_json(inspect_token_holders(chain, address))
+
+            return self.send_json({"error": "Endpoint tidak ditemukan."}, 404)
+        except GMGNError as exc:
+            return self.send_json({"error": str(exc), "code": exc.code, "read_only": True}, exc.status)
+        except ValueError as exc:
+            return self.send_json({"error": str(exc), "code": "INVALID_REQUEST"}, 409)
+        except Exception:
+            return self.send_json({"error": "Kesalahan internal saat membaca data GMGN.", "code": "INTERNAL_ERROR"}, 500)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
@@ -652,6 +805,30 @@ class Handler(SimpleHTTPRequestHandler):
             if chain not in CHAINS:
                 return self.send_json({"error": "Chain tidak valid."}, 400)
             return self.send_json(OBSERVATION_STORE.summary(chain))
+
+        if parsed.path == "/api/history/wallet/activity":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            wallet = query.get("wallet", [""])[0].strip()
+            if chain not in CHAINS or not wallet or len(wallet) > 128:
+                return self.send_json({"error": "Chain atau alamat wallet tidak valid."}, 400)
+            try:
+                limit = max(1, min(300, int(query.get("limit", ["300"])[0])))
+            except ValueError:
+                return self.send_json({"error": "Limit tidak valid."}, 400)
+            return self.send_json(OBSERVATION_STORE.wallet_activity_history(chain, wallet, limit))
+
+        if parsed.path == "/api/history/token/intelligence":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            address = query.get("address", [""])[0].strip()
+            if chain not in CHAINS or not address or len(address) > 128:
+                return self.send_json({"error": "Chain atau alamat token tidak valid."}, 400)
+            return self.send_json({
+                "chain": chain,
+                "address": address,
+                "observations": OBSERVATION_STORE.token_intelligence_history(chain, address, 10),
+            })
 
         if parsed.path == "/api/history/wallet":
             query = parse_qs(parsed.query)
