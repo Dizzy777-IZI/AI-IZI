@@ -482,5 +482,13 @@ class GMGNScreenerTests(unittest.TestCase):
         })[0]
         self.assertEqual(wallet["funding_source_address"], "source-wallet")
 
+
+    def test_wallet_funding_label_is_not_used_as_a_funder_address(self):
+        trade = self.trade("wallet-a", "buy", 10, self.now - 10)
+        wallet = SERVER.build_wallets([trade], {
+            "wallet-a": {"common": {"fund_from": "centralized_exchange_label"}}
+        })[0]
+        self.assertEqual(wallet["funding_source_address"], "")
+
 if __name__ == "__main__":
     unittest.main()
