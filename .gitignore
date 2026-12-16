@@ -19,3 +19,5 @@ dist/
 data/
 
 apps/gmgn_screener/.gmgn_quota_state.*
+
+apps/gmgn_screener/izi_observations.sqlite3*

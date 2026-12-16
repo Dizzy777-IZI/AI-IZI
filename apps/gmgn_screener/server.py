@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import time
 import threading
+from observation_store import ObservationStore
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -30,6 +31,8 @@ CACHE_TTL = int(os.environ.get("GMGN_CACHE_TTL_SECONDS", "900"))
 DAILY_BUDGET_UNITS = max(1, int(os.environ.get("GMGN_DAILY_BUDGET_UNITS", "4")))
 QUOTA_STATE_PATH = ROOT / ".gmgn_quota_state.json"
 QUOTA_LOCK = threading.Lock()
+OBSERVATION_DB_PATH = os.environ.get("IZI_GMGN_DB_PATH", str(ROOT / "izi_observations.sqlite3"))
+OBSERVATION_STORE = ObservationStore(OBSERVATION_DB_PATH)
 CACHE: dict[str, tuple[float, dict]] = {}
 WINDOWS = {"1m": 60, "5m": 300, "1h": 3600, "6h": 21600, "24h": 86400}
 CHAINS = {"sol", "bsc", "base", "eth"}
@@ -161,6 +164,8 @@ def normalise_trade(item: dict, category: str) -> dict | None:
     tags = maker_info.get("tags") or []
     if not isinstance(tags, list):
         tags = []
+    position_flag = number(item.get("is_open_or_close"))
+    position_action = "OPEN_OR_ADD" if position_flag == 0 else ("CLOSE_OR_REDUCE" if position_flag == 1 else None)
     token_created_at = timestamp_seconds(first(token, "token_create_time", "token_open_time"))
     if token_created_at == 0:
         token_created_at = None
@@ -178,6 +183,7 @@ def normalise_trade(item: dict, category: str) -> dict | None:
         "price_usd": number(item.get("price_usd")),
         "timestamp": timestamp_seconds(item.get("timestamp")),
         "is_open_or_close": item.get("is_open_or_close"),
+        "position_action": position_action,
         "tx_hash": first(item, "transaction_hash", "tx_hash", default=""),
         "category": category,
     }
@@ -250,12 +256,15 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
         makers = {item["wallet"] for item in items}
         buy_makers = {item["wallet"] for item in buys}
         sell_makers = {item["wallet"] for item in sells}
+        opening_buyers = {item["wallet"] for item in buys if item.get("position_action") == "OPEN_OR_ADD"}
+        closing_sellers = {item["wallet"] for item in sells if item.get("position_action") == "CLOSE_OR_REDUCE"}
         first_item = items[0]
         gross_flow = (buy_usd + sell_usd) if buy_usd is not None and sell_usd is not None else None
         buy_pressure_pct = (buy_usd / gross_flow * 100.0) if gross_flow and gross_flow > 0 else None
         flow_accumulation = bool(
-            len(buy_makers) >= 3 and net is not None and net > 0
+            len(opening_buyers) >= 3 and net is not None and net > 0
             and buy_pressure_pct is not None and buy_pressure_pct >= 70.0
+            and all(dec(item.get("amount_usd")) is not None for item in items)
         )
         output.append({
             "address": address,
@@ -271,6 +280,9 @@ def aggregate_tokens(trades: list[dict], now: int, window_seconds: int) -> list[
             "wallet_count": len(makers),
             "buyer_count": len(buy_makers),
             "seller_count": len(sell_makers),
+            "opening_buyer_count": len(opening_buyers),
+            "closing_seller_count": len(closing_sellers),
+            "position_action_unknown_count": sum(1 for item in items if item.get("position_action") is None),
             "buy_pressure_pct": round(buy_pressure_pct, 2) if buy_pressure_pct is not None else None,
             "flow_accumulation_candidate": flow_accumulation,
             "last_trade_at": max((item["timestamp"] or 0) for item in items),
@@ -434,7 +446,7 @@ def wallet_quality(profile: dict, observed_trade_count: int, wallet_created_at: 
     }
 
 
-def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
+def build_wallets(trades: list[dict], stats: dict[str, dict], period: str = "7d") -> list[dict]:
     grouped: dict[str, list[dict]] = defaultdict(list)
     for trade in trades:
         grouped[trade["wallet"]].append(trade)
@@ -443,10 +455,13 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
     for address, items in grouped.items():
         profile = stats.get(address, {})
         common = profile.get("common") or {}
+        if not isinstance(common, dict):
+            common = {}
+        first_funded_at = timestamp_seconds(common.get("created_at"))
         buys = [item for item in items if item["side"] == "buy"]
         sells = [item for item in items if item["side"] == "sell"]
         observed_trade_count = len(items)
-        quality = wallet_quality(profile, observed_trade_count, timestamp_seconds(common.get("created_at")))
+        quality = wallet_quality(profile, observed_trade_count, first_funded_at)
         wallets.append({
             "quality_score": quality["score"],
             "quality_grade": quality["grade"],
@@ -457,7 +472,7 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
             "name": items[0]["wallet_name"] or first(common, "name", "twitter_username", default=""),
             "twitter": items[0]["twitter"] or common.get("twitter_username", ""),
             "tags": sorted({tag for item in items for tag in item["tags"]} or set(common.get("tags") or [])),
-            "wallet_created_at": timestamp_seconds(common.get("created_at")),
+            "wallet_first_funded_at": first_funded_at,
             "observed_buys": len(buys),
             "observed_sells": len(sells),
             "observed_volume_usd": side_flow_usd(items),
@@ -469,7 +484,7 @@ def build_wallets(trades: list[dict], stats: dict[str, dict]) -> list[dict]:
             "total_cost_usd": number(profile.get("total_cost")),
             "buy_count_7d_or_period": number(profile.get("buy_count")),
             "sell_count_7d_or_period": number(profile.get("sell_count")),
-            "stats_period": "available" if profile else "unavailable",
+            "stats_period": period if profile else "unavailable",
         })
     wallets.sort(
         key=lambda item: (
@@ -524,7 +539,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
     except GMGNError as exc:
         stats = {}
         stats_error = {"code": exc.code, "message": str(exc)}
-    wallets = build_wallets(trades, stats)
+    wallets = build_wallets(trades, stats, period)
     token_rows = aggregate_tokens(trades, now, WINDOWS[window])
     clusters = cluster_signals(trades, now)
     summary = summarise_window(trades, now, WINDOWS[window])
@@ -537,7 +552,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
         key=lambda item: item["timestamp"],
         reverse=True,
     )[:100]
-    return {
+    result = {
         "source": "GMGN official CLI/OpenAPI",
         "read_only": True,
         "chain": chain,
@@ -563,6 +578,14 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
         "activity": recent,
         "stats_error": stats_error,
     }
+    try:
+        result["database"] = OBSERVATION_STORE.record_snapshot(
+            chain, category, period, window, now, trades, wallets, token_rows
+        )
+        result["database"]["summary"] = OBSERVATION_STORE.summary(chain)
+    except Exception:
+        result["database"] = {"ok": False, "error": "IZI local observation database could not save this snapshot."}
+    return result
 
 
 def cached_monitor(chain: str, category: str, period: str, window: str) -> dict:
@@ -584,8 +607,8 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(STATIC), **kwargs)
 
     def log_message(self, fmt, *args):
-        # Keep local logs free of query strings that might contain wallet addresses.
-        super().log_message(fmt, *args)
+        # Keep wallet/token query parameters out of local access logs.
+        super().log_message("%s %s", self.command, urlparse(self.path).path)
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -622,6 +645,49 @@ class Handler(SimpleHTTPRequestHandler):
                 "private_key_required": False,
                 "message": "Query-only access uses GMGN API Key. No private key or trading permission is required."
             })
+
+        if parsed.path == "/api/history/summary":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            if chain not in CHAINS:
+                return self.send_json({"error": "Chain tidak valid."}, 400)
+            return self.send_json(OBSERVATION_STORE.summary(chain))
+
+        if parsed.path == "/api/history/wallet":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            wallet = query.get("wallet", [""])[0].strip()
+            if chain not in CHAINS or not wallet or len(wallet) > 128:
+                return self.send_json({"error": "Chain atau alamat wallet tidak valid."}, 400)
+            try:
+                limit = max(1, min(100, int(query.get("limit", ["30"])[0])))
+            except ValueError:
+                return self.send_json({"error": "Limit tidak valid."}, 400)
+            return self.send_json({"chain": chain, "wallet": wallet,
+                "observations": OBSERVATION_STORE.wallet_history(chain, wallet, limit)})
+
+        if parsed.path == "/api/history/token":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            address = query.get("address", [""])[0].strip()
+            if chain not in CHAINS or not address or len(address) > 128:
+                return self.send_json({"error": "Chain atau alamat token tidak valid."}, 400)
+            try:
+                limit = max(1, min(100, int(query.get("limit", ["30"])[0])))
+            except ValueError:
+                return self.send_json({"error": "Limit tidak valid."}, 400)
+            return self.send_json({"chain": chain, "address": address,
+                "observations": OBSERVATION_STORE.token_history(chain, address, limit)})
+
+        if parsed.path == "/api/history/accumulation":
+            query = parse_qs(parsed.query)
+            chain = query.get("chain", ["sol"])[0].lower()
+            category = query.get("category", ["smartdegen"])[0].lower()
+            if chain not in CHAINS or category not in CATEGORIES:
+                return self.send_json({"error": "Filter tidak valid."}, 400)
+            return self.send_json({"chain": chain, "category": category, "lookback_days": 7,
+                "candidates": OBSERVATION_STORE.accumulation_candidates(chain, category, 7),
+                "basis": "Persisted GMGN feed observations only; no complete on-chain coverage."})
 
         if parsed.path == "/api/monitor":
             query = parse_qs(parsed.query)

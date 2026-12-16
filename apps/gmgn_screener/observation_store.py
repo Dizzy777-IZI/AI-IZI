@@ -158,7 +158,7 @@ class ObservationStore:
                      token.get("net_flow_usd"), int(token.get("buyer_count") or 0),
                      int(token.get("seller_count") or 0), token.get("buy_pressure_pct"),
                      int(token.get("buy_count") or 0), int(token.get("sell_count") or 0),
-                     int(bool(token.get("flow_accumulation_candidate")), self._json(token)),
+                     int(bool(token.get("flow_accumulation_candidate"))), self._json(token),
                 )
             db.commit()
             return {"ok": True, "run_id": run_id, "trades_seen": len(trades),

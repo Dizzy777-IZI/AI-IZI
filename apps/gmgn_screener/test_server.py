@@ -28,6 +28,7 @@ class GMGNScreenerTests(unittest.TestCase):
             "price_usd": None,
             "timestamp": timestamp,
             "is_open_or_close": 0,
+            "position_action": "OPEN_OR_ADD",
             "tx_hash": "",
             "category": "smartdegen",
         }
@@ -220,6 +221,77 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["wallet"], "wallet-smart")
 
+
+
+    def test_wallet_stats_single_object_does_not_parse_common_as_wallet(self):
+        payload = {"realized_profit": "3", "winrate": "0.6", "pnl": "0.1",
+                   "common": {"name": "Wallet"}}
+        result = SERVER.normalise_wallet_stats(payload, ["wallet-a"])
+        self.assertEqual(list(result), ["wallet-a"])
+        self.assertEqual(result["wallet-a"]["common"]["name"], "Wallet")
+
+    def test_wallet_stats_batch_list_maps_by_order(self):
+        result = SERVER.normalise_wallet_stats(
+            [{"realized_profit": "3"}, {"realized_profit": "-1"}], ["wallet-a", "wallet-b"])
+        self.assertEqual(result["wallet-a"]["realized_profit"], "3")
+        self.assertEqual(result["wallet-b"]["realized_profit"], "-1")
+
+    def test_stats_command_keeps_period_flag(self):
+        self.assertEqual(SERVER.wallet_stats_command("sol", ["wallet-a"], "7d"),
+            ["portfolio", "stats", "--chain", "sol", "--wallet", "wallet-a", "--period", "7d", "--raw"])
+
+    def test_accumulation_requires_opening_buy_wallets_and_complete_usd(self):
+        trades = [self.trade("a", "buy", 100, self.now - 10),
+                  self.trade("b", "buy", 80, self.now - 20),
+                  self.trade("c", "buy", 50, self.now - 30)]
+        self.assertTrue(SERVER.aggregate_tokens(trades, self.now, 3600)[0]["flow_accumulation_candidate"])
+        trades[2]["position_action"] = None
+        self.assertFalse(SERVER.aggregate_tokens(trades, self.now, 3600)[0]["flow_accumulation_candidate"])
+        trades[2]["position_action"] = "OPEN_OR_ADD"
+        trades[2]["amount_usd"] = None
+        self.assertFalse(SERVER.aggregate_tokens(trades, self.now, 3600)[0]["flow_accumulation_candidate"])
+
+    def test_wallet_common_created_at_is_labeled_first_funded(self):
+        trade = self.trade("w1", "buy", 10, self.now - 10)
+        wallet = SERVER.build_wallets([trade], {
+            "w1": {"realized_profit": 10, "common": {"created_at": self.now - 1000}}
+        }, "30d")[0]
+        self.assertEqual(wallet["wallet_first_funded_at"], self.now - 1000)
+        self.assertEqual(wallet["stats_period"], "30d")
+        self.assertNotIn("wallet_created_at", wallet)
+
+    def test_sqlite_store_deduplicates_trade_and_records_snapshots(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "izi.sqlite3")
+            trade = self.trade("wallet-a", "buy", 100, self.now - 60)
+            trade["tx_hash"] = "tx-1"
+            wallet = {"address": "wallet-a", "stats_period": "7d", "quality_score": 80,
+                      "quality_grade": "A", "quality_coverage_pct": 100,
+                      "realized_profit_usd": 10, "observed_buys": 1, "observed_sells": 0}
+            token = {"address": "token-a", "symbol": "ALPHA", "buy_usd": 100, "sell_usd": 0,
+                     "net_flow_usd": 100, "buyer_count": 1, "seller_count": 0,
+                     "buy_pressure_pct": 100, "buy_count": 1, "sell_count": 0,
+                     "flow_accumulation_candidate": False}
+            store.record_snapshot("sol", "smartdegen", "7d", "1h", self.now, [trade], [wallet], [token])
+            store.record_snapshot("sol", "smartdegen", "7d", "1h", self.now + 1, [trade], [wallet], [token])
+            summary = store.summary("sol")
+            self.assertEqual(summary["trade_observations"], 1)
+            self.assertEqual(summary["refresh_runs"], 2)
+            self.assertEqual(len(store.wallet_history("sol", "WALLET-A")), 2)
+            self.assertEqual(len(store.token_history("sol", "TOKEN-A")), 2)
+
+    def test_historical_accumulation_requires_three_open_position_wallets(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "izi.sqlite3")
+            trades = [self.trade("a", "buy", 100, self.now - 120),
+                      self.trade("b", "buy", 80, self.now - 90),
+                      self.trade("c", "buy", 60, self.now - 60)]
+            store.record_snapshot("sol", "smartdegen", "7d", "1h", self.now, trades, [], [])
+            signals = store.accumulation_candidates("sol", "smartdegen", now=self.now)
+            self.assertEqual(len(signals), 1)
+            self.assertEqual(signals[0]["opening_buyer_count"], 3)
 
 if __name__ == "__main__":
     unittest.main()
