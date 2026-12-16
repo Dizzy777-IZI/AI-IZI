@@ -9,11 +9,35 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import re
 from typing import Any
 
 
 ACTIVITY_PAGE_LIMIT = 100
 ACTIVITY_MAX_PAGES_PER_SCAN = 3
+
+_SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+_EVM_ADDRESS = re.compile(r"^0x[0-9a-fA-F]{40}$")
+SUPPORTED_CHAINS = {"sol", "bsc", "base", "eth"}
+
+
+def validate_chain_address(chain: str, address: str) -> str:
+    """Validate public wallet/token address syntax before passing it to a CLI.
+
+    This is a format/argument-safety check, not proof that the address exists.
+    """
+    selected_chain = str(chain or "").strip().lower()
+    value = str(address or "").strip()
+    if selected_chain not in SUPPORTED_CHAINS:
+        raise ValueError("unsupported chain")
+    valid = (
+        bool(_SOLANA_ADDRESS.fullmatch(value))
+        if selected_chain == "sol"
+        else bool(_EVM_ADDRESS.fullmatch(value))
+    )
+    if not valid:
+        raise ValueError("address format does not match selected chain")
+    return value
 
 
 def decimal_value(value: Any) -> Decimal | None:
@@ -46,8 +70,7 @@ def unwrap(payload: Any) -> Any:
 
 def activity_command(chain: str, wallet: str, cursor: str | None = None,
                      limit: int = ACTIVITY_PAGE_LIMIT) -> list[str]:
-    if not chain or not wallet or len(wallet) > 128:
-        raise ValueError("chain and wallet are required")
+    wallet = validate_chain_address(chain, wallet)
     safe_limit = max(1, min(int(limit), ACTIVITY_PAGE_LIMIT))
     command = ["portfolio", "activity", "--chain", chain, "--wallet", wallet,
                "--limit", str(safe_limit), "--raw"]
@@ -390,8 +413,7 @@ def shared_funder_clusters(wallet_profiles: list[dict], minimum_wallets: int = 3
 
 
 def created_tokens_command(chain: str, wallet: str) -> list[str]:
-    if not chain or not wallet or len(wallet) > 128:
-        raise ValueError("chain and creator wallet are required")
+    wallet = validate_chain_address(chain, wallet)
     return [
         "portfolio", "created-tokens", "--chain", chain, "--wallet", wallet,
         "--order-by", "token_ath_mc", "--direction", "desc", "--raw",
