@@ -139,7 +139,7 @@ def daily_realized_pnl(events: list[dict]) -> dict:
         "token_count": set(),
     })
     for event in events:
-        ts = timestamp_seconds(event.get("timestamp"))
+        ts = timestamp_seconds(event.get("timestamp", event.get("upstream_timestamp")))
         if ts is None:
             continue
         day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
@@ -269,7 +269,8 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
             "transfer_in": row.get("transfer_in") if isinstance(row.get("transfer_in"), bool) else None,
         })
 
-    regular = [row for row in holders if row["addr_type"] != 2 and row["address"]]
+    regular = [row for row in holders if row["addr_type"] == 0 and row["address"]]
+    unclassified_holder_rows = sum(1 for row in holders if row["addr_type"] not in {0, 2})
     known_regular = [row for row in regular if row["amount_percentage"] is not None]
     known_regular.sort(key=lambda row: row["amount_percentage"], reverse=True)
     top10 = known_regular[:10]
@@ -330,6 +331,7 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "main_pool_exchange": info_pool.get("exchange") or pool.get("exchange"),
         "top_holder_rows_returned": len(holders),
         "regular_wallet_rows_returned": len(regular),
+        "unclassified_holder_rows": unclassified_holder_rows,
         "top_10_available_wallets": len(top10),
         "top_10_wallet_concentration_pct": float(top10_value * 100) if top10_value is not None else None,
         "top_holder_sample_supply_pct": float(top_sample_value * 100),
