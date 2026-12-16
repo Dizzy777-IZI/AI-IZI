@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
@@ -14,13 +15,26 @@ from pathlib import Path
 
 class ObservationStore:
     def __init__(self, database_path: str | Path):
-        self.database_path = str(database_path)
+        self.database_path = (
+            ":memory:" if str(database_path) == ":memory:"
+            else str(Path(database_path).expanduser())
+        )
         if self.database_path != ":memory:":
-            Path(self.database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+            Path(self.database_path).resolve().parent.mkdir(
+                parents=True, exist_ok=True, mode=0o700
+            )
         self.initialise()
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.database_path, timeout=10)
+        if self.database_path != ":memory:" and os.name == "posix":
+            try:
+                # Wallet addresses and activity/P&L history are private local
+                # data. Do not leave a newly-created SQLite file world-readable.
+                os.chmod(self.database_path, 0o600)
+            except OSError:
+                db.close()
+                raise
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout=10000")
         db.execute("PRAGMA foreign_keys=ON")
