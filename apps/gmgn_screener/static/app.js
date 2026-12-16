@@ -269,6 +269,33 @@ function renderActivity(activity) {
   }
 }
 
+function renderSharedFunderClusters(clusters) {
+  const grid = $("shared-funder-grid");
+  grid.replaceChildren();
+  if (!clusters?.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Belum ditemukan minimal tiga wallet dengan sumber pendanaan yang sama.";
+    grid.appendChild(empty);
+    return;
+  }
+  for (const cluster of clusters) {
+    const card = document.createElement("article");
+    card.className = "cluster-card";
+    const title = document.createElement("strong");
+    title.textContent = cluster.wallet_count + " wallets · shared funding source";
+    const address = document.createElement("small");
+    address.textContent = shortAddress(cluster.funding_source_address);
+    const note = document.createElement("small");
+    note.textContent = "Correlation only; not proof of common ownership.";
+    const wallets = document.createElement("p");
+    wallets.className = "table-footnote";
+    wallets.textContent = (cluster.wallets || []).map(shortAddress).join(" · ");
+    card.append(title, address, note, wallets);
+    grid.appendChild(card);
+  }
+}
+
 function renderClusters(clusters) {
   const grid = $("cluster-grid");
   grid.replaceChildren();
@@ -555,6 +582,52 @@ function renderTokenDossier(data) {
     row.append(title, detail);
     container.appendChild(row);
   }
+  const launchHistory = item.creator_history;
+  if (launchHistory && typeof launchHistory === "object") {
+    const creatorFields = [
+      ["DECLARED CREATOR LAUNCHES", launchHistory.declared_total_created ?? "Unavailable"],
+      ["MIGRATED / GRADUATED", launchHistory.open_count ?? "Unavailable"],
+      ["NOT YET MIGRATED", launchHistory.inner_count ?? "Unavailable"],
+      ["GRADUATION RATIO", launchHistory.open_ratio == null ? "Unavailable" : fmtPct(launchHistory.open_ratio)],
+      ["TOKENS RETURNED", (launchHistory.tokens_returned ?? 0) +
+        (launchHistory.token_rows_may_be_truncated ? " · sample may be truncated" : "")]
+    ];
+    for (const [label, value] of creatorFields) {
+      const row = document.createElement("div");
+      row.className = "history-record";
+      const title = document.createElement("strong");
+      title.textContent = label;
+      const detail = document.createElement("span");
+      detail.textContent = String(value);
+      row.append(title, detail);
+      container.appendChild(row);
+    }
+    const ath = launchHistory.creator_ath_info || {};
+    const athRow = document.createElement("div");
+    athRow.className = "history-record";
+    const athTitle = document.createElement("strong");
+    athTitle.textContent = "CREATOR BEST ATH";
+    const athDetail = document.createElement("span");
+    athDetail.textContent = (ath.token_symbol || "UNKNOWN") + " · " +
+      (ath.ath_mc == null ? "Unavailable" : fmtUsd(ath.ath_mc)) +
+      " · " + (ath.ath_token || "");
+    athRow.append(athTitle, athDetail);
+    container.appendChild(athRow);
+    const sample = document.createElement("div");
+    sample.className = "history-record";
+    const sampleTitle = document.createElement("strong");
+    sampleTitle.textContent = "LAUNCH HISTORY SAMPLE";
+    sample.appendChild(sampleTitle);
+    for (const token of (launchHistory.tokens || []).slice(0, 5)) {
+      const detail = document.createElement("span");
+      detail.textContent = (token.symbol || "UNKNOWN") + " · " +
+        (token.token_address || "") + " · ATH " +
+        (token.ath_market_cap_usd == null ? "Unavailable" : fmtUsd(token.ath_market_cap_usd)) +
+        " · migrated " + (token.is_open == null ? "unknown" : token.is_open ? "yes" : "no");
+      sample.appendChild(detail);
+    }
+    container.appendChild(sample);
+  }
   const footer = document.createElement("p");
   footer.className = "table-footnote";
   footer.textContent = "Observed at " + dateTime(latest.observed_at) +
@@ -587,6 +660,22 @@ async function inspectTokenBase() {
   await loadTokenDossier();
   setError("Token info/security/pool tersimpan. Budget lokal digunakan: " +
     payload.local_quota_guard.used_units + "/" + payload.local_quota_guard.limit_units + " unit UTC.");
+}
+
+async function inspectCreatorHistory() {
+  const address = $("history-token-address").value.trim();
+  if (!address) throw new Error("Masukkan token contract terlebih dahulu.");
+  const response = await fetch("/api/history/token/creator-history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chain: $("chain-select").value, address })
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Creator launch history unavailable.");
+  await loadTokenDossier();
+  const guard = payload.creator_history_quota_guard || {};
+  setError("Creator launch history tersimpan. Budget lokal: " +
+    (guard.used_units ?? "—") + "/" + (guard.limit_units ?? "—") + " unit UTC.");
 }
 
 async function inspectTokenHolders() {
@@ -632,6 +721,7 @@ async function loadMonitor() {
     renderWallets(data.wallets, data.chain);
     renderActivity(data.activity);
     renderClusters(data.clusters);
+    renderSharedFunderClusters(data.shared_funder_clusters || []);
     if (data.stats_error) {
       setError("Trade feed berhasil dibaca, tetapi pengayaan wallet stats gagal: " + data.stats_error.message);
     }
@@ -672,6 +762,9 @@ $("history-wallet-activity-show").addEventListener("click", () => loadWalletActi
 }));
 $("history-token-inspect").addEventListener("click", () => inspectTokenBase().catch((error) => {
   setError(error.message || "Token inspection unavailable.");
+}));
+$("history-token-creator").addEventListener("click", () => inspectCreatorHistory().catch((error) => {
+  setError(error.message || "Creator launch history unavailable.");
 }));
 $("history-token-holders").addEventListener("click", () => inspectTokenHolders().catch((error) => {
   setError(error.message || "Holder inspection unavailable.");
