@@ -172,7 +172,7 @@ class GMGNScreenerTests(unittest.TestCase):
 
     def test_chain_specific_address_validation_accepts_wallet_and_token_formats(self):
         from gmgn_analysis import validate_chain_address
-        sol_wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        sol_wallet = "11111111111111111111111111111111"
         evm_address = "0x" + "a1" * 20
         self.assertEqual(validate_chain_address("sol", sol_wallet), sol_wallet)
         for chain in ("eth", "base", "bsc"):
@@ -186,20 +186,20 @@ class GMGNScreenerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_chain_address("sol", value)
         with self.assertRaises(ValueError):
-            validate_chain_address("eth", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy")
+            validate_chain_address("eth", "11111111111111111111111111111111")
 
     def test_cli_commands_reject_untrusted_address_values(self):
         from gmgn_analysis import activity_command, created_tokens_command
         with self.assertRaises(ValueError):
             activity_command("sol", "--wallet")
         with self.assertRaises(ValueError):
-            activity_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy", "--help")
+            activity_command("sol", "11111111111111111111111111111111", "--help")
         with self.assertRaises(ValueError):
             created_tokens_command("sol", "--raw")
 
     def test_activity_command_rejects_option_like_or_controlled_cursor_values(self):
         from gmgn_analysis import activity_command
-        wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        wallet = "11111111111111111111111111111111"
         for cursor in ("--help", "cursor with spaces", "cursor\\nheader"):
             with self.subTest(cursor=cursor):
                 with self.assertRaises(ValueError):
@@ -309,7 +309,7 @@ class GMGNScreenerTests(unittest.TestCase):
         SERVER.cli_json = lambda args: {
             "list": [
                 {
-                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
+                    "maker": "11111111111111111111111111111111",
                     "side": "buy",
                     "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "10",
@@ -318,7 +318,7 @@ class GMGNScreenerTests(unittest.TestCase):
                     "base_token": {"symbol": "SMART"},
                 },
                 {
-                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
+                    "maker": "11111111111111111111111111111111",
                     "side": "buy",
                     "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "20",
@@ -327,7 +327,7 @@ class GMGNScreenerTests(unittest.TestCase):
                     "base_token": {"symbol": "WHALE"},
                 },
                 {
-                    "maker": "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
+                    "maker": "11111111111111111111111111111111",
                     "side": "buy",
                     "base_address": "So11111111111111111111111111111111111111112",
                     "amount_usd": "30",
@@ -342,7 +342,7 @@ class GMGNScreenerTests(unittest.TestCase):
         finally:
             SERVER.cli_json = original
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["wallet"], "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy")
+        self.assertEqual(result[0]["wallet"], "11111111111111111111111111111111")
 
 
 
@@ -360,14 +360,14 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(result["wallet-b"]["realized_profit"], "-1")
 
     def test_stats_command_keeps_period_flag(self):
-        wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        wallet = "11111111111111111111111111111111"
         self.assertEqual(SERVER.wallet_stats_command("sol", [wallet], "7d"),
             ["portfolio", "stats", "--chain", "sol", "--wallet", wallet, "--period", "7d", "--raw"])
 
     def test_wallet_stats_command_rejects_flags_and_batches_over_40(self):
         with self.assertRaises(ValueError):
             SERVER.wallet_stats_command("sol", ["--wallet"], "7d")
-        wallets = ["9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"] * 41
+        wallets = ["11111111111111111111111111111111"] * 41
         with self.assertRaises(ValueError):
             SERVER.wallet_stats_command("sol", wallets, "7d")
 
@@ -436,8 +436,8 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_activity_command_builds_bounded_page_and_cursor(self):
         from gmgn_analysis import activity_command
         self.assertEqual(
-            activity_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy", "cursor-2", 999),
-            ["portfolio", "activity", "--chain", "sol", "--wallet", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
+            activity_command("sol", "11111111111111111111111111111111", "cursor-2", 999),
+            ["portfolio", "activity", "--chain", "sol", "--wallet", "11111111111111111111111111111111",
              "--limit", "100", "--raw", "--cursor", "cursor-2"],
         )
 
@@ -610,8 +610,8 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_created_tokens_command_sorts_by_ath_without_extra_calls(self):
         from gmgn_analysis import created_tokens_command
         self.assertEqual(
-            created_tokens_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"),
-            ["portfolio", "created-tokens", "--chain", "sol", "--wallet", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
+            created_tokens_command("sol", "11111111111111111111111111111111"),
+            ["portfolio", "created-tokens", "--chain", "sol", "--wallet", "11111111111111111111111111111111",
              "--order-by", "token_ath_mc", "--direction", "desc", "--raw"],
         )
 
