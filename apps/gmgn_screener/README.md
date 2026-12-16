@@ -31,7 +31,16 @@ Independent, read-only wallet screener for PROJECT IZI. It uses GMGN's official 
 
    `http://127.0.0.1:8787`
 
-The server binds to loopback (127.0.0.1) by default. Do not expose it publicly without adding authentication, TLS, rate-limits and a reviewed deployment design.
+The server is hard-restricted to an IPv4 loopback address (127.0.0.1 by default); startup fails for public/network bind addresses such as 0.0.0.0. The API checks the Host header, same-origin Origin and Fetch Metadata headers to block cross-origin requests and DNS-rebinding attempts. POST API calls also require same-origin Origin and application/json. Do not remove these controls or expose the app publicly; a public deployment requires a separate authenticated, TLS-protected and independently reviewed design.
+
+
+## Security boundary
+
+- Wallet and token addresses are validated against the selected chain before any GMGN CLI invocation (Solana Base58; EVM `0x` plus 40 hexadecimal characters). This is format validation, not proof that an address exists.
+- The unauthenticated server can bind only to an IPv4 loopback address. Requests with a non-loopback Host, mismatched Origin, or cross-site Fetch Metadata are rejected. POST API requests require a same-origin Origin and `application/json` Content-Type.
+- `shell=False` is used for CLI execution. Public address inputs are passed as argument values only after strict validation; private-key environment variables are removed from the query subprocess environment.
+- CSP remains restrictive (`script-src 'self'`, no `unsafe-inline`), and dynamic UI values are rendered as text rather than HTML.
+- The GMGN API Key stays in the official CLI's local configuration. Never put it in browser storage, environment files committed to Git, issue comments, logs, screenshots, or chat. No seed phrase, private key, wallet connection, signing, swap, approval, or trading permission is needed.
 
 ## What the MVP does
 
@@ -51,7 +60,7 @@ Optional local environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `IZI_GMGN_HOST` | `127.0.0.1` | Bind address; keep loopback for local use |
+| `IZI_GMGN_HOST` | `127.0.0.1` | IPv4 loopback only; public/network addresses are rejected |
 | `IZI_GMGN_PORT` | `8787` | Local HTTP port |
 | `GMGN_CLI_BIN` | `gmgn-cli` | CLI executable |
 | `GMGN_TIMEOUT_SECONDS` | `35` | Per-command timeout |
