@@ -7,7 +7,7 @@ name = "ai-izi"
 version = "0.1.0"
 description = "PROJECT IZI market research, inference contracts, and deterministic risk foundations"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["sqlcipher3==0.6.5"]
 
 [project.optional-dependencies]
 bybit = ["pybit==5.18.0"]
