@@ -375,6 +375,28 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertIsNone(dossier["top_10_wallet_concentration_pct"])
         self.assertIsNone(dossier["top_10_holder_rate_security"])
 
+    def test_token_dossier_preserves_explicit_zero_security_hold_rates(self):
+        from gmgn_analysis import normalise_token_dossier
+        dossier = normalise_token_dossier(
+            {"stat": {"dev_team_hold_rate": "0.25", "creator_hold_rate": "0.40"}},
+            {"dev_team_hold_rate": "0", "creator_balance_rate": 0},
+            {},
+            {"list": []},
+        )
+        self.assertEqual(dossier["dev_team_hold_rate"], 0.0)
+        self.assertEqual(dossier["creator_hold_rate"], 0.0)
+
+    def test_token_dossier_falls_back_only_when_primary_hold_rates_are_missing(self):
+        from gmgn_analysis import normalise_token_dossier
+        dossier = normalise_token_dossier(
+            {"stat": {"dev_team_hold_rate": "0.25", "creator_hold_rate": "0.40"}},
+            {},
+            {},
+            {"list": []},
+        )
+        self.assertEqual(dossier["dev_team_hold_rate"], 0.25)
+        self.assertEqual(dossier["creator_hold_rate"], 0.40)
+
     def test_shared_funder_pattern_is_not_labeled_common_ownership(self):
         from gmgn_analysis import shared_funder_clusters
         clusters = shared_funder_clusters([
