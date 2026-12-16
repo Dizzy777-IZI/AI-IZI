@@ -83,6 +83,29 @@ class ObservationStore:
             );
             CREATE INDEX IF NOT EXISTS idx_token_history
               ON token_observations(chain, token_address, observed_at DESC);
+            CREATE TABLE IF NOT EXISTS wallet_activity_sync_state (
+              chain TEXT NOT NULL, wallet TEXT NOT NULL, pages_read INTEGER NOT NULL,
+              next_cursor TEXT, has_more INTEGER NOT NULL, status TEXT NOT NULL,
+              last_synced_at INTEGER NOT NULL, first_sync_at INTEGER NOT NULL,
+              rows_returned INTEGER NOT NULL, rows_rejected INTEGER NOT NULL,
+              PRIMARY KEY(chain, wallet)
+            );
+            CREATE TABLE IF NOT EXISTS wallet_activity_events (
+              chain TEXT NOT NULL, wallet TEXT NOT NULL, event_key TEXT NOT NULL,
+              token_address TEXT NOT NULL, symbol TEXT, event_type TEXT NOT NULL,
+              token_amount TEXT, cost_usd TEXT, buy_cost_usd TEXT, gas_usd TEXT,
+              price_usd TEXT, upstream_timestamp INTEGER NOT NULL, tx_hash TEXT,
+              first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+              record_json TEXT NOT NULL, PRIMARY KEY(chain, wallet, event_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_activity_wallet_time
+              ON wallet_activity_events(chain, wallet, upstream_timestamp DESC);
+            CREATE TABLE IF NOT EXISTS token_intelligence_snapshots (
+              chain TEXT NOT NULL, token_address TEXT NOT NULL, observed_at INTEGER NOT NULL,
+              record_json TEXT NOT NULL, PRIMARY KEY(chain, token_address, observed_at)
+            );
+            CREATE INDEX IF NOT EXISTS idx_token_intelligence_history
+              ON token_intelligence_snapshots(chain, token_address, observed_at DESC);
             """)
             db.commit()
         finally:
@@ -169,6 +192,174 @@ class ObservationStore:
         finally:
             db.close()
 
+    @staticmethod
+    def _activity_event_key(chain: str, wallet: str, event: dict) -> str:
+        identity = [
+            chain, wallet, event.get("tx_hash") or "", event.get("token_address") or "",
+            event.get("event_type") or "", event.get("timestamp"),
+            str(event.get("token_amount") or ""),
+        ]
+        return hashlib.sha256(ObservationStore._json(identity).encode("utf-8")).hexdigest()
+
+    def activity_sync_state(self, chain: str, wallet: str) -> dict:
+        db = self._connect()
+        try:
+            row = db.execute(
+                "SELECT * FROM wallet_activity_sync_state WHERE chain = ? AND lower(wallet) = lower(?)",
+                (chain, wallet),
+            ).fetchone()
+            if row is None:
+                return {
+                    "chain": chain, "wallet": wallet, "pages_read": 0, "next_cursor": None,
+                    "has_more": True, "status": "NOT_STARTED", "rows_returned": 0, "rows_rejected": 0,
+                }
+            item = dict(row)
+            item["has_more"] = bool(item["has_more"])
+            return item
+        finally:
+            db.close()
+
+    def record_activity_page(self, chain: str, wallet: str, observed_at: int,
+                             events: list[dict], next_cursor: str | None,
+                             rows_returned: int, rows_rejected: int,
+                             used_cursor: str | None) -> dict:
+        db = self._connect()
+        try:
+            current = db.execute(
+                "SELECT * FROM wallet_activity_sync_state WHERE chain = ? AND lower(wallet) = lower(?)",
+                (chain, wallet),
+            ).fetchone()
+            if current is None:
+                if used_cursor is not None:
+                    raise ValueError("first activity page cannot start with an external cursor")
+                pages_read = 0
+                first_sync_at = int(observed_at)
+                total_returned = 0
+                total_rejected = 0
+            else:
+                current_item = dict(current)
+                if int(current_item["pages_read"]) >= 3:
+                    raise ValueError("three-page activity sample cap reached")
+                if current_item["next_cursor"] != used_cursor:
+                    raise ValueError("activity cursor changed; reload local sync state")
+                pages_read = int(current_item["pages_read"])
+                first_sync_at = int(current_item["first_sync_at"])
+                total_returned = int(current_item["rows_returned"])
+                total_rejected = int(current_item["rows_rejected"])
+
+            for event in events:
+                token_address = str(event.get("token_address") or "")
+                if not token_address or event.get("timestamp") is None:
+                    continue
+                event_key = self._activity_event_key(chain, wallet, event)
+                db.execute(
+                    """INSERT INTO wallet_activity_events
+                    (chain, wallet, event_key, token_address, symbol, event_type, token_amount,
+                     cost_usd, buy_cost_usd, gas_usd, price_usd, upstream_timestamp, tx_hash,
+                     first_seen_at, last_seen_at, record_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(chain, wallet, event_key) DO UPDATE SET
+                    last_seen_at = MAX(wallet_activity_events.last_seen_at, excluded.last_seen_at)""",
+                    (chain, wallet, event_key, token_address, event.get("symbol"),
+                     str(event.get("event_type") or "unknown"),
+                     None if event.get("token_amount") is None else str(event.get("token_amount")),
+                     None if event.get("cost_usd") is None else str(event.get("cost_usd")),
+                     None if event.get("buy_cost_usd") is None else str(event.get("buy_cost_usd")),
+                     None if event.get("gas_usd") is None else str(event.get("gas_usd")),
+                     None if event.get("price_usd") is None else str(event.get("price_usd")),
+                     int(event["timestamp"]), event.get("tx_hash") or "",
+                     int(observed_at), int(observed_at), self._json(event)),
+                )
+
+            pages_read += 1
+            total_returned += int(rows_returned)
+            total_rejected += int(rows_rejected)
+            has_more = bool(next_cursor)
+            status = "PAGE_CAP_REACHED" if has_more and pages_read >= 3 else (
+                "MORE_PAGES" if has_more else "COMPLETE_FOR_RETURNED_SAMPLE"
+            )
+            db.execute(
+                """INSERT OR REPLACE INTO wallet_activity_sync_state
+                (chain, wallet, pages_read, next_cursor, has_more, status, last_synced_at,
+                 first_sync_at, rows_returned, rows_rejected)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (chain, wallet, pages_read, next_cursor, int(has_more), status,
+                 int(observed_at), first_sync_at, total_returned, total_rejected),
+            )
+            db.commit()
+            return self.activity_sync_state(chain, wallet)
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def wallet_activity_history(self, chain: str, wallet: str, limit: int = 300) -> dict:
+        db = self._connect()
+        try:
+            rows = db.execute(
+                """SELECT * FROM wallet_activity_events
+                WHERE chain = ? AND lower(wallet) = lower(?)
+                ORDER BY upstream_timestamp DESC LIMIT ?""",
+                (chain, wallet, max(1, min(int(limit), 300))),
+            ).fetchall()
+            events = []
+            for row in rows:
+                item = dict(row)
+                item["record"] = json.loads(item.pop("record_json"))
+                events.append(item)
+        finally:
+            db.close()
+        state = self.activity_sync_state(chain, wallet)
+        from gmgn_analysis import daily_realized_pnl
+        daily = daily_realized_pnl(events)
+        return {
+            "chain": chain, "wallet": wallet, "sync": state,
+            "events": events, "daily_pnl": daily,
+            "coverage": {
+                "pages_read": state.get("pages_read", 0),
+                "max_pages_per_scan": 3,
+                "rows_returned": state.get("rows_returned", 0),
+                "rows_rejected": state.get("rows_rejected", 0),
+                "has_more": state.get("has_more", False),
+                "status": state.get("status", "NOT_STARTED"),
+                "note": "Bounded activity sample. Daily P&L is gross realized sell P&L from returned rows only; it is not net account P&L.",
+            },
+        }
+
+    def record_token_intelligence(self, chain: str, address: str, observed_at: int,
+                                  dossier: dict) -> dict:
+        db = self._connect()
+        try:
+            db.execute(
+                """INSERT OR REPLACE INTO token_intelligence_snapshots
+                (chain, token_address, observed_at, record_json) VALUES (?, ?, ?, ?)""",
+                (chain, address, int(observed_at), self._json(dossier)),
+            )
+            db.commit()
+            return {"ok": True, "chain": chain, "address": address, "observed_at": int(observed_at)}
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def token_intelligence_history(self, chain: str, address: str, limit: int = 10) -> list[dict]:
+        db = self._connect()
+        try:
+            rows = db.execute(
+                """SELECT observed_at, record_json FROM token_intelligence_snapshots
+                WHERE chain = ? AND lower(token_address) = lower(?)
+                ORDER BY observed_at DESC LIMIT ?""",
+                (chain, address, max(1, min(int(limit), 50))),
+            ).fetchall()
+            return [
+                {"observed_at": int(row["observed_at"]), "dossier": json.loads(row["record_json"])}
+                for row in rows
+            ]
+        finally:
+            db.close()
+
     def summary(self, chain: str) -> dict:
         db = self._connect()
         try:
@@ -179,10 +370,11 @@ class ObservationStore:
                 (chain,),
             ).fetchone()
             runs = db.execute("SELECT COUNT(*) AS n FROM refresh_runs WHERE chain = ?", (chain,)).fetchone()
+            activity = db.execute("SELECT COUNT(*) AS n FROM wallet_activity_events WHERE chain = ?", (chain,)).fetchone()
             return {"chain": chain, "trade_observations": int(row["n"] or 0),
                     "wallets_observed": int(row["wallets"] or 0), "tokens_observed": int(row["tokens"] or 0),
-                    "refresh_runs": int(runs["n"] or 0), "first_observed_at": row["first_seen"],
-                    "last_observed_at": row["last_seen"]}
+                    "refresh_runs": int(runs["n"] or 0), "activity_events": int(activity["n"] or 0),
+                    "first_observed_at": row["first_seen"], "last_observed_at": row["last_seen"]}
         finally:
             db.close()
 
