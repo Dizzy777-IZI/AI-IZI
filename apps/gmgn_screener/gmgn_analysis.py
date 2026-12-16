@@ -86,8 +86,12 @@ def activity_command(chain: str, wallet: str, cursor: str | None = None,
     command = ["portfolio", "activity", "--chain", chain, "--wallet", wallet,
                "--limit", str(safe_limit), "--raw"]
     if cursor:
-        if len(cursor) > 1024:
-            raise ValueError("cursor is too long")
+        if (
+            len(cursor) > 1024
+            or cursor.startswith("-")
+            or any(ord(char) <= 32 or ord(char) == 127 for char in cursor)
+        ):
+            raise ValueError("cursor is invalid")
         command.extend(["--cursor", cursor])
     return command
 
