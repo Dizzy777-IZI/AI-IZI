@@ -78,22 +78,26 @@ class ObservationStore:
                 "Encrypted database could not be opened. Check the passphrase or database integrity."
             ) from None
 
+    def _restrict_local_permissions(self) -> None:
+        if self.database_path == ":memory:" or os.name != "posix":
+            return
+        # Wallet addresses and activity/P&L history are private local data.
+        for candidate in (
+            Path(self.database_path),
+            Path(self.database_path + "-wal"),
+            Path(self.database_path + "-shm"),
+            Path(self.database_path + "-journal"),
+        ):
+            if candidate.exists():
+                os.chmod(candidate, 0o600)
+
     def _connect(self) -> sqlcipher.Connection:
         db = self._connect_path(self.database_path, self._passphrase)
-        if self.database_path != ":memory:" and os.name == "posix":
-            try:
-                # Wallet addresses and activity/P&L history are private local data.
-                for candidate in (
-                    Path(self.database_path),
-                    Path(self.database_path + "-wal"),
-                    Path(self.database_path + "-shm"),
-                    Path(self.database_path + "-journal"),
-                ):
-                    if candidate.exists():
-                        os.chmod(candidate, 0o600)
-            except OSError:
-                db.close()
-                raise
+        try:
+            self._restrict_local_permissions()
+        except OSError:
+            db.close()
+            raise
         return db
 
     @staticmethod
@@ -265,6 +269,7 @@ class ObservationStore:
               ON token_intelligence_snapshots(chain, token_address, observed_at DESC);
             """)
             db.commit()
+            self._restrict_local_permissions()
         finally:
             db.close()
 
