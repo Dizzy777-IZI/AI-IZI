@@ -482,7 +482,7 @@ def build_wallets(trades: list[dict], stats: dict[str, dict], period: str = "7d"
             "twitter": items[0]["twitter"] or common.get("twitter_username", ""),
             "tags": sorted({tag for item in items for tag in item["tags"]} or set(common.get("tags") or [])),
             "wallet_first_funded_at": first_funded_at,
-            "funding_source_address": first(common, "fund_from_address", "fund_from", default=""),
+            "funding_source_address": common.get("fund_from_address") or "",
             "observed_buys": len(buys),
             "observed_sells": len(sells),
             "observed_volume_usd": side_flow_usd(items),
