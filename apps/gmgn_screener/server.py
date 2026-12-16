@@ -864,30 +864,34 @@ class Handler(SimpleHTTPRequestHandler):
 
         try:
             if parsed.path == "/api/history/wallet/activity/sync":
-                wallet = str(body.get("wallet") or "").strip()
-                if not wallet or len(wallet) > 128:
-                    return self.send_json({"error": "Alamat wallet tidak valid."}, 400)
+                try:
+                    wallet = validate_chain_address(chain, str(body.get("wallet") or ""))
+                except ValueError:
+                    return self.send_json({"error": "Format alamat wallet tidak cocok dengan chain."}, 400)
                 restart_sample = body.get("restart_sample", False)
                 if not isinstance(restart_sample, bool):
                     return self.send_json({"error": "restart_sample must be boolean."}, 400)
                 return self.send_json(sync_wallet_activity_page(chain, wallet, restart_sample))
 
             if parsed.path == "/api/history/token/inspect":
-                address = str(body.get("address") or "").strip()
-                if not address or len(address) > 128:
-                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                try:
+                    address = validate_chain_address(chain, str(body.get("address") or ""))
+                except ValueError:
+                    return self.send_json({"error": "Format alamat token tidak cocok dengan chain."}, 400)
                 return self.send_json(inspect_token_base(chain, address))
 
             if parsed.path == "/api/history/token/creator-history":
-                address = str(body.get("address") or "").strip()
-                if not address or len(address) > 128:
-                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                try:
+                    address = validate_chain_address(chain, str(body.get("address") or ""))
+                except ValueError:
+                    return self.send_json({"error": "Format alamat token tidak cocok dengan chain."}, 400)
                 return self.send_json(inspect_token_creator_history(chain, address))
 
             if parsed.path == "/api/history/token/holders":
-                address = str(body.get("address") or "").strip()
-                if not address or len(address) > 128:
-                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                try:
+                    address = validate_chain_address(chain, str(body.get("address") or ""))
+                except ValueError:
+                    return self.send_json({"error": "Format alamat token tidak cocok dengan chain."}, 400)
                 return self.send_json(inspect_token_holders(chain, address))
 
             return self.send_json({"error": "Endpoint tidak ditemukan."}, 404)
@@ -933,8 +937,12 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             chain = query.get("chain", ["sol"])[0].lower()
             wallet = query.get("wallet", [""])[0].strip()
-            if chain not in CHAINS or not wallet or len(wallet) > 128:
-                return self.send_json({"error": "Chain atau alamat wallet tidak valid."}, 400)
+            if chain not in CHAINS:
+                return self.send_json({"error": "Chain tidak valid."}, 400)
+            try:
+                wallet = validate_chain_address(chain, wallet)
+            except ValueError:
+                return self.send_json({"error": "Format alamat wallet tidak cocok dengan chain."}, 400)
             try:
                 limit = max(1, min(300, int(query.get("limit", ["300"])[0])))
             except ValueError:
@@ -945,8 +953,12 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             chain = query.get("chain", ["sol"])[0].lower()
             address = query.get("address", [""])[0].strip()
-            if chain not in CHAINS or not address or len(address) > 128:
-                return self.send_json({"error": "Chain atau alamat token tidak valid."}, 400)
+            if chain not in CHAINS:
+                return self.send_json({"error": "Chain tidak valid."}, 400)
+            try:
+                address = validate_chain_address(chain, address)
+            except ValueError:
+                return self.send_json({"error": "Format alamat token tidak cocok dengan chain."}, 400)
             return self.send_json({
                 "chain": chain,
                 "address": address,
@@ -957,8 +969,12 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             chain = query.get("chain", ["sol"])[0].lower()
             wallet = query.get("wallet", [""])[0].strip()
-            if chain not in CHAINS or not wallet or len(wallet) > 128:
-                return self.send_json({"error": "Chain atau alamat wallet tidak valid."}, 400)
+            if chain not in CHAINS:
+                return self.send_json({"error": "Chain tidak valid."}, 400)
+            try:
+                wallet = validate_chain_address(chain, wallet)
+            except ValueError:
+                return self.send_json({"error": "Format alamat wallet tidak cocok dengan chain."}, 400)
             try:
                 limit = max(1, min(100, int(query.get("limit", ["30"])[0])))
             except ValueError:
@@ -970,8 +986,12 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             chain = query.get("chain", ["sol"])[0].lower()
             address = query.get("address", [""])[0].strip()
-            if chain not in CHAINS or not address or len(address) > 128:
-                return self.send_json({"error": "Chain atau alamat token tidak valid."}, 400)
+            if chain not in CHAINS:
+                return self.send_json({"error": "Chain tidak valid."}, 400)
+            try:
+                address = validate_chain_address(chain, address)
+            except ValueError:
+                return self.send_json({"error": "Format alamat token tidak cocok dengan chain."}, 400)
             try:
                 limit = max(1, min(100, int(query.get("limit", ["30"])[0])))
             except ValueError:
