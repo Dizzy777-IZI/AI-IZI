@@ -1,10 +1,12 @@
 import importlib.util
 import json
 import os
+import sqlite3
 import unittest
 import tempfile
 from pathlib import Path
 
+TEST_DB_PASSPHRASE = "unit-test-only-passphrase-never-use-in-production"
 SERVER_PATH = Path(__file__).with_name("server.py")
 SPEC = importlib.util.spec_from_file_location("izi_gmgn_server", SERVER_PATH)
 SERVER = importlib.util.module_from_spec(SPEC)
@@ -391,18 +393,68 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(wallet["stats_period"], "30d")
         self.assertNotIn("wallet_created_at", wallet)
 
+    def test_observation_database_is_encrypted_and_wrong_key_is_rejected(self):
+        from observation_store import ObservationStore, ObservationStoreError
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "encrypted-observations.sqlite3"
+            store = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            with store._connect() as connection:
+                connection.execute(
+                    "INSERT INTO refresh_runs "
+                    "(chain, category, period, flow_window, observed_at, trade_records_returned, "
+                    "wallet_profiles_enriched, coverage_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    ("sol", "smartdegen", "7d", "1h", 100, 1, 1, '{"coverage":"test-private-value"}'),
+                )
+            raw_bytes = database.read_bytes()
+            self.assertNotEqual(raw_bytes[:16], b"SQLite format 3\\x00")
+            self.assertNotIn(b"test-private-value", raw_bytes)
+            with self.assertRaises(ObservationStoreError):
+                ObservationStore(database, passphrase="incorrect-test-passphrase-do-not-use")
+            reopened = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            self.assertEqual(reopened.summary("sol")["refresh_runs"], 1)
+
+    def test_plaintext_sqlite_database_is_migrated_without_losing_rows(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy-observations.sqlite3"
+            legacy = sqlite3.connect(database)
+            legacy.execute("PRAGMA journal_mode=WAL")
+            legacy.execute("CREATE TABLE private_legacy_rows (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
+            legacy.execute("INSERT INTO private_legacy_rows(value) VALUES (?)", ("historical-wallet-record",))
+            legacy.commit()
+            legacy.close()
+
+            ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            self.assertNotEqual(database.read_bytes()[:16], b"SQLite format 3\\x00")
+            encrypted = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            with encrypted._connect() as connection:
+                row = connection.execute(
+                    "SELECT value FROM private_legacy_rows WHERE id = 1"
+                ).fetchone()
+            self.assertEqual(row["value"], "historical-wallet-record")
+            self.assertFalse(Path(str(database) + "-wal").exists())
+            self.assertFalse(Path(str(database) + "-shm").exists())
+
+    def test_short_database_passphrase_is_rejected_before_file_creation(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "must-not-exist.sqlite3"
+            with self.assertRaises(ValueError):
+                ObservationStore(database, passphrase="too-short")
+            self.assertFalse(database.exists())
+
     @unittest.skipUnless(os.name == "posix", "POSIX file permission check")
     def test_observation_database_file_is_owner_only(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "private-wallet-history.sqlite3"
-            ObservationStore(database)
+            ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
             self.assertEqual(database.stat().st_mode & 0o777, 0o600)
 
     def test_sqlite_store_deduplicates_trade_and_records_snapshots(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "izi.sqlite3")
+            store = ObservationStore(Path(directory) / "izi.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             trade = self.trade("wallet-a", "buy", 100, self.now - 60)
             trade["tx_hash"] = "tx-1"
             wallet = {"address": "wallet-a", "stats_period": "7d", "quality_score": 80,
@@ -423,7 +475,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_historical_accumulation_requires_three_open_position_wallets(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "izi.sqlite3")
+            store = ObservationStore(Path(directory) / "izi.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             trades = [self.trade("a", "buy", 100, self.now - 120),
                       self.trade("b", "buy", 80, self.now - 90),
                       self.trade("c", "buy", 60, self.now - 60)]
@@ -552,7 +604,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_activity_sync_persists_cursor_and_daily_pnl(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            store = ObservationStore(Path(directory) / "activity.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             event = {
                 "token_address": "token-a", "symbol": "ALPHA", "event_type": "sell",
                 "timestamp": self.now, "tx_hash": "tx-realized", "cost_usd": "160",
@@ -572,7 +624,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_activity_sync_rejects_stale_cursor_and_caps_three_pages(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            store = ObservationStore(Path(directory) / "activity.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             state = store.record_activity_page("sol", "wallet-a", self.now, [], "cursor-1", 0, 0, None)
             with self.assertRaises(ValueError):
                 store.record_activity_page("sol", "wallet-a", self.now + 1, [], "cursor-2", 0, 0, "wrong")
@@ -585,7 +637,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_token_intelligence_snapshot_roundtrip(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "token.sqlite3")
+            store = ObservationStore(Path(directory) / "token.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             store.record_token_intelligence("sol", "token-a", self.now,
                 {"symbol": "ALPHA", "holders": [{"address": "wallet-a"}]})
             history = store.token_intelligence_history("sol", "TOKEN-A")
@@ -657,7 +709,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_restart_activity_sample_keeps_old_events_and_pnl_history(self):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
-            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            store = ObservationStore(Path(directory) / "activity.sqlite3", passphrase=TEST_DB_PASSPHRASE)
             first_event = {
                 "token_address": "token-a", "symbol": "ALPHA", "event_type": "sell",
                 "timestamp": self.now - 100, "tx_hash": "tx-old", "cost_usd": "160",
