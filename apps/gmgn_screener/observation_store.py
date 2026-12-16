@@ -35,8 +35,20 @@ class ObservationStore:
         if self.database_path != ":memory:":
             database = Path(self.database_path)
             database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self._create_private_empty_file(database)
             self._migrate_plaintext_database_if_needed()
         self.initialise()
+
+    @staticmethod
+    def _create_private_empty_file(path: Path) -> None:
+        if path.exists():
+            return
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        try:
+            descriptor = os.open(str(path), flags, 0o600)
+        except FileExistsError:
+            return
+        os.close(descriptor)
 
     @staticmethod
     def _quoted_sql_string(value: str) -> str:
@@ -45,8 +57,9 @@ class ObservationStore:
         return "'" + value.replace("'", "''") + "'"
 
     def _connect_path(self, path: str, passphrase: str) -> sqlcipher.Connection:
-        db = sqlcipher.connect(path, timeout=10)
+        db = None
         try:
+            db = sqlcipher.connect(path, timeout=10)
             db.execute(f"PRAGMA key = {self._quoted_sql_string(passphrase)}")
             db.execute("PRAGMA cipher_memory_security = ON")
             version = db.execute("PRAGMA cipher_version").fetchone()
@@ -59,7 +72,8 @@ class ObservationStore:
             db.execute("PRAGMA foreign_keys=ON")
             return db
         except Exception:
-            db.close()
+            if db is not None:
+                db.close()
             raise ObservationStoreError(
                 "Encrypted database could not be opened. Check the passphrase or database integrity."
             ) from None
@@ -69,7 +83,14 @@ class ObservationStore:
         if self.database_path != ":memory:" and os.name == "posix":
             try:
                 # Wallet addresses and activity/P&L history are private local data.
-                os.chmod(self.database_path, 0o600)
+                for candidate in (
+                    Path(self.database_path),
+                    Path(self.database_path + "-wal"),
+                    Path(self.database_path + "-shm"),
+                    Path(self.database_path + "-journal"),
+                ):
+                    if candidate.exists():
+                        os.chmod(candidate, 0o600)
             except OSError:
                 db.close()
                 raise
@@ -94,6 +115,10 @@ class ObservationStore:
         temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.encrypted.tmp")
         source = None
         try:
+            descriptor = os.open(
+                str(temp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+            )
+            os.close(descriptor)
             source = sqlcipher.connect(str(path), timeout=10)
             source.execute("PRAGMA busy_timeout=10000")
             checkpoint = source.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
