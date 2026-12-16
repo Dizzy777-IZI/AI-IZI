@@ -39,6 +39,7 @@ The server binds to loopback (127.0.0.1) by default. Do not expose it publicly w
 - Enriches up to 40 distinct wallet addresses with GMGN stats for the selected 7d / 30d period.
 - Computes selected-window buy flow, sell flow, net flow and unique-wallet counts from the returned trade sample. Missing required USD values make the affected flow unavailable rather than zero.
 - Flags same-token / same-direction clusters with at least 3 distinct wallets within 30 minutes.
+- Flags shared funding source patterns when 3+ observed wallets report the same funder address. This is correlation only, not proof of common control.
 - Shows missing fields as unavailable rather than inventing zeros.
 - Adds a transparent IZI wallet-quality heuristic (0–100) with explicit data coverage; this is not GMGN's score and is withheld when less than 50% of weighted inputs are available.
 - Uses manual refresh only; opening the page does not consume GMGN query quota.
@@ -92,3 +93,56 @@ Token flow history is limited to the provider records actually returned and pers
 The 7-day historical accumulation screen requires at least three distinct Smart Money wallets whose
 records indicate `is_open_or_close=0` (opened/added position), positive net USD flow, at least 70%
 buy pressure, and complete USD values. This is a sampled research signal, not a pre-pump prediction.
+
+
+## Wallet activity, daily P&L and token intelligence
+
+These are separate, explicit user-triggered operations. Opening the page, switching tabs,
+searching local history, or changing filters does not call GMGN.
+
+| Operation | Official route | Route weight | Local guard |
+|---|---|---:|---|
+| Monitor refresh | Smart Money/KOL feed (1) + wallet stats (3) | 4 | One refresh consumes the full default 4-unit UTC budget |
+| One activity page | `portfolio activity` | 3 | One page per click; maximum 3 pages per sample (up to 300 rows) |
+| Token basic/security/pool | `token info` + `token security` + `token pool` | 3 | Reserved atomically before the three calls |
+| Creator launch history | `portfolio created-tokens` | 2 | Requires an earlier token-info snapshot to identify the creator |
+| Top 100 holders | `token holders --limit 100` | 5 | Rejected by the default local 4-unit ceiling before the CLI is called |
+
+GMGN's provider-side rate limiter is a plan-based leaky bucket (not a documented daily
+quota). IZI additionally uses a stricter, local 4-unit-per-UTC-day safety budget. This
+local file cannot see usage from other devices or tools using the same GMGN API Key.
+A provider 429 is still authoritative: stop and do not retry repeatedly. Local budget
+reset is 00:00 UTC (08:00 WITA).
+
+### Activity-based P&L
+
+IZI stores the activity cursor and deduplicated rows locally. The screen computes per-UTC-day
+**gross realized sell P&L** from returned sell rows:
+
+`cost_usd - buy_cost_usd`
+
+Transfers are excluded. `gas_usd` on sell records is reported separately because available
+fields do not establish complete fee allocation across all buy and sell legs. Therefore this
+is not net account P&L, not a fully reconstructed equity curve, and not complete history beyond
+the pages GMGN returned. A sell missing proceeds or cost basis makes that day incomplete and
+suppresses the cumulative total after the gap.
+
+### Token and deployer intelligence
+
+The basic inspection reads current token info, security and pool info. Current market cap is
+derived only when GMGN supplies both `price.price` and `circulating_supply`. The separate
+`migration_market_cap` field is historical migration context and is never substituted for
+current market cap. Creator launch history uses `portfolio created-tokens`; aggregate
+`open_count + inner_count` is the declared launch total, because the returned token list may
+be capped at 100.
+
+The holder route is weighted 5 and therefore remains blocked by the default 4-unit local cap.
+When a compatible budget is explicitly configured outside the application and the user has
+verified their plan, the top-100 sample can be fetched. It is not the full holder set:
+`amount_percentage` is a ratio of total supply, `addr_type=2` is exchange/LP, and only
+`addr_type=0` is counted as a regular wallet. LP lock status is not inferred from
+`locked_ratio`; that field is a locked-supply ratio, while burn status is a separate field.
+
+Shared funder patterns use `common.fund_from_address`. They may indicate wallets funded from
+a common source, but do not prove that one person controls them. Missing funding information
+is not treated as evidence that wallets are independent.

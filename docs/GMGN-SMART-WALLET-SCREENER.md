@@ -59,10 +59,12 @@ This is an IZI-derived metric over the latest GMGN records returned by the API a
 
 ### Wallet ranking
 
-Wallet rows show wallet age when GMGN returns `common.created_at`, observed trade count, and GMGN `portfolio stats` fields where returned:
-
-- `realized_profit`, `unrealized_profit`, `winrate`, `total_cost`, `buy_count`, `sell_count`, `pnl`.
-- `common.created_at` may be used as wallet-age context when present.
+Wallet rows show the GMGN first-funding timestamp as an age proxy when `common.created_at`
+is returned, plus observed trade count and GMGN `portfolio stats` fields:
+`realized_profit`, `unrealized_profit`, `winrate`, `total_cost`, `buy_count`,
+`sell_count`, and `pnl`. GMGN describes `common.created_at` as wallet creation time
+but specifies that it records when the first funding transaction arrived; IZI labels the
+field "First funded" rather than claiming it is an on-chain account creation timestamp.
 - Missing values stay unavailable (`—`); they are never silently converted to zero.
 - The MVP does not claim an official GMGN ranking score. A future IZI score must be separately defined and labeled as our own heuristic.
 
@@ -70,9 +72,19 @@ Wallet rows show wallet age when GMGN returns `common.created_at`, observed trad
 
 A strong cluster is defined as at least 3 distinct smart-money maker addresses trading the same token in the same direction within 30 minutes. This criterion follows the public GMGN skill's convergence-signal guidance. It is a screening signal, not proof that the wallets are independent or coordinated.
 
-The token table also marks an **IZI flow-accumulation candidate** when the returned sample shows at least 3 distinct buyers, positive net USD flow, and buy-side share of at least 70% of known gross buy+sell flow in the selected window. Buyer/seller counts and buy pressure are displayed separately.
+The token table marks an **IZI flow-accumulation candidate** only when at least 3 distinct
+buyers have explicit `is_open_or_close=0` (open/add) status, net USD flow is positive,
+buy-side share is at least 70%, and every included record has a USD amount. Closing/reducing
+positions and unknown position state do not qualify as opening accumulation. Buyer/seller,
+opening-buyer, closing-seller and unknown-state counts are shown separately.
 
-This is deliberately called a *flow candidate*, not a pre-pump signal. The MVP does not yet combine verified market-cap/liquidity/price-change history, holder concentration, LP lock status, deployer history, or a complete on-chain transfer graph. A token may already have moved sharply before the sampled buys, and one entity may control multiple wallets.
+This is deliberately called a *flow candidate*, not a pre-pump signal. The current extended MVP can store token info/security/pool snapshots, top-holder samples
+when the route budget allows, and creator launch-history summaries. Current market cap is
+derived as `price.price × circulating_supply`; `migration_market_cap` is kept separate.
+Holder concentration is limited to the returned top-100 sample, with LP/exchange addresses
+excluded from regular-wallet concentration. `locked_ratio` is not treated as LP lock status.
+The system still lacks a complete on-chain transfer graph and proof that several addresses
+share one controller. A token may already have moved sharply before the sampled buys, and one entity may control multiple wallets.
 
 ## 5. IZI wallet-quality heuristic v1
 
@@ -148,3 +160,59 @@ sample. It is a screening candidate, not a price prediction or guarantee.
 
 The local endpoints `/api/history/summary`, `/api/history/wallet`, `/api/history/token` and
 `/api/history/accumulation` are local-database reads and consume no GMGN route budget.
+
+
+## 7. Wallet activity, P&L and token/deployer intelligence
+
+### Activity and daily gross realized P&L
+
+GMGN `portfolio activity` returns rows under `activities` and a `next` pagination cursor.
+Its sell rows provide `cost_usd` (sell proceeds) and `buy_cost_usd` (cost basis of the
+sold amount), so IZI computes gross realized P&L as `cost_usd - buy_cost_usd`.
+Transfers (`transferIn` / `transferOut`) are excluded. Gas and fees remain separately
+reported; IZI does not label gross P&L as net P&L. See the current official
+[Portfolio Skill](https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-portfolio/SKILL.md).
+
+Activity is fetched one page at a time by an explicit button click, up to 100 rows per page
+and a hard cap of three pages / 300 rows for one stored sample. Cursors, rejected-row counts
+and first/last observation times are retained. A sample is not the wallet's full transaction
+history, and incomplete sell basis/proceeds suppress the daily realized P&L figure.
+
+### Token and creator history
+
+The official Token Skill documents route weights:
+- `token info`: 1
+- `token security`: 1
+- `token pool`: 1
+- `token holders`: 5
+
+The official Portfolio Skill documents `portfolio activity`: 3 and
+`portfolio created-tokens`: 2. Current provider-side limits are plan-based leaky-bucket
+rate/capacity rather than a public daily quota. IZI separately reserves a local
+4-unit-per-UTC-day budget before each call group. Failed calls still consume the local
+reservation to prevent retry storms. Token holders weight 5 is deliberately blocked by this
+default local budget. See the current official
+[Token Skill](https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-token/SKILL.md)
+and [Portfolio Skill](https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-portfolio/SKILL.md).
+
+Current market cap is derived only from `price.price × circulating_supply`; GMGN's
+`migration_market_cap` is stored as a separate historical metric. Creator launch history
+uses `portfolio created-tokens`: aggregate launch count is `open_count + inner_count`
+when both are present. The returned token array may be capped at 100 and is not treated
+as a complete launch list.
+
+### Holder concentration and shared funders
+
+Top-holder rows are a sample of at most 100 entries; `amount_percentage` is a share of
+total token supply, not free float. `addr_type=2` exchange/LP rows are separated from
+`addr_type=0` regular wallets. Empty responses are labelled `NO_DATA`, not low risk.
+The displayed sample supply share and regular-wallet concentration are separate measures.
+See the official [holder field reference](https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-token/SKILL.md).
+
+A matching `common.fund_from_address` across multiple GMGN wallet profiles produces a
+"shared funding source pattern" signal. It is correlation only, not proof of common ownership,
+coordination or a single controller. The token's `locked_ratio` describes locked supply,
+not a verified liquidity-pool lock. `burn_status` is shown separately.
+
+All these operations are explicit user actions; local history reads do not call GMGN. No
+live provider request has been made during code-only development.
