@@ -200,7 +200,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_activity_command_rejects_option_like_or_controlled_cursor_values(self):
         from gmgn_analysis import activity_command
         wallet = "11111111111111111111111111111111"
-        for cursor in ("--help", "cursor with spaces", "cursor\\nheader"):
+        for cursor in ("--help", "cursor with spaces", "cursor" + chr(10) + "header"):
             with self.subTest(cursor=cursor):
                 with self.assertRaises(ValueError):
                     activity_command("sol", wallet, cursor)
