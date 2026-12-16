@@ -293,5 +293,153 @@ class GMGNScreenerTests(unittest.TestCase):
             self.assertEqual(len(signals), 1)
             self.assertEqual(signals[0]["opening_buyer_count"], 3)
 
+
+    def test_activity_command_builds_bounded_page_and_cursor(self):
+        from gmgn_analysis import activity_command
+        self.assertEqual(
+            activity_command("sol", "wallet-a", "cursor-2", 999),
+            ["portfolio", "activity", "--chain", "sol", "--wallet", "wallet-a",
+             "--limit", "100", "--raw", "--cursor", "cursor-2"],
+        )
+
+    def test_activity_page_reads_activities_envelope_and_transfer_types(self):
+        from gmgn_analysis import parse_activity_page
+        payload = {"data": {"activities": [
+            {"event_type": "sell", "tx_hash": "tx-1", "timestamp": self.now,
+             "token": {"address": "token-a", "symbol": "ALPHA"},
+             "cost_usd": "160", "buy_cost_usd": "110", "gas_usd": "1"},
+            {"type": "transferIn", "tx_hash": "tx-2", "timestamp": self.now - 10,
+             "token": {"address": "token-a", "symbol": "ALPHA"}, "cost_usd": "999"},
+            {"event_type": "buy", "timestamp": None, "token": {"address": "token-a"}},
+            "malformed",
+        ], "next": "cursor-next"}}
+        result = parse_activity_page(payload, "sol", "wallet-a")
+        self.assertEqual(len(result["events"]), 2)
+        self.assertEqual(result["events"][0]["event_type"], "sell")
+        self.assertEqual(result["events"][1]["event_type"], "transfer_in")
+        self.assertEqual(result["next_cursor"], "cursor-next")
+        self.assertEqual(result["rows_rejected"], 2)
+
+    def test_activity_daily_pnl_uses_sell_cost_basis_and_excludes_transfers(self):
+        from gmgn_analysis import daily_realized_pnl
+        events = [
+            {"event_type": "buy", "timestamp": self.now - 100, "cost_usd": "100"},
+            {"event_type": "sell", "timestamp": self.now, "cost_usd": "160",
+             "buy_cost_usd": "110", "gas_usd": "2"},
+            {"event_type": "transfer_in", "timestamp": self.now - 5, "cost_usd": "1000"},
+        ]
+        result = daily_realized_pnl(events)
+        self.assertEqual(result["gross_realized_pnl_total_usd"], 50.0)
+        self.assertEqual(result["transfer_events_excluded"], 1)
+        self.assertEqual(result["days"][0]["gross_realized_pnl_usd"], 50.0)
+        self.assertIsNone(result["days"][0].get("net_realized_pnl_usd"))
+
+    def test_activity_pnl_withholds_day_when_sell_basis_is_missing(self):
+        from gmgn_analysis import daily_realized_pnl
+        events = [
+            {"event_type": "sell", "timestamp": self.now, "cost_usd": "50",
+             "buy_cost_usd": None},
+        ]
+        result = daily_realized_pnl(events)
+        self.assertIsNone(result["gross_realized_pnl_total_usd"])
+        self.assertIsNone(result["days"][0]["gross_realized_pnl_usd"])
+        self.assertEqual(result["days"][0]["incomplete_sell_events"], 1)
+
+    def test_token_dossier_separates_wallet_concentration_from_pool_addresses(self):
+        from gmgn_analysis import normalise_token_dossier
+        holder_rows = [
+            {"address": f"wallet-{i}", "addr_type": 0, "amount_percentage": "0.01"}
+            for i in range(10)
+        ]
+        holder_rows.append({"address": "pool-a", "addr_type": 2, "amount_percentage": "0.30"})
+        dossier = normalise_token_dossier(
+            {"address": "token-a", "symbol": "ALPHA", "migration_market_cap": "500000",
+             "liquidity": "100000", "locked_ratio": "0.25"},
+            {"top_10_holder_rate": "0.40", "burn_status": "none"},
+            {"liquidity": "100000", "exchange": "raydium"},
+            {"list": holder_rows},
+        )
+        self.assertAlmostEqual(dossier["top_10_wallet_concentration_pct"], 10.0)
+        self.assertAlmostEqual(dossier["top_holder_sample_supply_pct"], 40.0)
+        self.assertEqual(dossier["regular_wallet_rows_returned"], 10)
+        self.assertEqual(dossier["lp_lock_status"], "NOT_CONFIRMED_BY_DOCUMENTED_FIELDS")
+        self.assertEqual(dossier["market_cap_usd"], None)
+        self.assertEqual(dossier["migration_market_cap_usd"], 500000.0)
+
+    def test_token_dossier_never_turns_empty_holders_into_zero_risk(self):
+        from gmgn_analysis import normalise_token_dossier
+        dossier = normalise_token_dossier({}, {}, {}, {"list": []})
+        self.assertEqual(dossier["holder_distribution_status"], "NO_DATA")
+        self.assertIsNone(dossier["top_10_wallet_concentration_pct"])
+        self.assertIsNone(dossier["top_10_holder_rate_security"])
+
+    def test_shared_funder_pattern_is_not_labeled_common_ownership(self):
+        from gmgn_analysis import shared_funder_clusters
+        clusters = shared_funder_clusters([
+            {"address": "a", "funding_source_address": "funder"},
+            {"address": "b", "funding_source_address": "funder"},
+            {"address": "c", "funding_source_address": "funder"},
+        ])
+        self.assertEqual(len(clusters), 1)
+        self.assertEqual(clusters[0]["wallet_count"], 3)
+        self.assertIn("NOT_PROOF_OF_COMMON_CONTROL", clusters[0]["interpretation"])
+
+    def test_activity_sync_persists_cursor_and_daily_pnl(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            event = {
+                "token_address": "token-a", "symbol": "ALPHA", "event_type": "sell",
+                "timestamp": self.now, "tx_hash": "tx-realized", "cost_usd": "160",
+                "buy_cost_usd": "110", "gas_usd": "2",
+            }
+            state = store.record_activity_page("sol", "wallet-a", self.now,
+                [event], "cursor-next", 1, 0, None)
+            self.assertEqual(state["pages_read"], 1)
+            self.assertEqual(state["next_cursor"], "cursor-next")
+            history = store.wallet_activity_history("sol", "wallet-a")
+            self.assertEqual(history["daily_pnl"]["gross_realized_pnl_total_usd"], 50.0)
+            next_state = store.record_activity_page("sol", "wallet-a", self.now + 1,
+                [], None, 0, 0, "cursor-next")
+            self.assertEqual(next_state["status"], "COMPLETE_FOR_RETURNED_SAMPLE")
+            self.assertEqual(next_state["pages_read"], 2)
+
+    def test_activity_sync_rejects_stale_cursor_and_caps_three_pages(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            state = store.record_activity_page("sol", "wallet-a", self.now, [], "cursor-1", 0, 0, None)
+            with self.assertRaises(ValueError):
+                store.record_activity_page("sol", "wallet-a", self.now + 1, [], "cursor-2", 0, 0, "wrong")
+            state = store.record_activity_page("sol", "wallet-a", self.now + 2, [], "cursor-2", 0, 0, "cursor-1")
+            state = store.record_activity_page("sol", "wallet-a", self.now + 3, [], "cursor-3", 0, 0, "cursor-2")
+            self.assertEqual(state["status"], "PAGE_CAP_REACHED")
+            with self.assertRaises(ValueError):
+                store.record_activity_page("sol", "wallet-a", self.now + 4, [], None, 0, 0, "cursor-3")
+
+    def test_token_intelligence_snapshot_roundtrip(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "token.sqlite3")
+            store.record_token_intelligence("sol", "token-a", self.now,
+                {"symbol": "ALPHA", "holders": [{"address": "wallet-a"}]})
+            history = store.token_intelligence_history("sol", "TOKEN-A")
+            self.assertEqual(history[0]["dossier"]["symbol"], "ALPHA")
+
+    def test_holder_route_weight_is_rejected_by_default_four_unit_budget(self):
+        original_path = SERVER.QUOTA_STATE_PATH
+        original_limit = SERVER.DAILY_BUDGET_UNITS
+        with tempfile.TemporaryDirectory() as directory:
+            SERVER.QUOTA_STATE_PATH = Path(directory) / "quota.json"
+            SERVER.DAILY_BUDGET_UNITS = 4
+            try:
+                with self.assertRaises(SERVER.GMGNError) as raised:
+                    SERVER.reserve_daily_budget(5)
+                self.assertEqual(raised.exception.code, "GMGN_LOCAL_DAILY_BUDGET")
+                self.assertFalse(SERVER.QUOTA_STATE_PATH.exists())
+            finally:
+                SERVER.QUOTA_STATE_PATH = original_path
+                SERVER.DAILY_BUDGET_UNITS = original_limit
+
 if __name__ == "__main__":
     unittest.main()
