@@ -115,7 +115,15 @@ def allow_local_api_request(headers, server_port: int, require_origin: bool = Fa
 def query_only_environment(environment=None) -> dict[str, str]:
     """Remove GMGN signing/private-key environment variables from every CLI subprocess."""
     source = os.environ if environment is None else environment
-    blocked = {"GMGN_PRIVATE_KEY", "GMGN_PRIVATE_KEY_PATH"}
+    blocked = {
+        "GMGN_PRIVATE_KEY",
+        "GMGN_PRIVATE_KEY_PATH",
+        "GMGN_API_KEY",
+        "GMGN_API_SECRET",
+        "GMGN_AUTH_KEY",
+        "GMGN_AUTH_TOKEN",
+        "GMGN_ACCESS_TOKEN",
+    }
     return {str(key): str(value) for key, value in source.items() if key not in blocked}
 
 
