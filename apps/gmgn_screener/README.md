@@ -4,30 +4,36 @@ Independent, read-only wallet screener for PROJECT IZI. It uses GMGN's official 
 
 ## Requirements
 
-- Python 3.11+
+- Python 3.11+ (install project dependencies with `python -m pip install -e .`; this includes SQLCipher)
 - Node.js / npm (to install the official GMGN CLI)
 - A GMGN API Key configured locally
 - IPv4 outbound connectivity (GMGN documents that its API/agent integration does not support IPv6)
 
 ## Local setup
 
-1. Install the official CLI:
+1. Install the project and its pinned SQLCipher dependency from the repository root:
+
+   `python -m pip install -e .`
+
+2. Install the official CLI:
 
    `npm install -g gmgn-cli`
 
-2. Configure your GMGN API Key locally. Run this in your own terminal and enter it through the CLI's hidden input:
+3. Configure your GMGN API Key locally. Run this in your own terminal and enter it through the CLI's hidden input:
 
    `gmgn-cli config --apply`
 
-3. Verify configuration:
+4. Verify configuration:
 
    `gmgn-cli config --check`
 
-4. Start the local screener from the repository root:
+5. Start the local screener from the repository root:
 
    `python apps/gmgn_screener/server.py`
 
-5. Open:
+   The first run asks you to create a 20+ character database passphrase twice. Later runs ask for that same passphrase once. Input is hidden; the application does not save it.
+
+6. Open:
 
    `http://127.0.0.1:8787`
 
@@ -40,7 +46,7 @@ The server is hard-restricted to an IPv4 loopback address (127.0.0.1 by default)
 - The unauthenticated server can bind only to an IPv4 loopback address. Requests with a non-loopback Host, mismatched Origin, or cross-site Fetch Metadata are rejected. POST API requests require a same-origin Origin and `application/json` Content-Type.
 - `shell=False` is used for CLI execution. Public address inputs are passed as argument values only after strict validation; private-key environment variables are removed from the query subprocess environment.
 - CSP remains restrictive (`script-src 'self'`, no `unsafe-inline`), and dynamic UI values are rendered as text rather than HTML.
-- On POSIX systems, the local SQLite wallet/activity database is created with owner-only file permissions (`0600`). The database is **not encrypted at rest**; protect the OS account and do not sync it into public folders.
+- The local wallet/activity database and WAL pages are encrypted at rest with SQLCipher. On POSIX systems, the main database, WAL, SHM, rollback journal and migration temp file are also restricted to owner-only permissions (`0600`) as defense in depth.
 - The GMGN API Key stays in the official CLI's local configuration. Never put it in browser storage, environment files committed to Git, issue comments, logs, screenshots, or chat. No seed phrase, private key, wallet connection, signing, swap, approval, or trading permission is needed.
 
 - The observation database is encrypted at rest with SQLCipher. On first launch, create a passphrase of at least 20 characters in the hidden terminal prompt; on later launches, enter the same passphrase. The passphrase is held in process memory only and is not saved to a file or environment variable.
