@@ -18,6 +18,9 @@ from gmgn_analysis import (
     activity_command,
     normalise_token_dossier,
     parse_activity_page,
+    created_tokens_command,
+    parse_created_tokens,
+    shared_funder_clusters,
 )
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -549,6 +552,7 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
     wallets = build_wallets(trades, stats, period)
     token_rows = aggregate_tokens(trades, now, WINDOWS[window])
     clusters = cluster_signals(trades, now)
+    funding_clusters = shared_funder_clusters(wallets)
     summary = summarise_window(trades, now, WINDOWS[window])
     recent = sorted(
         [
@@ -578,10 +582,12 @@ def get_monitor(chain: str, category: str, period: str, window: str) -> dict:
         "summary": {
             **summary,
             "strong_clusters": len(clusters),
+            "shared_funding_clusters": len(funding_clusters),
         },
         "wallets": wallets,
         "tokens": token_rows,
         "clusters": clusters,
+        "shared_funder_clusters": funding_clusters,
         "activity": recent,
         "stats_error": stats_error,
     }
@@ -663,6 +669,37 @@ def inspect_token_base(chain: str, address: str) -> dict:
     OBSERVATION_STORE.record_token_intelligence(chain, address, observed_at, dossier)
     dossier["observed_at"] = observed_at
     dossier["local_quota_guard"] = budget
+    return dossier
+
+
+def inspect_token_creator_history(chain: str, address: str) -> dict:
+    ensure_cli_configured()
+    history = OBSERVATION_STORE.token_intelligence_history(chain, address, 1)
+    if not history:
+        raise GMGNError(
+            "Inspect token info terlebih dahulu agar alamat creator tersedia.",
+            "TOKEN_INFO_REQUIRED", 409,
+        )
+    dossier = history[0]["dossier"]
+    creator = str(dossier.get("creator_address") or "").strip()
+    if not creator:
+        raise GMGNError(
+            "GMGN tidak mengembalikan creator address untuk token ini.",
+            "CREATOR_ADDRESS_UNAVAILABLE", 409,
+        )
+    # Official portfolio created-tokens route weight is 2. Reserve before
+    # the provider call; no loop or wallet fan-out is permitted here.
+    budget = reserve_daily_budget(2)
+    payload = cli_json(created_tokens_command(chain, creator))
+    creator_history = parse_created_tokens(payload)
+    dossier["creator_history"] = creator_history
+    dossier["creator_history_wallet"] = creator
+    dossier["creator_history_observed_at"] = int(time.time())
+    dossier["creator_history_quota_guard"] = budget
+    OBSERVATION_STORE.record_token_intelligence(
+        chain, address, dossier["creator_history_observed_at"], dossier
+    )
+    dossier["observed_at"] = dossier["creator_history_observed_at"]
     return dossier
 
 
@@ -764,6 +801,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if not address or len(address) > 128:
                     return self.send_json({"error": "Alamat token tidak valid."}, 400)
                 return self.send_json(inspect_token_base(chain, address))
+
+            if parsed.path == "/api/history/token/creator-history":
+                address = str(body.get("address") or "").strip()
+                if not address or len(address) > 128:
+                    return self.send_json({"error": "Alamat token tidak valid."}, 400)
+                return self.send_json(inspect_token_creator_history(chain, address))
 
             if parsed.path == "/api/history/token/holders":
                 address = str(body.get("address") or "").strip()
