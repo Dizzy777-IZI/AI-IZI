@@ -138,6 +138,18 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertIsNone(SERVER.number("1e10000"))
         self.assertIsNone(SERVER.side_flow_usd([{"amount_usd": "1e10000"}]))
 
+    def test_provider_json_rejects_nonstandard_and_overflowing_numbers(self):
+        with self.assertRaises(ValueError):
+            json.loads('{"value":NaN}', parse_constant=SERVER.reject_nonstandard_json_constant)
+        with self.assertRaises(ValueError):
+            json.loads('{"value":Infinity}', parse_constant=SERVER.reject_nonstandard_json_constant)
+        with self.assertRaises(ValueError):
+            json.loads('{"value":1e10000}', parse_float=SERVER.parse_finite_json_float)
+        self.assertEqual(
+            json.loads('{"value":1.25}', parse_float=SERVER.parse_finite_json_float)["value"],
+            1.25,
+        )
+
     def test_analysis_outputs_never_emit_infinite_float_values(self):
         from gmgn_analysis import daily_realized_pnl, normalise_token_dossier, parse_created_tokens
         pnl = daily_realized_pnl([{
