@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import unittest
+from unittest import mock
 import tempfile
 from pathlib import Path
 
@@ -451,6 +452,62 @@ class GMGNScreenerTests(unittest.TestCase):
             wal_path = Path(str(database) + "-wal")
             if wal_path.exists():
                 self.assertNotIn(b"historical-wallet-record", wal_path.read_bytes())
+
+    def test_database_startup_refuses_non_interactive_passphrase_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "non-interactive.sqlite3"
+            fake_stdin = mock.Mock()
+            fake_stdin.isatty.return_value = False
+            with mock.patch.object(SERVER.sys, "stdin", fake_stdin):
+                with mock.patch.object(SERVER.getpass, "getpass") as prompt:
+                    with self.assertRaisesRegex(RuntimeError, "interactive terminal"):
+                        SERVER._database_passphrase(str(database))
+                    prompt.assert_not_called()
+            self.assertFalse(database.exists())
+
+    def test_database_startup_creates_new_passphrase_only_after_hidden_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "new-encrypted.sqlite3"
+            fake_stdin = mock.Mock()
+            fake_stdin.isatty.return_value = True
+            with mock.patch.object(SERVER.sys, "stdin", fake_stdin):
+                with mock.patch.object(
+                    SERVER.getpass, "getpass",
+                    side_effect=[TEST_DB_PASSPHRASE, TEST_DB_PASSPHRASE],
+                ) as prompt:
+                    result = SERVER._database_passphrase(str(database))
+            self.assertEqual(result, TEST_DB_PASSPHRASE)
+            self.assertEqual(prompt.call_count, 2)
+            self.assertFalse(database.exists())
+
+    def test_database_startup_prompts_once_for_existing_encrypted_database(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "existing-encrypted.sqlite3"
+            ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            fake_stdin = mock.Mock()
+            fake_stdin.isatty.return_value = True
+            with mock.patch.object(SERVER.sys, "stdin", fake_stdin):
+                with mock.patch.object(
+                    SERVER.getpass, "getpass", return_value=TEST_DB_PASSPHRASE
+                ) as prompt:
+                    result = SERVER._database_passphrase(str(database))
+            self.assertEqual(result, TEST_DB_PASSPHRASE)
+            prompt.assert_called_once()
+
+    def test_database_startup_mismatched_confirmation_does_not_create_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "mismatch.sqlite3"
+            fake_stdin = mock.Mock()
+            fake_stdin.isatty.return_value = True
+            with mock.patch.object(SERVER.sys, "stdin", fake_stdin):
+                with mock.patch.object(
+                    SERVER.getpass, "getpass",
+                    side_effect=[TEST_DB_PASSPHRASE, "different-passphrase-value"],
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "do not match"):
+                        SERVER._database_passphrase(str(database))
+            self.assertFalse(database.exists())
 
     def test_short_database_passphrase_is_rejected_before_file_creation(self):
         from observation_store import ObservationStore
