@@ -43,6 +43,11 @@ The server is hard-restricted to an IPv4 loopback address (127.0.0.1 by default)
 - On POSIX systems, the local SQLite wallet/activity database is created with owner-only file permissions (`0600`). The database is **not encrypted at rest**; protect the OS account and do not sync it into public folders.
 - The GMGN API Key stays in the official CLI's local configuration. Never put it in browser storage, environment files committed to Git, issue comments, logs, screenshots, or chat. No seed phrase, private key, wallet connection, signing, swap, approval, or trading permission is needed.
 
+- The observation database is encrypted at rest with SQLCipher. On first launch, create a passphrase of at least 20 characters in the hidden terminal prompt; on later launches, enter the same passphrase. The passphrase is held in process memory only and is not saved to a file or environment variable.
+- Losing the database passphrase makes the encrypted history unrecoverable. Store it independently in a trusted password manager; never share it in chat or commit it.
+- Existing plaintext SQLite history is migrated in place only after the encrypted export and integrity check succeed. No plaintext backup is created. Filesystem-level forensic recovery of old plaintext blocks cannot be guaranteed, especially on SSDs; consider full-disk encryption and avoid unmanaged copies/backups.
+- Wrong passphrases fail closed. The application does not fall back to plaintext SQLite.
+
 ## What the MVP does
 
 - Reads GMGN public Smart Money (`track smartmoney`) or KOL (`track kol`) activity. The Smart Degen view requires the explicit `smart_degen` wallet tag; untagged Smart Money records are not promoted into that category.
