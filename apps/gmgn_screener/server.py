@@ -132,6 +132,17 @@ def number(value) -> float | None:
     return converted if math.isfinite(converted) else None
 
 
+def parse_finite_json_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("non-finite JSON number")
+    return parsed
+
+
+def reject_nonstandard_json_constant(value: str):
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
 def first(mapping: dict, *keys, default=None):
     for key in keys:
         value = mapping.get(key)
@@ -204,9 +215,13 @@ def cli_json(arguments: list[str]) -> object:
     if not start_candidates:
         raise GMGNError("Respons GMGN bukan JSON yang dikenali.", "GMGN_BAD_JSON", 502)
     try:
-        return json.loads(output[min(start_candidates):])
-    except json.JSONDecodeError:
-        raise GMGNError("Respons GMGN tidak dapat dibaca sebagai JSON.", "GMGN_BAD_JSON", 502)
+        return json.loads(
+            output[min(start_candidates):],
+            parse_float=parse_finite_json_float,
+            parse_constant=reject_nonstandard_json_constant,
+        )
+    except (json.JSONDecodeError, ValueError, OverflowError):
+        raise GMGNError("Respons GMGN bukan JSON numerik yang valid.", "GMGN_BAD_JSON", 502)
 
 
 def timestamp_seconds(value) -> int | None:
