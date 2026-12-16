@@ -702,15 +702,18 @@ def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = Fa
         if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
             raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir; mulai sampel baru untuk mengambil snapshot terbaru.", "ACTIVITY_SYNC_COMPLETE", 409)
 
-    # One explicit user click = one provider page. Weight 3 is reserved before
-    # the request; remaining pages require separate clicks when local budget
-    # allows them. Starting another sample resets only the cursor/page counter;
-    # deduplicated historical events are retained.
+    # Validate the stored opaque cursor before reserving quota. One explicit
+    # user click still requests exactly one provider page. Restarting a sample
+    # keeps old events but deliberately begins from the first page.
+    cursor = None if restart_sample else state.get("next_cursor")
+    command = activity_command(chain, wallet, cursor=cursor, limit=100)
+
+    # Reserve weight 3 immediately before the provider call. A failed request
+    # consumes the reservation to prevent automated retry storms.
     budget = reserve_daily_budget(3)
     if restart_sample:
-        state = OBSERVATION_STORE.restart_activity_sample(chain, wallet, int(time.time()))
-    cursor = state.get("next_cursor")
-    payload = cli_json(activity_command(chain, wallet, cursor=cursor, limit=100))
+        OBSERVATION_STORE.restart_activity_sample(chain, wallet, int(time.time()))
+    payload = cli_json(command)
     parsed = parse_activity_page(payload, chain, wallet)
     observed_at = int(time.time())
     sync = OBSERVATION_STORE.record_activity_page(
