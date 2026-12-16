@@ -7,38 +7,224 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sqlite3
+import uuid
+
+from sqlcipher3 import dbapi2 as sqlcipher
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
+class ObservationStoreError(RuntimeError):
+    """Safe, user-facing database encryption/opening failure."""
+
+
 class ObservationStore:
-    def __init__(self, database_path: str | Path):
+    MIN_PASSPHRASE_LENGTH = 20
+
+    def __init__(self, database_path: str | Path, passphrase: str):
+        if not isinstance(passphrase, str) or len(passphrase) < self.MIN_PASSPHRASE_LENGTH:
+            raise ValueError("database passphrase must contain at least 20 characters")
+        if "\\x00" in passphrase:
+            raise ValueError("database passphrase contains an unsupported character")
         self.database_path = (
             ":memory:" if str(database_path) == ":memory:"
             else str(Path(database_path).expanduser())
         )
+        self._passphrase = passphrase
         if self.database_path != ":memory:":
-            Path(self.database_path).resolve().parent.mkdir(
-                parents=True, exist_ok=True, mode=0o700
-            )
+            database = Path(self.database_path)
+            database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self._migrate_plaintext_database_if_needed()
         self.initialise()
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.database_path, timeout=10)
+    @staticmethod
+    def _quoted_sql_string(value: str) -> str:
+        # SQLCipher PRAGMA key does not accept a normal bound parameter.
+        # Escaping SQL single quotes keeps the passphrase a literal value.
+        return "'" + value.replace("'", "''") + "'"
+
+    def _connect_path(self, path: str, passphrase: str) -> sqlcipher.Connection:
+        db = sqlcipher.connect(path, timeout=10)
+        try:
+            db.execute(f"PRAGMA key = {self._quoted_sql_string(passphrase)}")
+            db.execute("PRAGMA cipher_memory_security = ON")
+            version = db.execute("PRAGMA cipher_version").fetchone()
+            if not version or not version[0]:
+                raise ObservationStoreError("SQLCipher encryption support is unavailable.")
+            # Force key verification now; a wrong key must fail before reads/writes.
+            db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            db.row_factory = sqlcipher.Row
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute("PRAGMA foreign_keys=ON")
+            return db
+        except Exception:
+            db.close()
+            raise
+
+    def _connect(self) -> sqlcipher.Connection:
+        db = self._connect_path(self.database_path, self._passphrase)
         if self.database_path != ":memory:" and os.name == "posix":
             try:
-                # Wallet addresses and activity/P&L history are private local
-                # data. Do not leave a newly-created SQLite file world-readable.
+                # Wallet addresses and activity/P&L history are private local data.
                 os.chmod(self.database_path, 0o600)
             except OSError:
                 db.close()
                 raise
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA foreign_keys=ON")
         return db
+
+    @staticmethod
+    def _is_plaintext_sqlite(path: Path) -> bool:
+        try:
+            with path.open("rb") as handle:
+                return handle.read(16) == b"SQLite format 3\\x00"
+        except FileNotFoundError:
+            return False
+
+    def _migrate_plaintext_database_if_needed(self) -> None:
+        path = Path(self.database_path)
+        if not path.exists() or path.stat().st_size == 0 or not self._is_plaintext_sqlite(path):
+            return
+
+        # Preserve all existing rows while converting in-place only after the
+        # encrypted export passes an integrity check. No plaintext backup is
+        # created. The previous DB remains intact if export/verification fails.
+        temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.encrypted.tmp")
+        source = None
+        try:
+            source = sqlcipher.connect(str(path), timeout=10)
+            source.execute("PRAGMA busy_timeout=10000")
+            checkpoint = source.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if checkpoint and int(checkpoint[0]) != 0:
+                raise ObservationStoreError(
+                    "Legacy database is busy; stop other IZI processes before encryption migration."
+                )
+            source_schema = source.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_master "
+                "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+            ).fetchall()
+
+            source.execute(
+                "ATTACH DATABASE ? AS encrypted KEY ?",
+                (str(temp_path), self._passphrase),
+            )
+            source.execute("PRAGMA encrypted.cipher_memory_security = ON")
+            source.execute("SELECT sqlcipher_export('encrypted')").fetchone()
+            source.execute("DETACH DATABASE encrypted")
+            source.close()
+            source = None
+
+            encrypted = self._connect_path(str(temp_path), self._passphrase)
+            try:
+                integrity = encrypted.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise ObservationStoreError("Encrypted database integrity verification failed.")
+                encrypted_schema = encrypted.execute(
+                    "SELECT type, name, tbl_name, sql FROM sqlite_master "
+                    "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+                ).fetchall()
+                if [tuple(row) for row in source_schema] != [tuple(row) for row in encrypted_schema]:
+                    raise ObservationStoreError("Encrypted database schema verification failed.")
+            finally:
+                encrypted.close()
+
+            # No uncheckpointed plaintext WAL/SHM sidecars may remain beside the
+            # replaced database. If removal fails, abort before replacing source.
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(path) + suffix)
+                if sidecar.exists():
+                    sidecar.unlink()
+
+            os.replace(temp_path, path)
+            if os.name == "posix":
+                os.chmod(path, 0o600)
+        except ObservationStoreError:
+            raise
+        except Exception:
+            raise ObservationStoreError(
+                "Legacy database encryption migration failed; original database was not intentionally deleted."
+            ) from None
+        finally:
+            if source is not None:
+                source.close()
+            for candidate in (temp_path, Path(str(temp_path) + "-wal"), Path(str(temp_path) + "-shm")):
+                try:
+                    if candidate.exists():
+                        candidate.unlink()
+                except OSError:
+                    pass
+
+    def initialise(self) -> None:
+        db = self._connect()
+        try:
+            if self.database_path != ":memory:":
+                db.execute("PRAGMA journal_mode=WAL")
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS refresh_runs (
+              run_id INTEGER PRIMARY KEY AUTOINCREMENT, chain TEXT NOT NULL, category TEXT NOT NULL,
+              period TEXT NOT NULL, flow_window TEXT NOT NULL, observed_at INTEGER NOT NULL,
+              trade_records_returned INTEGER NOT NULL, wallet_profiles_enriched INTEGER NOT NULL,
+              coverage_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_runs_chain_time ON refresh_runs(chain, observed_at DESC);
+            CREATE TABLE IF NOT EXISTS trade_observations (
+              chain TEXT NOT NULL, category TEXT NOT NULL, observation_key TEXT NOT NULL,
+              wallet TEXT NOT NULL, token_address TEXT NOT NULL, symbol TEXT, side TEXT NOT NULL,
+              position_action TEXT, amount_usd TEXT, price_usd TEXT, upstream_timestamp INTEGER,
+              tx_hash TEXT, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+              record_json TEXT NOT NULL, PRIMARY KEY(chain, category, observation_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_trade_wallet_time
+              ON trade_observations(chain, wallet, upstream_timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_trade_token_time
+              ON trade_observations(chain, category, token_address, upstream_timestamp DESC);
+            CREATE TABLE IF NOT EXISTS wallet_observations (
+              chain TEXT NOT NULL, wallet TEXT NOT NULL, period TEXT NOT NULL, observed_at INTEGER NOT NULL,
+              first_funded_at INTEGER, stats_available INTEGER NOT NULL, quality_score REAL, quality_grade TEXT,
+              coverage_pct REAL, realized_profit_usd REAL, unrealized_profit_usd REAL, winrate REAL,
+              pnl_ratio REAL, total_cost_usd REAL, buy_count REAL, sell_count REAL,
+              observed_feed_trades INTEGER NOT NULL, record_json TEXT NOT NULL,
+              PRIMARY KEY(chain, wallet, period, observed_at)
+            );
+            CREATE INDEX IF NOT EXISTS idx_wallet_history
+              ON wallet_observations(chain, wallet, observed_at DESC);
+            CREATE TABLE IF NOT EXISTS token_observations (
+              run_id INTEGER NOT NULL, chain TEXT NOT NULL, category TEXT NOT NULL, flow_window TEXT NOT NULL,
+              token_address TEXT NOT NULL, symbol TEXT, observed_at INTEGER NOT NULL, buy_usd REAL,
+              sell_usd REAL, net_flow_usd REAL, buyer_count INTEGER NOT NULL, seller_count INTEGER NOT NULL,
+              buy_pressure_pct REAL, buy_count INTEGER NOT NULL, sell_count INTEGER NOT NULL,
+              flow_candidate INTEGER NOT NULL, record_json TEXT NOT NULL,
+              PRIMARY KEY(run_id, token_address), FOREIGN KEY(run_id) REFERENCES refresh_runs(run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_token_history
+              ON token_observations(chain, token_address, observed_at DESC);
+            CREATE TABLE IF NOT EXISTS wallet_activity_sync_state (
+              chain TEXT NOT NULL, wallet TEXT NOT NULL, pages_read INTEGER NOT NULL,
+              next_cursor TEXT, has_more INTEGER NOT NULL, status TEXT NOT NULL,
+              last_synced_at INTEGER NOT NULL, first_sync_at INTEGER NOT NULL,
+              rows_returned INTEGER NOT NULL, rows_rejected INTEGER NOT NULL,
+              PRIMARY KEY(chain, wallet)
+            );
+            CREATE TABLE IF NOT EXISTS wallet_activity_events (
+              chain TEXT NOT NULL, wallet TEXT NOT NULL, event_key TEXT NOT NULL,
+              token_address TEXT NOT NULL, symbol TEXT, event_type TEXT NOT NULL,
+              token_amount TEXT, cost_usd TEXT, buy_cost_usd TEXT, gas_usd TEXT,
+              price_usd TEXT, upstream_timestamp INTEGER NOT NULL, tx_hash TEXT,
+              first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+              record_json TEXT NOT NULL, PRIMARY KEY(chain, wallet, event_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_activity_wallet_time
+              ON wallet_activity_events(chain, wallet, upstream_timestamp DESC);
+            CREATE TABLE IF NOT EXISTS token_intelligence_snapshots (
+              chain TEXT NOT NULL, token_address TEXT NOT NULL, observed_at INTEGER NOT NULL,
+              record_json TEXT NOT NULL, PRIMARY KEY(chain, token_address, observed_at)
+            );
+            CREATE INDEX IF NOT EXISTS idx_token_intelligence_history
+              ON token_intelligence_snapshots(chain, token_address, observed_at DESC);
+            """)
+            db.commit()
+        finally:
+            db.close()
 
     @staticmethod
     def _json(value) -> str:
