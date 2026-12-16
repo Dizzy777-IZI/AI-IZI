@@ -618,18 +618,23 @@ def ensure_cli_configured() -> None:
         )
 
 
-def sync_wallet_activity_page(chain: str, wallet: str) -> dict:
+def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = False) -> dict:
     ensure_cli_configured()
     state = OBSERVATION_STORE.activity_sync_state(chain, wallet)
-    if int(state.get("pages_read", 0)) >= ACTIVITY_MAX_PAGES_PER_SCAN:
-        raise GMGNError("Batas sampel activity tiga halaman (maksimum 300 baris) telah tercapai.", "ACTIVITY_SAMPLE_CAP", 409)
-    if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
-        raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir.", "ACTIVITY_SYNC_COMPLETE", 409)
 
     # One explicit user click = one provider page. Weight 3 is reserved before
-    # the request; remaining pages require separate clicks on later UTC days
-    # when the local budget allows them.
+    # the request; remaining pages require separate clicks when local budget
+    # allows them. Starting another sample resets only the cursor/page counter;
+    # deduplicated historical events are retained.
     budget = reserve_daily_budget(3)
+    if restart_sample:
+        state = OBSERVATION_STORE.restart_activity_sample(chain, wallet, int(time.time()))
+    else:
+        if int(state.get("pages_read", 0)) >= ACTIVITY_MAX_PAGES_PER_SCAN:
+            raise GMGNError("Batas sampel activity tiga halaman (maksimum 300 baris) telah tercapai; mulai sampel baru untuk lanjut memantau.", "ACTIVITY_SAMPLE_CAP", 409)
+        if int(state.get("pages_read", 0)) > 0 and not state.get("has_more"):
+            raise GMGNError("Sampel activity saat ini sudah mencapai halaman terakhir; mulai sampel baru untuk mengambil snapshot terbaru.", "ACTIVITY_SYNC_COMPLETE", 409)
+
     cursor = state.get("next_cursor")
     payload = cli_json(activity_command(chain, wallet, cursor=cursor, limit=100))
     parsed = parse_activity_page(payload, chain, wallet)
@@ -794,7 +799,10 @@ class Handler(SimpleHTTPRequestHandler):
                 wallet = str(body.get("wallet") or "").strip()
                 if not wallet or len(wallet) > 128:
                     return self.send_json({"error": "Alamat wallet tidak valid."}, 400)
-                return self.send_json(sync_wallet_activity_page(chain, wallet))
+                restart_sample = body.get("restart_sample", False)
+                if not isinstance(restart_sample, bool):
+                    return self.send_json({"error": "restart_sample must be boolean."}, 400)
+                return self.send_json(sync_wallet_activity_page(chain, wallet, restart_sample))
 
             if parsed.path == "/api/history/token/inspect":
                 address = str(body.get("address") or "").strip()
