@@ -229,6 +229,18 @@ class GMGNScreenerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SERVER.inspect_token_holders("sol", "not-a-solana-address")
 
+    def test_query_only_environment_removes_signing_key_variables(self):
+        filtered = SERVER.query_only_environment({
+            "PATH": "/usr/bin",
+            "GMGN_API_KEY": "query-api-key-placeholder",
+            "GMGN_PRIVATE_KEY": "private-key-placeholder",
+            "GMGN_PRIVATE_KEY_PATH": "/tmp/private-key-placeholder",
+        })
+        self.assertEqual(filtered["PATH"], "/usr/bin")
+        self.assertEqual(filtered["GMGN_API_KEY"], "query-api-key-placeholder")
+        self.assertNotIn("GMGN_PRIVATE_KEY", filtered)
+        self.assertNotIn("GMGN_PRIVATE_KEY_PATH", filtered)
+
     def test_summary_uses_selected_flow_window(self):
         trades = [
             self.trade("w1", "buy", 120, self.now - 100),
