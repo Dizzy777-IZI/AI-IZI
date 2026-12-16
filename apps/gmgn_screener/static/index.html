@@ -203,12 +203,24 @@
           </div>
           <div class="history-search">
             <label>WALLET ADDRESS<input id="history-wallet-address" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Wallet address"></label>
-            <button class="primary-button" id="history-wallet-search" type="button">Wallet history</button>
+            <button class="primary-button" id="history-wallet-search" type="button">Wallet snapshots</button>
             <label>TOKEN CONTRACT<input id="history-token-address" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Token contract"></label>
-            <button class="primary-button" id="history-token-search" type="button">Token history</button>
+            <button class="primary-button" id="history-token-search" type="button">Token flow snapshots</button>
           </div>
+          <div class="history-actions">
+            <button class="primary-button" id="history-wallet-activity-sync" type="button">Sync next activity page · 3 units</button>
+            <button class="secondary-button" id="history-wallet-activity-show" type="button">Read daily realized P&amp;L</button>
+            <span class="table-footnote">One page per click (up to 100 rows); three pages maximum per sample. This consumes provider quota only after an explicit click.</span>
+          </div>
+          <div class="history-list" id="history-wallet-pnl"><div class="empty-state">Activity history has not been synchronized.</div></div>
           <div class="panel-heading"><div><h2>Persisted accumulation candidates</h2><p>Seven-day sample; three distinct open/add wallets, positive net flow, and complete USD values.</p></div></div>
           <div class="history-list" id="history-accumulation"><div class="empty-state">Belum ada observasi tersimpan.</div></div>
+          <div class="history-actions">
+            <button class="primary-button" id="history-token-inspect" type="button">Inspect token info/security/pool · 3 units</button>
+            <button class="secondary-button" id="history-token-holders" type="button">Fetch top 100 holders · 5 units</button>
+            <span class="table-footnote">Holder query is weight 5 and is blocked by the default local 4-unit ceiling.</span>
+          </div>
+          <div class="history-list" id="history-token-intelligence"><div class="empty-state">Belum ada token intelligence snapshot.</div></div>
           <div class="panel-heading"><div><h2>Wallet / token history</h2><p>Snapshot berkala, bukan kurva P&amp;L historis lengkap.</p></div></div>
           <div class="history-list" id="history-results"><div class="empty-state">Cari address untuk membuka rekam jejak lokal.</div></div>
         </section>

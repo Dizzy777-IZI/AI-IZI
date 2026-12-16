@@ -217,3 +217,16 @@ tbody tr:hover { background: rgba(84,215,161,.035); }
   .history-search { grid-template-columns: 1fr; padding: 8px 12px 14px; }
   .history-search .primary-button { width: 100%; }
 }
+
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 0 18px 14px; }
+.secondary-button { border: 1px solid #344354; background: #151f29; color: #b7c6d4; border-radius: 7px; padding: 9px 12px; font-size: 9px; font-weight: 750; }
+.secondary-button:hover { border-color: #5a7187; color: #e4edf4; }
+.history-pnl-table { overflow-x: auto; padding: 0 18px; }
+.history-pnl-row { display: grid; grid-template-columns: 110px 60px minmax(120px,1fr) minmax(120px,1fr) minmax(140px,1.2fr); gap: 8px; border-top: 1px solid #202a34; padding: 10px 0; min-width: 620px; }
+.history-pnl-row span { color: #bac7d2; font-size: 9px; font-variant-numeric: tabular-nums; }
+.history-pnl-head span { color: #718194; font-size: 8px; font-weight: 850; letter-spacing: .7px; }
+@media (max-width: 760px) {
+  .history-actions { padding: 0 12px 12px; }
+  .history-actions button { width: 100%; }
+  .history-pnl-table { padding: 0 12px; }
+}

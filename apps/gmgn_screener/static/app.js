@@ -420,6 +420,189 @@ async function loadAddressHistory(kind) {
   renderHistoryRows(payload.observations, kind);
 }
 
+
+function renderWalletActivity(data) {
+  const container = $("history-wallet-pnl");
+  container.replaceChildren();
+  const coverage = data.coverage || {};
+  const sync = data.sync || {};
+  const status = document.createElement("div");
+  status.className = "history-record";
+  const title = document.createElement("strong");
+  title.textContent = "Activity sync · " + (sync.status || "NOT_STARTED");
+  const meta = document.createElement("small");
+  meta.textContent = (coverage.pages_read || 0) + " / " + (coverage.max_pages_per_scan || 3) +
+    " pages · " + (coverage.rows_returned || 0) + " rows returned · " +
+    (coverage.rows_rejected || 0) + " rows rejected · " +
+    (coverage.has_more ? "more pages available" : "no next page reported");
+  const detail = document.createElement("span");
+  detail.textContent = coverage.note || "Bounded sample; not a full wallet ledger.";
+  status.append(title, meta, detail);
+  container.appendChild(status);
+
+  const pnl = data.daily_pnl || {};
+  if (!pnl.days?.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Belum ada transaksi bertanggal untuk membangun realized P&L harian.";
+    container.appendChild(empty);
+    return;
+  }
+  const table = document.createElement("div");
+  table.className = "history-pnl-table";
+  const heading = document.createElement("div");
+  heading.className = "history-pnl-row history-pnl-head";
+  for (const label of ["DATE (UTC)", "SELLS", "GROSS REALIZED", "CUMULATIVE GROSS", "COVERAGE"]) {
+    const cell = document.createElement("span");
+    cell.textContent = label;
+    heading.appendChild(cell);
+  }
+  table.appendChild(heading);
+  for (const day of pnl.days) {
+    const row = document.createElement("div");
+    row.className = "history-pnl-row";
+    const values = [
+      day.date_utc,
+      String(day.sell_events),
+      day.gross_realized_pnl_usd == null ? "INCOMPLETE" : fmtUsd(day.gross_realized_pnl_usd),
+      day.cumulative_gross_realized_pnl_usd == null ? "—" : fmtUsd(day.cumulative_gross_realized_pnl_usd),
+      day.coverage
+    ];
+    values.forEach((value, index) => {
+      const cell = document.createElement("span");
+      cell.textContent = value;
+      if (index === 2 && day.gross_realized_pnl_usd != null) {
+        cell.className = Number(day.gross_realized_pnl_usd) >= 0 ? "positive" : "negative";
+      }
+      row.appendChild(cell);
+    });
+    table.appendChild(row);
+  }
+  container.appendChild(table);
+  const note = document.createElement("p");
+  note.className = "table-footnote";
+  note.textContent = "Gross realized sell P&L = cost_usd − buy_cost_usd. Gas is reported separately by source; this display is not net account P&L or a complete equity curve. " +
+    "Aggregate complete sample: " + (pnl.gross_realized_pnl_total_usd == null
+      ? "unavailable because one or more sell rows lack cost basis/proceeds."
+      : fmtUsd(pnl.gross_realized_pnl_total_usd));
+  container.appendChild(note);
+}
+
+async function loadWalletActivity() {
+  const wallet = $("history-wallet-address").value.trim();
+  if (!wallet) throw new Error("Masukkan wallet address terlebih dahulu.");
+  const chain = $("chain-select").value;
+  const response = await fetch("/api/history/wallet/activity?chain=" + encodeURIComponent(chain) +
+    "&wallet=" + encodeURIComponent(wallet) + "&limit=300", { cache: "no-store" });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Activity history unavailable.");
+  renderWalletActivity(payload);
+}
+
+async function syncWalletActivity() {
+  const wallet = $("history-wallet-address").value.trim();
+  if (!wallet) throw new Error("Masukkan wallet address terlebih dahulu.");
+  const response = await fetch("/api/history/wallet/activity/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chain: $("chain-select").value, wallet })
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Activity sync failed.");
+  renderWalletActivity(payload);
+  setError("Satu halaman activity tersimpan. Quota lokal: " +
+    payload.page.local_quota_guard.used_units + "/" +
+    payload.page.local_quota_guard.limit_units + " unit UTC hari ini.");
+}
+
+function renderTokenDossier(data) {
+  const container = $("history-token-intelligence");
+  container.replaceChildren();
+  if (!data || !data.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Belum ada token intelligence yang tersimpan.";
+    container.appendChild(empty);
+    return;
+  }
+  const latest = data[0];
+  const item = latest.dossier || {};
+  const fields = [
+    ["TOKEN", (item.symbol || "UNKNOWN") + " · " + (item.address || "")],
+    ["MARKET CAP", item.market_cap_usd == null ? "Unavailable" : fmtUsd(item.market_cap_usd)],
+    ["MIGRATION MARKET CAP", item.migration_market_cap_usd == null ? "Unavailable" : fmtUsd(item.migration_market_cap_usd)],
+    ["LIQUIDITY", item.liquidity_usd == null ? "Unavailable" : fmtUsd(item.liquidity_usd)],
+    ["HOLDER COUNT", item.holder_count == null ? "Unavailable" : item.holder_count],
+    ["TOP-10 SECURITY RATE", item.top_10_holder_rate_security == null ? "Unavailable" : fmtPct(item.top_10_holder_rate_security)],
+    ["TOP-10 OBSERVED WALLET SHARE", item.top_10_wallet_concentration_pct == null ? "Unavailable / fewer than 10 classified wallets" : Number(item.top_10_wallet_concentration_pct).toFixed(2) + "%"],
+    ["OBSERVED HOLDER SUPPLY SAMPLE", Number(item.top_holder_sample_supply_pct || 0).toFixed(2) + "%"],
+    ["CREATOR", item.creator_address || "Unavailable"],
+    ["CREATOR LAUNCH COUNT", item.creator_open_count == null ? "Unavailable" : item.creator_open_count],
+    ["CREATOR FUNDING SOURCE", item.creator_funder_address || "Unavailable"],
+    ["LOCKED SUPPLY RATIO", item.locked_supply_ratio == null ? "Unavailable" : fmtPct(item.locked_supply_ratio)],
+    ["LP BURN STATUS", item.lp_burn_status || "Unavailable"],
+    ["LP LOCK STATUS", item.lp_lock_status || "Not confirmed"],
+    ["RUG RATIO", item.rug_ratio == null ? "Unavailable" : fmtPct(item.rug_ratio)],
+    ["SUSPICIOUS WALLETS (SAMPLE)", item.sampled_suspicious_wallets ?? 0]
+  ];
+  for (const [label, value] of fields) {
+    const row = document.createElement("div");
+    row.className = "history-record";
+    const title = document.createElement("strong");
+    title.textContent = label;
+    const detail = document.createElement("span");
+    detail.textContent = String(value);
+    row.append(title, detail);
+    container.appendChild(row);
+  }
+  const footer = document.createElement("p");
+  footer.className = "table-footnote";
+  footer.textContent = "Observed at " + dateTime(latest.observed_at) +
+    " · holder sample " + (item.top_holder_rows_returned || 0) + " rows · " +
+    (item.holder_distribution_status || "NO_DATA") +
+    ". Holder percentages are shares of total supply, not tradeable float. Shared funding sources do not prove common ownership.";
+  container.appendChild(footer);
+}
+
+async function loadTokenDossier() {
+  const address = $("history-token-address").value.trim();
+  if (!address) throw new Error("Masukkan token contract terlebih dahulu.");
+  const response = await fetch("/api/history/token/intelligence?chain=" +
+    encodeURIComponent($("chain-select").value) + "&address=" + encodeURIComponent(address), { cache: "no-store" });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Token intelligence unavailable.");
+  renderTokenDossier(payload.observations);
+}
+
+async function inspectTokenBase() {
+  const address = $("history-token-address").value.trim();
+  if (!address) throw new Error("Masukkan token contract terlebih dahulu.");
+  const response = await fetch("/api/history/token/inspect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chain: $("chain-select").value, address })
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Token inspection failed.");
+  await loadTokenDossier();
+  setError("Token info/security/pool tersimpan. Budget lokal digunakan: " +
+    payload.local_quota_guard.used_units + "/" + payload.local_quota_guard.limit_units + " unit UTC.");
+}
+
+async function inspectTokenHolders() {
+  const address = $("history-token-address").value.trim();
+  if (!address) throw new Error("Masukkan token contract terlebih dahulu.");
+  const response = await fetch("/api/history/token/holders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chain: $("chain-select").value, address })
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Holder inspection failed.");
+  await loadTokenDossier();
+  setError("Holder sample tersimpan: " + (payload.top_holder_rows_returned || 0) + " top holder rows.");
+}
+
 function setTab(tab) {
   document.querySelectorAll("[data-tab]").forEach((button) => {
     const active = button.dataset.tab === tab;
@@ -480,6 +663,20 @@ $("history-wallet-search").addEventListener("click", () => loadAddressHistory("w
 $("history-token-search").addEventListener("click", () => loadAddressHistory("token").catch((error) => {
   $("history-results").textContent = error.message || "Token history unavailable.";
 }));
+
+$("history-wallet-activity-sync").addEventListener("click", () => syncWalletActivity().catch((error) => {
+  setError(error.message || "Activity sync unavailable.");
+}));
+$("history-wallet-activity-show").addEventListener("click", () => loadWalletActivity().catch((error) => {
+  setError(error.message || "Activity history unavailable.");
+}));
+$("history-token-inspect").addEventListener("click", () => inspectTokenBase().catch((error) => {
+  setError(error.message || "Token inspection unavailable.");
+}));
+$("history-token-holders").addEventListener("click", () => inspectTokenHolders().catch((error) => {
+  setError(error.message || "Holder inspection unavailable.");
+}));
+
 
 (async function boot() {
   await loadHistoryDashboard();
