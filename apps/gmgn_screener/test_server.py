@@ -404,13 +404,16 @@ class GMGNScreenerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "encrypted-observations.sqlite3"
             store = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
-            with store._connect() as connection:
+            connection = store._connect()
+            try:
                 connection.execute(
                     "INSERT INTO refresh_runs "
                     "(chain, category, period, flow_window, observed_at, trade_records_returned, "
                     "wallet_profiles_enriched, coverage_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     ("sol", "smartdegen", "7d", "1h", 100, 1, 1, '{"coverage":"test-private-value"}'),
                 )
+            finally:
+                connection.close()
             raw_bytes = database.read_bytes()
             self.assertNotEqual(raw_bytes[:16], b"SQLite format 3\x00")
             self.assertNotIn(b"test-private-value", raw_bytes)
@@ -433,10 +436,13 @@ class GMGNScreenerTests(unittest.TestCase):
             ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
             self.assertNotEqual(database.read_bytes()[:16], b"SQLite format 3\x00")
             encrypted = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
-            with encrypted._connect() as connection:
+            connection = encrypted._connect()
+            try:
                 row = connection.execute(
                     "SELECT value FROM private_legacy_rows WHERE id = 1"
                 ).fetchone()
+            finally:
+                connection.close()
             self.assertEqual(row["value"], "historical-wallet-record")
             # SQLCipher WAL pages are encrypted too; the WAL may be recreated
             # when the encrypted store reopens. Verify no legacy plaintext data
@@ -460,13 +466,16 @@ class GMGNScreenerTests(unittest.TestCase):
             database = Path(directory) / "private-wallet-history.sqlite3"
             store = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
             self.assertEqual(database.stat().st_mode & 0o777, 0o600)
-            with store._connect() as connection:
+            connection = store._connect()
+            try:
                 connection.execute(
                     "INSERT INTO refresh_runs "
                     "(chain, category, period, flow_window, observed_at, trade_records_returned, "
                     "wallet_profiles_enriched, coverage_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     ("sol", "smartdegen", "7d", "1h", 1, 0, 0, "{}"),
                 )
+            finally:
+                connection.close()
             for suffix in ("-wal", "-shm"):
                 sidecar = Path(str(database) + suffix)
                 if sidecar.exists():
