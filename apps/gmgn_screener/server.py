@@ -262,6 +262,13 @@ def smartmoney_trades(chain: str, category: str, limit: int = 200) -> list[dict]
         trade = normalise_trade(item, category)
         if not trade:
             continue
+        try:
+            # Treat provider fields as untrusted too; never pass malformed
+            # wallet/token values into later CLI commands or explorer links.
+            validate_chain_address(chain, trade["wallet"])
+            validate_chain_address(chain, trade["token_address"])
+        except ValueError:
+            continue
         if category == "smartdegen":
             # The GMGN public smart-money feed can carry multiple wallet tags.
             # Keep this tab specific to the explicit smart_degen classification.
@@ -407,8 +414,11 @@ WALLET_STATS_FIELDS = {
 def wallet_stats_command(chain: str, wallets: list[str], period: str) -> list[str]:
     if period not in PERIODS:
         raise ValueError("Unsupported wallet stats period")
+    if len(wallets) > 40:
+        raise ValueError("wallet stats batch is limited to 40 addresses")
+    safe_wallets = [validate_chain_address(chain, wallet) for wallet in wallets]
     command = ["portfolio", "stats", "--chain", chain]
-    for wallet in wallets:
+    for wallet in safe_wallets:
         command.extend(["--wallet", wallet])
     command.extend(["--period", period, "--raw"])
     return command
