@@ -490,5 +490,40 @@ class GMGNScreenerTests(unittest.TestCase):
         })[0]
         self.assertEqual(wallet["funding_source_address"], "")
 
+
+    def test_restart_activity_sample_keeps_old_events_and_pnl_history(self):
+        from observation_store import ObservationStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ObservationStore(Path(directory) / "activity.sqlite3")
+            first_event = {
+                "token_address": "token-a", "symbol": "ALPHA", "event_type": "sell",
+                "timestamp": self.now - 100, "tx_hash": "tx-old", "cost_usd": "160",
+                "buy_cost_usd": "110", "gas_usd": "2",
+            }
+            store.record_activity_page("sol", "wallet-a", self.now - 50,
+                [first_event], "cursor-1", 1, 0, None)
+            store.record_activity_page("sol", "wallet-a", self.now - 40,
+                [], "cursor-2", 0, 0, "cursor-1")
+            store.record_activity_page("sol", "wallet-a", self.now - 30,
+                [], "cursor-3", 0, 0, "cursor-2")
+            self.assertEqual(store.activity_sync_state("sol", "wallet-a")["status"], "PAGE_CAP_REACHED")
+
+            restarted = store.restart_activity_sample("sol", "wallet-a", self.now)
+            self.assertEqual(restarted["pages_read"], 0)
+            self.assertIsNone(restarted["next_cursor"])
+            self.assertEqual(restarted["status"], "NOT_STARTED")
+
+            second_event = {
+                "token_address": "token-a", "symbol": "ALPHA", "event_type": "sell",
+                "timestamp": self.now, "tx_hash": "tx-new", "cost_usd": "70",
+                "buy_cost_usd": "65", "gas_usd": "1",
+            }
+            store.record_activity_page("sol", "wallet-a", self.now,
+                [second_event], None, 1, 0, None)
+            history = store.wallet_activity_history("sol", "wallet-a")
+            self.assertEqual(history["pnl_history_coverage"]["stored_event_count"], 2)
+            self.assertEqual(history["daily_pnl"]["gross_realized_pnl_total_usd"], 55.0)
+            self.assertEqual(history["sync"]["pages_read"], 1)
+
 if __name__ == "__main__":
     unittest.main()
