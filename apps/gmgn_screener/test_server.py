@@ -452,8 +452,19 @@ class GMGNScreenerTests(unittest.TestCase):
         from observation_store import ObservationStore
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "private-wallet-history.sqlite3"
-            ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
+            store = ObservationStore(database, passphrase=TEST_DB_PASSPHRASE)
             self.assertEqual(database.stat().st_mode & 0o777, 0o600)
+            with store._connect() as connection:
+                connection.execute(
+                    "INSERT INTO refresh_runs "
+                    "(chain, category, period, flow_window, observed_at, trade_records_returned, "
+                    "wallet_profiles_enriched, coverage_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    ("sol", "smartdegen", "7d", "1h", 1, 0, 0, "{}"),
+                )
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(database) + suffix)
+                if sidecar.exists():
+                    self.assertEqual(sidecar.stat().st_mode & 0o777, 0o600)
 
     def test_sqlite_store_deduplicates_trade_and_records_snapshots(self):
         from observation_store import ObservationStore
