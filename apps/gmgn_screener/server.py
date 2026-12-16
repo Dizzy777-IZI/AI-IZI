@@ -6,6 +6,7 @@ it never accepts or stores private keys and exposes no trading endpoints.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import os
@@ -22,13 +23,14 @@ from gmgn_analysis import (
     created_tokens_command,
     parse_created_tokens,
     shared_funder_clusters,
+    validate_chain_address,
 )
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -55,6 +57,54 @@ class GMGNError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.status = status
+
+
+def validate_loopback_bind_host(host: str) -> str:
+    """Fail closed: the unauthenticated local dashboard must never bind publicly."""
+    try:
+        address = ipaddress.ip_address(str(host))
+    except ValueError as exc:
+        raise ValueError("IZI_GMGN_HOST must be a loopback IP address such as 127.0.0.1") from exc
+    if not isinstance(address, ipaddress.IPv4Address) or not address.is_loopback:
+        raise ValueError("IZI GMGN server only supports an IPv4 loopback bind; public interfaces are blocked")
+    return str(address)
+
+
+def allow_local_api_request(headers, server_port: int, require_origin: bool = False) -> bool:
+    """Block cross-origin requests and DNS-rebinding Host headers on local API routes."""
+    try:
+        host_header = str(headers.get("Host") or "")
+        authority = urlsplit("//" + host_header)
+        hostname = authority.hostname
+        if not hostname or authority.username or authority.password or authority.port != int(server_port):
+            return False
+        host_ip = ipaddress.ip_address(hostname)
+        if not isinstance(host_ip, ipaddress.IPv4Address) or not host_ip.is_loopback:
+            return False
+
+        origin = headers.get("Origin")
+        if require_origin and not origin:
+            return False
+        if origin:
+            parsed_origin = urlsplit(str(origin))
+            if (
+                parsed_origin.scheme != "http"
+                or parsed_origin.hostname != hostname
+                or parsed_origin.port != int(server_port)
+                or parsed_origin.username
+                or parsed_origin.password
+                or parsed_origin.path not in ("", "/")
+                or parsed_origin.query
+                or parsed_origin.fragment
+            ):
+                return False
+
+        fetch_site = str(headers.get("Sec-Fetch-Site") or "").lower()
+        if fetch_site and fetch_site not in {"same-origin", "none"}:
+            return False
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 def dec(value) -> Decimal | None:
@@ -628,6 +678,7 @@ def ensure_cli_configured() -> None:
 
 
 def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = False) -> dict:
+    wallet = validate_chain_address(chain, wallet)
     ensure_cli_configured()
     state = OBSERVATION_STORE.activity_sync_state(chain, wallet)
 
@@ -664,6 +715,7 @@ def sync_wallet_activity_page(chain: str, wallet: str, restart_sample: bool = Fa
 
 
 def inspect_token_base(chain: str, address: str) -> dict:
+    address = validate_chain_address(chain, address)
     ensure_cli_configured()
     # token info/security/pool are each weight 1. Reserve all 3 units atomically
     # before any of the three provider calls is made.
@@ -687,6 +739,7 @@ def inspect_token_base(chain: str, address: str) -> dict:
 
 
 def inspect_token_creator_history(chain: str, address: str) -> dict:
+    address = validate_chain_address(chain, address)
     ensure_cli_configured()
     history = OBSERVATION_STORE.token_intelligence_history(chain, address, 1)
     if not history:
@@ -701,6 +754,7 @@ def inspect_token_creator_history(chain: str, address: str) -> dict:
             "GMGN tidak mengembalikan creator address untuk token ini.",
             "CREATOR_ADDRESS_UNAVAILABLE", 409,
         )
+    creator = validate_chain_address(chain, creator)
     # Official portfolio created-tokens route weight is 2. Reserve before
     # the provider call; no loop or wallet fan-out is permitted here.
     budget = reserve_daily_budget(2)
@@ -718,6 +772,7 @@ def inspect_token_creator_history(chain: str, address: str) -> dict:
 
 
 def inspect_token_holders(chain: str, address: str) -> dict:
+    address = validate_chain_address(chain, address)
     ensure_cli_configured()
     # GMGN documents token holders at route weight 5. The default local budget
     # is 4, so this operation is deliberately blocked unless the user has
@@ -786,6 +841,10 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if not parsed.path.startswith("/api/"):
             return self.send_json({"error": "Endpoint tidak ditemukan."}, 404)
+        if not allow_local_api_request(self.headers, self.server.server_port, require_origin=True):
+            return self.send_json({"error": "Permintaan API lintas-origin atau Host tidak diizinkan."}, 403)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_json({"error": "Content-Type harus application/json."}, 415)
         try:
             content_length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -841,6 +900,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/") and not allow_local_api_request(
+            self.headers, self.server.server_port, require_origin=False
+        ):
+            return self.send_json({"error": "Permintaan API lintas-origin atau Host tidak diizinkan."}, 403)
         if parsed.path == "/api/health":
             configured = False
             cli_available = shutil.which(CLI) is not None
@@ -949,8 +1012,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    host = os.environ.get("IZI_GMGN_HOST", "127.0.0.1")
+    host = validate_loopback_bind_host(os.environ.get("IZI_GMGN_HOST", "127.0.0.1"))
     port = int(os.environ.get("IZI_GMGN_PORT", "8787"))
+    if not 1024 <= port <= 65535:
+        raise ValueError("IZI_GMGN_PORT must be between 1024 and 65535")
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"IZI Smart Wallet Radar: http://{host}:{port}")
     print("Read-only mode. No swap, copy-trade or wallet-signing routes are exposed.")
