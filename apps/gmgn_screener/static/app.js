@@ -582,7 +582,7 @@ function renderTokenDossier(data) {
     ["HOLDER COUNT", item.holder_count == null ? "Unavailable" : item.holder_count],
     ["TOP-10 SECURITY RATE", item.top_10_holder_rate_security == null ? "Unavailable" : fmtPct(item.top_10_holder_rate_security)],
     ["TOP-10 OBSERVED WALLET SHARE", item.top_10_wallet_concentration_pct == null ? "Unavailable / fewer than 10 classified wallets" : Number(item.top_10_wallet_concentration_pct).toFixed(2) + "%"],
-    ["OBSERVED HOLDER SUPPLY SAMPLE", Number(item.top_holder_sample_supply_pct || 0).toFixed(2) + "%"],
+    ["OBSERVED HOLDER SUPPLY SAMPLE", item.top_holder_sample_supply_pct == null ? "Unavailable / no holder sample" : Number(item.top_holder_sample_supply_pct).toFixed(2) + "%"],
     ["CREATOR", item.creator_address || "Unavailable"],
     ["CREATOR LAUNCH COUNT", item.creator_open_count == null ? "Unavailable" : item.creator_open_count],
     ["CREATOR FUNDING SOURCE", item.creator_funder_address || "Unavailable"],
@@ -590,7 +590,7 @@ function renderTokenDossier(data) {
     ["LP BURN STATUS", item.lp_burn_status || "Unavailable"],
     ["LP LOCK STATUS", item.lp_lock_status || "Not confirmed"],
     ["RUG RATIO", item.rug_ratio == null ? "Unavailable" : fmtPct(item.rug_ratio)],
-    ["SUSPICIOUS WALLETS (SAMPLE)", item.sampled_suspicious_wallets ?? 0]
+    ["SUSPICIOUS WALLETS (SAMPLE)", item.sampled_suspicious_wallets == null ? "Unavailable / no holder sample" : item.sampled_suspicious_wallets]
   ];
   for (const [label, value] of fields) {
     const row = document.createElement("div");
