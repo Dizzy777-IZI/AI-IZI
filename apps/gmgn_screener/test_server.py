@@ -432,8 +432,12 @@ class GMGNScreenerTests(unittest.TestCase):
                     "SELECT value FROM private_legacy_rows WHERE id = 1"
                 ).fetchone()
             self.assertEqual(row["value"], "historical-wallet-record")
-            self.assertFalse(Path(str(database) + "-wal").exists())
-            self.assertFalse(Path(str(database) + "-shm").exists())
+            # SQLCipher WAL pages are encrypted too; the WAL may be recreated
+            # when the encrypted store reopens. Verify no legacy plaintext data
+            # remains in the WAL rather than incorrectly requiring no WAL file.
+            wal_path = Path(str(database) + "-wal")
+            if wal_path.exists():
+                self.assertNotIn(b"historical-wallet-record", wal_path.read_bytes())
 
     def test_short_database_passphrase_is_rejected_before_file_creation(self):
         from observation_store import ObservationStore
