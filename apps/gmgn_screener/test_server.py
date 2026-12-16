@@ -130,6 +130,12 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertIsNone(result[0]["net_flow_usd"])
         self.assertEqual(result[0]["unpriced_trade_count"], 1)
 
+    def test_non_finite_provider_numbers_are_rejected(self):
+        self.assertIsNone(SERVER.dec("NaN"))
+        self.assertIsNone(SERVER.dec("Infinity"))
+        self.assertIsNone(SERVER.number("1e10000"))
+        self.assertIsNone(SERVER.side_flow_usd([{"amount_usd": "1e10000"}]))
+
     def test_summary_uses_selected_flow_window(self):
         trades = [
             self.trade("w1", "buy", 120, self.now - 100),
