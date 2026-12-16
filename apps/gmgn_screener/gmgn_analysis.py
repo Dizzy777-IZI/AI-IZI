@@ -336,6 +336,8 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         Decimal(0),
     )
     all_holder_pct_known = bool(holders) and all(row["amount_percentage"] is not None for row in holders)
+    has_holder_percentages = any(row["amount_percentage"] is not None for row in holders)
+    has_suspicious_flags = any(row["is_suspicious"] is not None for row in regular)
 
     def ratio_value(mapping: dict, key: str):
         value = decimal_value(mapping.get(key))
@@ -399,9 +401,9 @@ def normalise_token_dossier(info_payload: Any, security_payload: Any,
         "unclassified_holder_rows": unclassified_holder_rows,
         "top_10_available_wallets": len(top10),
         "top_10_wallet_concentration_pct": finite_float(top10_value * 100) if top10_value is not None else None,
-        "top_holder_sample_supply_pct": finite_float(top_sample_value * 100),
+        "top_holder_sample_supply_pct": finite_float(top_sample_value * 100) if has_holder_percentages else None,
         "top_holder_sample_percentages_complete": all_holder_pct_known,
-        "sampled_suspicious_wallets": sum(1 for row in regular if row["is_suspicious"] is True),
+        "sampled_suspicious_wallets": (sum(1 for row in regular if row["is_suspicious"] is True)\n                                       if has_suspicious_flags else None),
         "sampled_fresh_wallets": sum(1 for row in regular if row["is_new"] is True),
         "sampled_transfer_in_wallets": sum(1 for row in regular if row["transfer_in"] is True),
         "holder_distribution_status": "NO_DATA" if not holders else (
