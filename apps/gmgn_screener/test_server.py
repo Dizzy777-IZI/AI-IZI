@@ -136,6 +136,67 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertIsNone(SERVER.number("1e10000"))
         self.assertIsNone(SERVER.side_flow_usd([{"amount_usd": "1e10000"}]))
 
+    def test_chain_specific_address_validation_accepts_wallet_and_token_formats(self):
+        from gmgn_analysis import validate_chain_address
+        sol_wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        evm_address = "0x" + "a1" * 20
+        self.assertEqual(validate_chain_address("sol", sol_wallet), sol_wallet)
+        for chain in ("eth", "base", "bsc"):
+            self.assertEqual(validate_chain_address(chain, evm_address), evm_address)
+
+    def test_chain_specific_address_validation_rejects_flags_and_mismatched_addresses(self):
+        from gmgn_analysis import validate_chain_address
+        invalid_values = ("--wallet", "not-an-address", "0x" + "z" * 40, "0" * 44)
+        for value in invalid_values:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    validate_chain_address("sol", value)
+        with self.assertRaises(ValueError):
+            validate_chain_address("eth", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy")
+
+    def test_cli_commands_reject_untrusted_address_values(self):
+        from gmgn_analysis import activity_command, created_tokens_command
+        with self.assertRaises(ValueError):
+            activity_command("sol", "--wallet")
+        with self.assertRaises(ValueError):
+            created_tokens_command("sol", "--raw")
+
+    def test_local_api_request_guard_blocks_cross_origin_and_dns_rebinding(self):
+        port = 8787
+        same_origin = {
+            "Host": "127.0.0.1:8787",
+            "Origin": "http://127.0.0.1:8787",
+            "Sec-Fetch-Site": "same-origin",
+        }
+        self.assertTrue(SERVER.allow_local_api_request(same_origin, port, require_origin=True))
+        cross_origin = {**same_origin, "Origin": "http://attacker.example"}
+        self.assertFalse(SERVER.allow_local_api_request(cross_origin, port, require_origin=True))
+        cross_site = {**same_origin, "Sec-Fetch-Site": "cross-site"}
+        self.assertFalse(SERVER.allow_local_api_request(cross_site, port))
+        rebinding = {**same_origin, "Host": "attacker.example:8787", "Origin": "http://attacker.example:8787"}
+        self.assertFalse(SERVER.allow_local_api_request(rebinding, port))
+        wrong_port = {**same_origin, "Host": "127.0.0.1:8788"}
+        self.assertFalse(SERVER.allow_local_api_request(wrong_port, port))
+        self.assertFalse(SERVER.allow_local_api_request(
+            {"Host": "127.0.0.1:8787", "Sec-Fetch-Site": "same-origin"},
+            port, require_origin=True
+        ))
+
+    def test_local_server_refuses_public_bind_addresses(self):
+        self.assertEqual(SERVER.validate_loopback_bind_host("127.0.0.1"), "127.0.0.1")
+        for host in ("0.0.0.0", "192.168.1.10", "localhost"):
+            with self.subTest(host=host):
+                with self.assertRaises(ValueError):
+                    SERVER.validate_loopback_bind_host(host)
+
+    def test_live_route_validation_happens_before_cli_configuration_check(self):
+        with self.assertRaises(ValueError):
+            SERVER.sync_wallet_activity_page("sol", "--version")
+        with self.assertRaises(ValueError):
+            SERVER.inspect_token_base("sol", "--raw")
+        with self.assertRaises(ValueError):
+            SERVER.inspect_token_holders("sol", "not-a-solana-address")
+
     def test_summary_uses_selected_flow_window(self):
         trades = [
             self.trade("w1", "buy", 120, self.now - 100),
