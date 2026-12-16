@@ -458,16 +458,33 @@ function renderWalletActivity(data) {
   const title = document.createElement("strong");
   title.textContent = "Activity sync · " + (sync.status || "NOT_STARTED");
   const meta = document.createElement("small");
-  meta.textContent = (coverage.pages_read || 0) + " / " + (coverage.max_pages_per_scan || 3) +
-    " pages · " + (coverage.rows_returned || 0) + " rows returned · " +
-    (coverage.rows_rejected || 0) + " rows rejected · " +
-    (coverage.has_more ? "more pages available" : "no next page reported");
+  const pagesRead = coverage.pages_read_current_sample ?? coverage.pages_read ?? 0;
+  const pageCap = coverage.max_pages_per_sample ?? coverage.max_pages_per_scan ?? 3;
+  const rowsReturned = coverage.rows_returned_current_sample ?? coverage.rows_returned ?? 0;
+  const rowsRejected = coverage.rows_rejected_current_sample ?? coverage.rows_rejected ?? 0;
+  const hasMore = coverage.has_more_current_sample ?? coverage.has_more ?? false;
+  meta.textContent = pagesRead + " / " + pageCap +
+    " pages · " + rowsReturned + " rows returned · " +
+    rowsRejected + " rows rejected · " +
+    (hasMore ? "more pages available" : "no next page reported");
   const detail = document.createElement("span");
   detail.textContent = coverage.note || "Bounded sample; not a full wallet ledger.";
   status.append(title, meta, detail);
   container.appendChild(status);
 
   const pnl = data.daily_pnl || {};
+  const pnlCoverage = data.pnl_history_coverage || {};
+  const pnlCoverageNote = document.createElement("p");
+  pnlCoverageNote.className = "table-footnote";
+  const storedEvents = pnlCoverage.stored_event_count ?? 0;
+  const usedEvents = pnlCoverage.events_used_for_pnl ?? 0;
+  pnlCoverageNote.textContent = usedEvents + " / " + storedEvents +
+    " stored activity events included in P&L" +
+    (pnlCoverage.truncated_at_100k
+      ? " · TRUNCATED at 100,000 rows; newer stored events are outside this calculation."
+      : "") +
+    ". " + (pnlCoverage.note || "Activity history is a bounded provider sample.");
+  container.appendChild(pnlCoverageNote);
   if (!pnl.days?.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
@@ -509,9 +526,12 @@ function renderWalletActivity(data) {
   const note = document.createElement("p");
   note.className = "table-footnote";
   note.textContent = "Gross realized sell P&L = cost_usd − buy_cost_usd. Gas is reported separately by source; this display is not net account P&L or a complete equity curve. " +
-    "Aggregate complete sample: " + (pnl.gross_realized_pnl_total_usd == null
+    "Stored-sample gross realized P&L: " + (pnl.gross_realized_pnl_total_usd == null
       ? "unavailable because one or more sell rows lack cost basis/proceeds."
-      : fmtUsd(pnl.gross_realized_pnl_total_usd));
+      : fmtUsd(pnl.gross_realized_pnl_total_usd)) +
+    (pnlCoverage.truncated_at_100k
+      ? " · Partial calculation: newer stored rows were excluded by the 100,000-row safety cap."
+      : " · Only fetched GMGN pages are covered.");
   container.appendChild(note);
 }
 
