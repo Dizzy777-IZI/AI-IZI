@@ -304,8 +304,16 @@ class GMGNScreenerTests(unittest.TestCase):
         self.assertEqual(result["wallet-b"]["realized_profit"], "-1")
 
     def test_stats_command_keeps_period_flag(self):
-        self.assertEqual(SERVER.wallet_stats_command("sol", ["wallet-a"], "7d"),
-            ["portfolio", "stats", "--chain", "sol", "--wallet", "wallet-a", "--period", "7d", "--raw"])
+        wallet = "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"
+        self.assertEqual(SERVER.wallet_stats_command("sol", [wallet], "7d"),
+            ["portfolio", "stats", "--chain", "sol", "--wallet", wallet, "--period", "7d", "--raw"])
+
+    def test_wallet_stats_command_rejects_flags_and_batches_over_40(self):
+        with self.assertRaises(ValueError):
+            SERVER.wallet_stats_command("sol", ["--wallet"], "7d")
+        wallets = ["9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"] * 41
+        with self.assertRaises(ValueError):
+            SERVER.wallet_stats_command("sol", wallets, "7d")
 
     def test_accumulation_requires_opening_buy_wallets_and_complete_usd(self):
         trades = [self.trade("a", "buy", 100, self.now - 10),
