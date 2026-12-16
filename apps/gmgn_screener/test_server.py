@@ -364,7 +364,7 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_activity_command_builds_bounded_page_and_cursor(self):
         from gmgn_analysis import activity_command
         self.assertEqual(
-            activity_command("sol", "wallet-a", "cursor-2", 999),
+            activity_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy", "cursor-2", 999),
             ["portfolio", "activity", "--chain", "sol", "--wallet", "wallet-a",
              "--limit", "100", "--raw", "--cursor", "cursor-2"],
         )
@@ -536,8 +536,8 @@ class GMGNScreenerTests(unittest.TestCase):
     def test_created_tokens_command_sorts_by_ath_without_extra_calls(self):
         from gmgn_analysis import created_tokens_command
         self.assertEqual(
-            created_tokens_command("sol", "creator-a"),
-            ["portfolio", "created-tokens", "--chain", "sol", "--wallet", "creator-a",
+            created_tokens_command("sol", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy"),
+            ["portfolio", "created-tokens", "--chain", "sol", "--wallet", "9qAK6VoaBHAB5QCaTCiK4PyroH67i49qXD3bicCDRyVy",
              "--order-by", "token_ath_mc", "--direction", "desc", "--raw"],
         )
 
