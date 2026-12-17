@@ -117,7 +117,7 @@ def _parse_record_json(raw: Any, field: str) -> dict:
 
 def _text(row: dict, name: str, *, optional=False) -> str | None:
     value = row.get(name)
-    if optional and value is None:
+    if optional and (value is None or value == ""):
         return None
     if not isinstance(value, str) or not value.strip():
         raise GMGNExportError(f"GMGN source field {name} is missing or invalid.")
