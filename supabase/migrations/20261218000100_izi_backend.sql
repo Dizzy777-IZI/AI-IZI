@@ -168,7 +168,7 @@ create table if not exists public.gmgn_token_intelligence_snapshots (
 -- Refuse to silently inherit any pre-existing permissive policy on a target table.
 grant usage on schema public to authenticated;
 
-do $
+do $izi_policy$
 declare
     table_name text;
     policy_name text;
@@ -220,4 +220,4 @@ begin
             );
         end if;
     end loop;
-end $$;
+end $izi_policy$;
