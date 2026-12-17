@@ -92,7 +92,7 @@ For Solana, pass a read-only snapshot from the existing encrypted \`EncryptedPap
 
 Both adapters validate the payload, append idempotently, read every submitted event key back, then compare the full owner-and-fingerprint partition count/digest. A mismatch or unexpected extra row stops the operation. No transaction, wallet signature, exchange order, or fill is produced. These are explicit library calls; the current dashboard/server startup does not auto-connect or upload.
 
-The Bybit journal is not an executor and the risk result is not a simulated exchange fill. A separate, thoroughly tested fill simulator would be required before claiming Bybit PAPER position/fill tracking. Live trading remains disabled.
+The Bybit journal is not an executor and the risk result is not a simulated exchange fill. Its equity/position/order fields are the latest caller-supplied risk context, not a live Bybit account reconciliation. A separate, thoroughly tested fill simulator would be required before claiming Bybit PAPER position/fill tracking. Live trading remains disabled.
 
 ## Trading boundary
 
