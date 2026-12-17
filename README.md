@@ -13,7 +13,7 @@ This repository contains the trading-system foundation: Bybit public market data
 - API credentials and secrets must stay in server-side secret storage; never commit them or paste them into chat.
 - No live Bybit order creation, amendment, cancellation, leverage changes, margin changes, transfers, or withdrawals are enabled by the current foundations.
 - The Bybit risk engine is a paper-sizing gate. It enforces isolated margin, 1–2x leverage, at most 0.25% equity risk per trade, at most 0.75% daily loss, and one active position.
-- Solana execution is separate from Bybit derivatives. The Solana policy module is PAPER-only: it has no wallet connector, private-key import, signer, RPC submission, swap executor, or copy-trading executor.
+- Solana execution is separate from Bybit derivatives. The Solana policy and in-memory paper simulator are PAPER-only: they have no wallet connector, private-key import, signer, RPC submission, live swap executor, or live copy-trading executor. Paper state is lost on process restart and is not a persistent trading journal.
 - The public Phantom address is observation-only. A dedicated test wallet is required for future devnet signing tests; the primary wallet must not be imported into ChatGPT or the repository.
 - NO_TRADE is a valid inference outcome. Confidence thresholds are validation gates, not calibrated probabilities.
 - No profitability, production-readiness, or live-account connection is claimed.
