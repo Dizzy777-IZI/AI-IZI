@@ -127,6 +127,55 @@ begin
         end if;
     end loop;
 
+    -- Explicitly missing false-safety flags must fail the table constraints.
+    begin
+        insert into public.solana_paper_journal_events (
+            owner_id, event_key, config_fingerprint, journal_version, source_sequence,
+            intent_id, intent_json, result_json, created_at_ms
+        ) values (
+            '11111111-1111-4111-8111-111111111111', repeat('9', 64), repeat('c', 64),
+            2, 2, 'paper-missing-safety-flag',
+            '{"intent_id":"paper-missing-safety-flag"}'::jsonb,
+            '{"intent_id":"paper-missing-safety-flag","status":"REJECTED","accepted":false}'::jsonb,
+            1700000000001
+        );
+        raise exception 'Solana journal accepted missing can_sign/can_submit flags';
+    exception when check_violation then
+        null;
+    end;
+
+    begin
+        insert into public.bybit_paper_risk_decisions (
+            owner_id, event_key, risk_config_fingerprint, decision_id, symbol, direction,
+            entry_price, stop_price, take_profit_price, leverage, margin_mode, equity,
+            daily_loss_fraction, market_data_age_seconds, open_positions, pending_entry_orders,
+            allowed, reason, execution_enabled, decision_at_ms, risk_input_json, risk_result_json
+        ) values (
+            '11111111-1111-4111-8111-111111111111', repeat('8', 64), repeat('f', 64),
+            'bybit-paper-missing-execution-flag', 'BTCUSDT', 'LONG', 100, 99, 102, 2, 'ISOLATED',
+            1000, 0, 1, 0, 0, false, 'must fail without explicit JSON false', false, 1700000000001,
+            '{}'::jsonb, '{"decision_id":"bybit-paper-missing-execution-flag","allowed":false}'::jsonb
+        );
+        raise exception 'Bybit journal accepted missing risk_result_json execution_enabled flag';
+    exception when check_violation then
+        null;
+    end;
+
+    begin
+        insert into public.bybit_paper_state_snapshots (
+            owner_id, event_key, risk_config_fingerprint, snapshot_version, snapshot_at_ms,
+            equity, daily_loss_fraction, open_positions, pending_entry_orders,
+            kill_switch_active, kill_switch_reason, execution_enabled, state_json
+        ) values (
+            '11111111-1111-4111-8111-111111111111', repeat('7', 64), repeat('f', 64),
+            2, 1700000000001, 1000, 0, 0, 0, false, '', false,
+            '{"mode":"PAPER"}'::jsonb
+        );
+        raise exception 'Bybit state snapshot accepted missing JSON execution_enabled flag';
+    exception when check_violation then
+        null;
+    end;
+
     begin
         insert into public.bybit_paper_risk_decisions (
             owner_id, event_key, risk_config_fingerprint, decision_id, symbol, direction,
