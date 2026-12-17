@@ -58,3 +58,22 @@ jobs:
           python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
       - name: Check dashboard JavaScript syntax
         run: node --check apps/gmgn_screener/static/app.js
+      - name: Parse and inspect the local Playwright installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "tools/install_gmgn_playwright.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            throw "PowerShell installer has syntax errors."
+          }
+          $installer = Get-Content "tools/install_gmgn_playwright.ps1" -Raw
+          $forbidden = "GMGN_API_KEY|GMGN_PRIVATE_KEY|GMGN_ACCESS_TOKEN|PHANTOM_PRIVATE_KEY|Invoke-WebRequest|Net\.WebClient|Start-BitsTransfer"
+          if ($installer -match $forbidden) {
+            throw "Unexpected secret-handling or remote-download pattern in installer."
+          }
