@@ -201,11 +201,11 @@ class PaperSwapEngineTests(unittest.TestCase):
 
     def test_copy_trade_source_event_is_deduplicated(self):
         first = self.simulate(intent=self.intent(
-            copy_trade=True, source_wallet=SOURCE, source_signature="synthetic-signature-1"
+            copy_trade=True, source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111"
         ))
         second = self.simulate(intent=self.intent(
             intent_id="paper-copy-002", copy_trade=True,
-            source_wallet=SOURCE, source_signature="synthetic-signature-1"
+            source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111"
         ))
         self.assertTrue(first.accepted)
         self.assertFalse(second.accepted)
@@ -215,7 +215,7 @@ class PaperSwapEngineTests(unittest.TestCase):
         result = self.simulate(intent=self.intent(
             copy_trade=True,
             source_wallet=MINT_A,
-            source_signature="synthetic-signature-2",
+            source_signature="2111111111111111111111111111111111111111111111111111111111111111",
         ))
         self.assertFalse(result.accepted)
         self.assertIn("not allowlisted", result.reason)
