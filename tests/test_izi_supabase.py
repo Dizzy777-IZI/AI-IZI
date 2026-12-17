@@ -277,7 +277,7 @@ class MigrationSecurityTests(unittest.TestCase):
             "gmgn_token_intelligence_snapshots",
         )
         self.assertIn("auth.users(id) on delete cascade", sql)
-        self.assertIn("auth.uid() = owner_id", sql)
+        self.assertIn("(select auth.uid()) = owner_id", sql)
         self.assertIn("enable row level security", sql)
         self.assertIn("policy_name := table_name || '_select_own';", sql)
         self.assertIn("policy_name := table_name || '_insert_own';", sql)
