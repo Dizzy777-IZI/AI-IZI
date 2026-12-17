@@ -259,11 +259,16 @@ class PaperSwapEngine:
                     intent, decision.reason, simulated_at_ms, actual_output_raw, network_fee_lamports
                 )
 
-            if intent.copy_trade and (intent.source_wallet, intent.source_signature) in self._source_events:
-                return self._reject(
-                    intent, "copy-trade source event was already simulated",
-                    simulated_at_ms, actual_output_raw, network_fee_lamports,
-                )
+            if intent.copy_trade:
+                source_event = (intent.source_wallet, intent.source_signature)
+                if source_event in self._source_events:
+                    return self._reject(
+                        intent, "copy-trade source event was already simulated",
+                        simulated_at_ms, actual_output_raw, network_fee_lamports,
+                    )
+                # Consume a validated source event before any spend/balance checks,
+                # so repeated signals cannot be retried later with a new intent ID.
+                self._source_events.add(source_event)
 
             if intent.input_mint != self._limits.input_mint:
                 return self._reject(
@@ -330,8 +335,6 @@ class PaperSwapEngine:
                 network_fee_lamports=network_fee_lamports,
                 simulated_at_ms=simulated_at_ms,
             )
-            if intent.copy_trade and intent.source_wallet and intent.source_signature:
-                self._source_events.add((intent.source_wallet, intent.source_signature))
             self._results_by_intent[intent.intent_id] = result
             self._intents_by_id[intent.intent_id] = intent
             self._journal.append(result)
