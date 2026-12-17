@@ -21,7 +21,7 @@ ExecutionMode = Literal[
 ]
 
 _SUPPORTED_NETWORKS = frozenset({"mainnet-beta", "devnet"})
-_BASE58_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+_BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _INTENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 MAX_QUOTE_AGE_MS = 15_000
 
@@ -36,8 +36,27 @@ def _bps(value: object, field: str) -> Decimal:
     return result
 
 
+def _base58_decoded_length(value: object) -> int | None:
+    """Return decoded byte length for a Base58 string, or None if malformed."""
+    if not isinstance(value, str) or not value:
+        return None
+    number = 0
+    for char in value:
+        digit = _BASE58_ALPHABET.find(char)
+        if digit < 0:
+            return None
+        number = number * 58 + digit
+    leading_zero_bytes = len(value) - len(value.lstrip("1"))
+    significant_bytes = (number.bit_length() + 7) // 8
+    return leading_zero_bytes + significant_bytes
+
+
 def _is_base58_address(value: object) -> bool:
-    return isinstance(value, str) and _BASE58_RE.fullmatch(value) is not None
+    return _base58_decoded_length(value) == 32
+
+
+def _is_base58_signature(value: object) -> bool:
+    return _base58_decoded_length(value) == 64
 
 
 @dataclass(frozen=True)
@@ -160,8 +179,8 @@ def evaluate_swap_intent(
             return reject("copy-trade source wallet is missing or invalid")
         if intent.source_wallet not in policy.allowed_source_wallets:
             return reject("copy-trade source wallet is not allowlisted")
-        if not isinstance(intent.source_signature, str) or not intent.source_signature.strip():
-            return reject("copy-trade source transaction signature is required")
+        if not _is_base58_signature(intent.source_signature):
+            return reject("copy-trade source transaction signature must decode to 64 bytes")
     elif intent.source_wallet is not None or intent.source_signature is not None:
         return reject("source wallet/signature may only be supplied for an explicit copy-trade")
 
