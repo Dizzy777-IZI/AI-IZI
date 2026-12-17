@@ -24,6 +24,7 @@ _SUPPORTED_NETWORKS = frozenset({"mainnet-beta", "devnet"})
 _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _INTENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 MAX_QUOTE_AGE_MS = 15_000
+MAX_SOURCE_EVENT_AGE_MS = 30_000
 MAX_SUPPORTED_TIMESTAMP_MS = 253_402_300_799_999
 
 
@@ -76,6 +77,7 @@ class SwapIntent:
     copy_trade: bool = False
     source_wallet: str | None = None
     source_signature: str | None = None
+    source_timestamp_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -185,8 +187,20 @@ def evaluate_swap_intent(
             return reject("copy-trade source wallet is not allowlisted")
         if not _is_base58_signature(intent.source_signature):
             return reject("copy-trade source transaction signature must decode to 64 bytes")
-    elif intent.source_wallet is not None or intent.source_signature is not None:
-        return reject("source wallet/signature may only be supplied for an explicit copy-trade")
+        if (
+            type(intent.source_timestamp_ms) is not int
+            or not 0 < intent.source_timestamp_ms <= MAX_SUPPORTED_TIMESTAMP_MS
+        ):
+            return reject("copy-trade source timestamp is missing or invalid")
+        source_age = now_ms - intent.source_timestamp_ms
+        if source_age < 0 or source_age > MAX_SOURCE_EVENT_AGE_MS:
+            return reject("copy-trade source event is stale or from the future")
+    elif (
+        intent.source_wallet is not None
+        or intent.source_signature is not None
+        or intent.source_timestamp_ms is not None
+    ):
+        return reject("source metadata may only be supplied for an explicit copy-trade")
 
     return ExecutionDecision(
         True,
