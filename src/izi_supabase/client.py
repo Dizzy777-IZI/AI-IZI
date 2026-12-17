@@ -124,17 +124,18 @@ class SupabaseConfig:
         except (ValueError, TypeError, AttributeError):
             raise SupabaseConfigurationError("Supabase user token has no valid user ID.") from None
         audience = claims.get("aud")
-        if audience is not None:
-            audiences = audience if isinstance(audience, list) else [audience]
-            if "authenticated" not in audiences:
-                raise SupabaseConfigurationError("Supabase user token has an unexpected audience.")
+        audiences = audience if isinstance(audience, list) else [audience]
+        if "authenticated" not in audiences:
+            raise SupabaseConfigurationError("Supabase user token must have the authenticated audience.")
         expiry = claims.get("exp")
-        if expiry is not None:
-            try:
-                if not math.isfinite(float(expiry)) or float(expiry) <= time.time():
-                    raise SupabaseConfigurationError("Supabase user access token has expired.")
-            except (ValueError, TypeError, OverflowError):
-                raise SupabaseConfigurationError("Supabase user access token expiry is malformed.") from None
+        if expiry is None:
+            raise SupabaseConfigurationError("Supabase user token must have an expiry.")
+        try:
+            numeric_expiry = float(expiry)
+            if not math.isfinite(numeric_expiry) or numeric_expiry <= time.time():
+                raise SupabaseConfigurationError("Supabase user access token has expired.")
+        except (ValueError, TypeError, OverflowError):
+            raise SupabaseConfigurationError("Supabase user access token expiry is malformed.") from None
         try:
             timeout = float(source.get("SUPABASE_TIMEOUT_SECONDS", "10"))
         except (TypeError, ValueError):
