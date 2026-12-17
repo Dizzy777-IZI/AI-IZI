@@ -190,7 +190,10 @@ class PaperSyncTests(unittest.TestCase):
         event = records["solana_paper_journal_events"][0]
         self.assertFalse(event["result_json"]["can_sign"])
         self.assertFalse(event["result_json"]["can_submit"])
-        state = records["solana_paper_state_snapshots"][0]
+        states = records["solana_paper_state_snapshots"]
+        self.assertEqual([state["journal_version"] for state in states], [0, 1])
+        baseline, state = states
+        self.assertEqual(baseline["current_token_balances"][INPUT_MINT], 1000)
         self.assertEqual(state["current_token_balances"][INPUT_MINT], 900)
         self.assertEqual(state["current_token_balances"][OUTPUT_MINT], 950)
         self.assertEqual(state["current_sol_balance_lamports"], 95000)
@@ -226,7 +229,11 @@ class PaperSyncTests(unittest.TestCase):
         self.assertFalse(decision["risk_result_json"]["execution_enabled"])
         self.assertNotIn("order_id", decision)
         self.assertNotIn("fill_price", decision)
-        self.assertEqual(records["bybit_paper_state_snapshots"][0]["state_json"]["mode"], "PAPER_RISK_DECISIONS_ONLY")
+        states = records["bybit_paper_state_snapshots"]
+        self.assertEqual([state["snapshot_version"] for state in states], [0, 1])
+        self.assertEqual(states[0]["state_json"]["risk_context_observed"], False)
+        self.assertEqual(states[1]["state_json"]["risk_context_observed"], True)
+        self.assertEqual(states[1]["state_json"]["mode"], "PAPER_RISK_DECISIONS_ONLY")
 
     def test_bybit_paper_export_rejects_execution_true_stale_and_cross_margin(self):
         snapshot = bybit_snapshot()
@@ -371,7 +378,7 @@ class PaperSupabaseRestTests(unittest.TestCase):
     def test_paper_readback_rejects_wrong_owner_and_wrong_config_partition(self):
         config = make_supabase_config()
         expected = build_solana_paper_records(
-            solana_snapshot(), CONFIG, 1700000001000
+            solana_snapshot(), CONFIG
         )["solana_paper_state_snapshots"][0]
         wrong_owner = {
             "owner_id": str(uuid.uuid4()),
