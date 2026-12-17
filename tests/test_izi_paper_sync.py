@@ -205,6 +205,12 @@ class PaperSyncTests(unittest.TestCase):
         with self.assertRaises(PaperSyncError):
             build_solana_paper_records(snapshot, CONFIG, 1)
 
+    def test_paper_adapter_rejects_credential_like_nested_json_fields(self):
+        snapshot = solana_snapshot()
+        snapshot["events"][0]["intent_json"]["api_key"] = "must-never-be-stored"
+        with self.assertRaises(PaperSyncError):
+            build_solana_paper_records(snapshot, CONFIG, 1)
+
     def test_solana_source_dedup_checkpoint_requires_matching_journal_event(self):
         snapshot = solana_snapshot()
         snapshot["source_events"] = [("DifferentWallet111", "DifferentSignature")]
