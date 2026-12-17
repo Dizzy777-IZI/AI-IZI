@@ -261,6 +261,20 @@ class PaperSwapEngineTests(unittest.TestCase):
         with self.assertRaises(AttributeError):
             journal.append(journal[0])
 
+    def test_kill_switch_blocks_new_simulations(self):
+        self.engine.activate_kill_switch("operator requested stop")
+        result = self.simulate(intent=self.intent(intent_id="paper-after-halt"))
+        self.assertFalse(result.accepted)
+        self.assertIn("kill switch active", result.reason)
+        self.assertTrue(self.engine.kill_switch_active)
+        self.assertEqual(self.engine.kill_switch_reason, "operator requested stop")
+        self.assertEqual(self.engine.token_balances[MINT_A], 5_000)
+        self.assertEqual(self.engine.token_balances[MINT_B], 0)
+
+    def test_kill_switch_reason_must_be_present(self):
+        with self.assertRaises(ValueError):
+            self.engine.activate_kill_switch(" ")
+
 
 if __name__ == "__main__":
     unittest.main()
