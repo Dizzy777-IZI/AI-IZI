@@ -10,7 +10,7 @@ This work is kept in a branch based on the GMGN read-only PR. It does not modify
 
 ## Existing local state discovered during audit
 
-- GMGN has a local SQLCipher database with refresh runs, deduplicated trade observations, wallet-stat snapshots, token-flow snapshots, paginated wallet-activity events and sync state, and token-intelligence snapshots.
+- GMGN has a local SQLCipher database with refresh runs (`run_id` and `coverage_json`), deduplicated trade observations (`observation_key`), wallet-stat snapshots, token-flow snapshots linked to refresh runs, paginated wallet-activity events plus cursor state, and token-intelligence snapshots.
 - The GMGN HTTP server is restricted to IPv4 loopback. Host/Origin and Fetch Metadata validation are deliberate security controls; do not open this server to the public internet.
 - The Bybit public market collector writes ticker snapshots to local SQLite. It does not require private API credentials and has no order-submission function.
 - The two local stores are independent. Their files must remain intact until a complete, verified migration and recovery test is approved.
@@ -41,6 +41,12 @@ After applying the migration to a user's own Supabase project and signing in thr
     izi-supabase-sync-market --db data/izi-market.sqlite3 --limit 100
 
 The command is one-shot, does not schedule background activity, and never sends trading instructions. It has no automatic retry loop. If a timeout leaves the remote outcome uncertain, the stable event key and unique constraint permit a controlled rerun after checking the project.
+
+## GMGN field-preservation contract
+
+The cloud schema now mirrors the local observation-store source keys: refresh-run IDs, observation keys, source run IDs, wallet/period/observed-time keys, activity event identity, and per-wallet pagination state. Unix timestamps remain integer seconds rather than being silently converted to timezone values. Each JSON-backed observation family retains a checked `record_json` object so upstream fields not yet promoted to dedicated columns are not lost. Activity P&L columns preserve the source distinction between `cost_usd` and `buy_cost_usd`; token-flow rows reference their source refresh run.
+
+This is schema preparation, not a completed historical export. The exporter is still disabled until source/target counts, primary-key uniqueness, JSON hashes, page cursors, interrupted-batch recovery, and round-trip reconstruction are tested against a real local SQLCipher archive.
 
 ## GMGN migration boundary
 
