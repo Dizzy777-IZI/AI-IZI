@@ -206,6 +206,27 @@ class SolanaPaperPolicyTests(unittest.TestCase):
         )
         self.assertFalse(result.approved)
 
+    def test_stale_and_future_copy_source_events_rejected(self):
+        kwargs = dict(
+            copy_trade=True,
+            source_wallet=SOURCE,
+            source_signature="1" * 64,
+        )
+        stale = evaluate_swap_intent(
+            self.intent(**kwargs, source_timestamp_ms=self.now_ms - 30_001),
+            self.policy,
+            now_ms=self.now_ms,
+        )
+        future = evaluate_swap_intent(
+            self.intent(**kwargs, source_timestamp_ms=self.now_ms + 1),
+            self.policy,
+            now_ms=self.now_ms,
+        )
+        self.assertFalse(stale.approved)
+        self.assertTrue("stale" in stale.reason or "future" in stale.reason)
+        self.assertFalse(future.approved)
+        self.assertIn("future", future.reason)
+
 
 if __name__ == "__main__":
     unittest.main()
