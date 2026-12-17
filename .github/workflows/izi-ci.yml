@@ -58,3 +58,9 @@ jobs:
           python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
       - name: Check dashboard JavaScript syntax
         run: node --check apps/gmgn_screener/static/app.js
+      - name: Run offline PROJECT IZI repository tests on Windows
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m compileall -q src tests
+          python -m unittest discover -s tests -p "test_*.py" -v
