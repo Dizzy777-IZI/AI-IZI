@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,6 +102,10 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
                 decision_input(), decision_result(), decision_at_ms=1
             )
             self.assertTrue(replay["duplicate"])
+            with self.assertRaises(BybitPaperJournalConflictError):
+                journal.record_decision(
+                    decision_input(), decision_result(), decision_at_ms=2
+                )
 
     def test_unknown_risk_fields_and_secret_like_fields_are_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -189,6 +195,20 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
         self.assertNotEqual(fingerprint, fingerprint_risk_config({**config, "max_leverage": 1}))
         with self.assertRaises(ValueError):
             fingerprint_risk_config({})
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permission semantics")
+    def test_journal_and_existing_wal_sidecars_are_owner_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bybit-paper.sqlite3"
+            journal = self.create(path)
+            journal.record_decision(
+                decision_input(), decision_result(), decision_at_ms=1
+            )
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            for suffix in ("-wal", "-shm", "-journal"):
+                sidecar = Path(str(path) + suffix)
+                if sidecar.exists():
+                    self.assertEqual(stat.S_IMODE(sidecar.stat().st_mode), 0o600)
 
     def test_passphrase_minimum_enforced_before_file_creation(self):
         with tempfile.TemporaryDirectory() as folder:
