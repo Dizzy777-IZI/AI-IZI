@@ -215,7 +215,7 @@ class PaperSwapEngineTests(unittest.TestCase):
         result = self.simulate(intent=self.intent(
             copy_trade=True,
             source_wallet=MINT_A,
-            source_signature="2111111111111111111111111111111111111111111111111111111111111111",
+            source_signature="2AFv15MNPuA84RmU66xw2uMzGipcVxNpzAffoacGVvjFue3CBmf633fAWuiP9cwL9C3z3CJiGgRSFjJfeEcA6QX",
         ))
         self.assertFalse(result.accepted)
         self.assertIn("not allowlisted", result.reason)
