@@ -522,6 +522,9 @@ class MigrationSecurityTests(unittest.TestCase):
             with self.subTest(source_field=source_field):
                 self.assertIn(source_field, sql)
         self.assertIn("references public.gmgn_refresh_runs(owner_id, source_run_id)", sql)
+        self.assertEqual(sql.count("create table if not exists public."), 8)
+        self.assertTrue(sql.rstrip().endswith("end $izi_policy$;"))
+        self.assertNotIn("\\n),\\n    chain text not null", sql)
 
 
 if __name__ == "__main__":
