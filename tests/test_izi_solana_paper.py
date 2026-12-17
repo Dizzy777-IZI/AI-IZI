@@ -34,9 +34,9 @@ class PaperSwapEngineTests(unittest.TestCase):
             max_network_fee_per_trade_lamports=1_000,
             max_daily_network_fee_lamports=1_500,
         )
-        self.engine = self.engine()
+        self.engine = self.make_engine()
 
-    def engine(self, **overrides):
+    def make_engine(self, **overrides):
         values = dict(
             policy=self.policy,
             limits=self.limits,
@@ -88,7 +88,7 @@ class PaperSwapEngineTests(unittest.TestCase):
             max_price_impact_bps=Decimal("75"),
         )
         with self.assertRaises(ValueError):
-            self.engine(policy=policy)
+            self.make_engine(policy=policy)
 
     def test_per_trade_input_limit(self):
         result = self.simulate(intent=self.intent(input_amount_raw=1_001))
@@ -97,7 +97,7 @@ class PaperSwapEngineTests(unittest.TestCase):
         self.assertEqual(self.engine.token_balances[MINT_A], 5_000)
 
     def test_input_mint_scope(self):
-        result = self.simulate(intent=self.intent(input_mint=MINT_B))
+        result = self.simulate(intent=self.intent(input_mint=SOURCE))
         self.assertFalse(result.accepted)
         self.assertIn("configured scope", result.reason)
 
@@ -142,13 +142,13 @@ class PaperSwapEngineTests(unittest.TestCase):
         self.assertIn("daily network fee", second.reason)
 
     def test_insufficient_input_token_balance(self):
-        engine = self.engine(initial_token_balances={MINT_A: 100, MINT_B: 0})
+        engine = self.make_engine(initial_token_balances={MINT_A: 100, MINT_B: 0})
         result = self.simulate(engine=engine)
         self.assertFalse(result.accepted)
         self.assertIn("input-token balance", result.reason)
 
     def test_insufficient_sol_for_network_fee(self):
-        engine = self.engine(initial_sol_balance_lamports=50)
+        engine = self.make_engine(initial_sol_balance_lamports=50)
         result = self.simulate(engine=engine)
         self.assertFalse(result.accepted)
         self.assertIn("SOL balance", result.reason)
@@ -167,7 +167,7 @@ class PaperSwapEngineTests(unittest.TestCase):
     def test_invalid_simulated_amounts_rejected(self):
         for output, fee in ((True, 10), (0, 10), (1_200, -1), (1_200, True)):
             with self.subTest(output=output, fee=fee):
-                engine = self.engine()
+                engine = self.make_engine()
                 result = engine.simulate(
                     self.intent(), actual_output_raw=output,
                     network_fee_lamports=fee, simulated_at_ms=NOW_MS,
@@ -221,7 +221,7 @@ class PaperSwapEngineTests(unittest.TestCase):
         self.assertIn("not allowlisted", result.reason)
 
     def test_concurrent_replay_applies_exactly_one_fill(self):
-        engine = self.engine()
+        engine = self.make_engine()
         intent = self.intent()
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(
@@ -248,11 +248,11 @@ class PaperSwapEngineTests(unittest.TestCase):
 
     def test_initial_balances_must_be_valid(self):
         with self.assertRaises(ValueError):
-            self.engine(initial_token_balances={MINT_A: -1})
+            self.make_engine(initial_token_balances={MINT_A: -1})
         with self.assertRaises(ValueError):
-            self.engine(initial_token_balances={MINT_A: True})
+            self.make_engine(initial_token_balances={MINT_A: True})
         with self.assertRaises(ValueError):
-            self.engine(initial_token_balances={"bad-mint": 10})
+            self.make_engine(initial_token_balances={"bad-mint": 10})
 
     def test_journal_is_immutable_snapshot(self):
         self.simulate()
