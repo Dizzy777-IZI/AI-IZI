@@ -40,6 +40,37 @@ Independent, read-only wallet screener for PROJECT IZI. It uses GMGN's official 
 The server is hard-restricted to an IPv4 loopback address (127.0.0.1 by default); startup fails for public/network bind addresses such as 0.0.0.0. The API checks the Host header, same-origin Origin and Fetch Metadata headers to block cross-origin requests and DNS-rebinding attempts. POST API calls also require same-origin Origin and application/json. Do not remove these controls or expose the app publicly; a public deployment requires a separate authenticated, TLS-protected and independently reviewed design.
 
 
+## Optional: isolated Playwright browser inspection
+
+Use this helper only when a manual visual inspection of GMGN's web interface is needed. It is separate from the GMGN CLI data collector and does not change or bypass the CLI/API quota controls.
+
+Install the optional, pinned browser dependency and Chromium from the repository root:
+
+~~~powershell
+python -m pip install -e ".[gmgn-browser]"
+python -m playwright install chromium
+~~~
+
+Open the dedicated GMGN browser:
+
+~~~powershell
+python apps/gmgn_screener/gmgn_browser_session.py
+~~~
+
+The helper opens a visible Playwright-managed Chromium instance at the supplied GMGN profile URL. Sign in manually on the official GMGN page only when required. After the page is ready, press Enter in the terminal to print up to 12,000 characters of visible page text. Review that text and redact wallet addresses or account-specific details before sharing it. Press Enter again to close Chromium.
+
+Security properties and limits:
+
+- Uses a dedicated persistent profile at ~/.izi/gmgn-playwright-profile (under the current user's home directory), never the regular Chrome/Edge profile and never a browser profile shared with another project.
+- Cookies and local session data remain in that local profile directory. The helper does not export cookies, storage_state, passwords, API keys, screenshots, or browser network traffic.
+- The start URL must use HTTPS and the exact gmgn.ai host. The script only reads visible body text after an explicit Enter keypress.
+- Authentication is manual. Do not paste passwords, OTPs, API keys, seed phrases or private keys into the terminal or chat. Never connect Phantom, sign a message, approve a transaction, or trade.
+- It does not automate CAPTCHA, anti-bot challenges, rate-limit circumvention, wallet actions, or trading controls. Stop if GMGN presents a security challenge you cannot resolve normally.
+- Closing the helper leaves the dedicated local profile saved for the next run. Keep that directory private; delete it locally when you no longer need the session.
+
+This helper does not authenticate the GMGN CLI or activate a live data request. It only assists with a user-visible, read-only inspection of the GMGN website.
+
+
 ## Security boundary
 
 - Wallet and token addresses are validated against the selected chain before any GMGN CLI invocation (Solana Base58; EVM `0x` plus 40 hexadecimal characters). This is format validation, not proof that an address exists.
