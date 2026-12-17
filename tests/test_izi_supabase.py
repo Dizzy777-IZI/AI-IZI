@@ -444,6 +444,7 @@ class MigrationSecurityTests(unittest.TestCase):
             "observed_at_epoch_s bigint", "record_json jsonb", "cost_usd numeric",
             "buy_cost_usd numeric", "next_cursor text", "pages_read integer",
             "last_synced_at_epoch_s bigint", "first_sync_at_epoch_s bigint",
+            "constraint gmgn_activity_sync_owner_event_unique unique (owner_id, event_key)",
         ):
             with self.subTest(source_field=source_field):
                 self.assertIn(source_field, sql)
