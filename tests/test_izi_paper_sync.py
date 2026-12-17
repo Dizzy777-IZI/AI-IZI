@@ -183,10 +183,10 @@ class FakePaperClient:
 
 class PaperSyncTests(unittest.TestCase):
     def test_solana_paper_snapshot_preserves_events_source_dedupe_and_synthetic_balances(self):
-        records = build_solana_paper_records(solana_snapshot(), CONFIG, 1700000001000)
+        records = build_solana_paper_records(solana_snapshot(), CONFIG)
         self.assertEqual(len(records["solana_paper_journal_events"]), 1)
         self.assertEqual(len(records["solana_paper_source_events"]), 1)
-        self.assertEqual(len(records["solana_paper_state_snapshots"]), 1)
+        self.assertEqual(len(records["solana_paper_state_snapshots"]), 2)
         event = records["solana_paper_journal_events"][0]
         self.assertFalse(event["result_json"]["can_sign"])
         self.assertFalse(event["result_json"]["can_submit"])
@@ -199,7 +199,7 @@ class PaperSyncTests(unittest.TestCase):
         snapshot = solana_snapshot()
         snapshot["events"][0]["result_json"]["can_submit"] = True
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(snapshot, CONFIG, 1)
+            build_solana_paper_records(snapshot, CONFIG)
         snapshot = solana_snapshot()
         snapshot["initial_token_balances"][INPUT_MINT] = 10
         with self.assertRaises(PaperSyncError):
@@ -218,9 +218,9 @@ class PaperSyncTests(unittest.TestCase):
             build_solana_paper_records(snapshot, CONFIG, 1)
 
     def test_bybit_paper_export_is_risk_decisions_not_orders_or_fills(self):
-        records = build_bybit_paper_records(bybit_snapshot(), 1700000001000)
+        records = build_bybit_paper_records(bybit_snapshot())
         self.assertEqual(len(records["bybit_paper_risk_decisions"]), 1)
-        self.assertEqual(len(records["bybit_paper_state_snapshots"]), 1)
+        self.assertEqual(len(records["bybit_paper_state_snapshots"]), 2)
         decision = records["bybit_paper_risk_decisions"][0]
         self.assertFalse(decision["execution_enabled"])
         self.assertFalse(decision["risk_result_json"]["execution_enabled"])
@@ -232,7 +232,7 @@ class PaperSyncTests(unittest.TestCase):
         snapshot = bybit_snapshot()
         snapshot["decisions"][0]["risk_result_json"]["execution_enabled"] = True
         with self.assertRaises(PaperSyncError):
-            build_bybit_paper_records(snapshot, 1)
+            build_bybit_paper_records(snapshot)
         snapshot = bybit_snapshot()
         snapshot["decisions"][0]["risk_input_json"]["market_data_age_seconds"] = 16
         with self.assertRaises(PaperSyncError):
@@ -247,24 +247,24 @@ class PaperSyncTests(unittest.TestCase):
         snapshot["risk_context_observed"] = False
         snapshot["open_positions"] = 0
         records = build_bybit_paper_records(snapshot, 1)
-        self.assertFalse(records["bybit_paper_state_snapshots"][0]["state_json"]["account_state_observed"])
+        self.assertFalse(records["bybit_paper_state_snapshots"][0]["state_json"]["risk_context_observed"])
         self.assertIn("scope_note", records["bybit_paper_state_snapshots"][0]["state_json"])
 
     def test_solana_sync_requires_batch_readback_and_full_partition_reconciliation(self):
         client = FakePaperClient()
-        result = sync_solana_paper_snapshot(solana_snapshot(), CONFIG, 1700000001000, client)
-        self.assertEqual(result["total_submitted"], 3)
-        self.assertEqual(result["total_batch_read_back_verified"], 3)
-        self.assertEqual(result["total_remote_rows_reconciled"], 3)
+        result = sync_solana_paper_snapshot(solana_snapshot(), CONFIG, client)
+        self.assertEqual(result["total_submitted"], 4)
+        self.assertEqual(result["total_batch_read_back_verified"], 4)
+        self.assertEqual(result["total_remote_rows_reconciled"], 4)
         self.assertEqual(len(client.insert_calls), 3)
         self.assertEqual(len(client.verify_calls), 3)
 
     def test_bybit_sync_requires_batch_readback_and_full_partition_reconciliation(self):
         client = FakePaperClient()
-        result = sync_bybit_paper_snapshot(bybit_snapshot(), 1700000001000, client)
-        self.assertEqual(result["total_submitted"], 2)
-        self.assertEqual(result["total_batch_read_back_verified"], 2)
-        self.assertEqual(result["total_remote_rows_reconciled"], 2)
+        result = sync_bybit_paper_snapshot(bybit_snapshot(), client)
+        self.assertEqual(result["total_submitted"], 3)
+        self.assertEqual(result["total_batch_read_back_verified"], 3)
+        self.assertEqual(result["total_remote_rows_reconciled"], 3)
 
     def test_sync_stops_if_remote_contains_extra_or_changed_rows(self):
         class ExtraRowClient(FakePaperClient):
@@ -274,7 +274,7 @@ class PaperSyncTests(unittest.TestCase):
                 return result
 
         with self.assertRaises(PaperSyncError):
-            sync_bybit_paper_snapshot(bybit_snapshot(), 1, ExtraRowClient())
+            sync_bybit_paper_snapshot(bybit_snapshot(), ExtraRowClient())
 
     def test_fingerprint_and_event_key_are_validated(self):
         with self.assertRaises(PaperSyncError):
@@ -287,7 +287,7 @@ class PaperSyncTests(unittest.TestCase):
 
 class PaperSchemaClientTests(unittest.TestCase):
     def test_paper_client_refuses_missing_execution_false_and_mismatched_ids(self):
-        valid = build_bybit_paper_records(bybit_snapshot(), 1)["bybit_paper_risk_decisions"][0]
+        valid = build_bybit_paper_records(bybit_snapshot())["bybit_paper_risk_decisions"][0]
         self.assertEqual(
             SupabaseRestClient._validate_paper_record("bybit_paper_risk_decisions", valid),
             valid,
