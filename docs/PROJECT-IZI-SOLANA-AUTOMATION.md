@@ -114,7 +114,24 @@ Until these limits are set, reviewed, and tested, the effective live spend limit
 Complete the existing GMGN local CLI setup and the single read-only wallet observation test. Validate returned data, local quota accounting, and result consistency. Do not mix this with transaction testing.
 
 ### Gate 1 — Paper executor
-Implement deterministic swap-intent contracts, policy evaluation, simulated order states, idempotency, audit journal, and global kill switch. Test malformed input, duplicate events, stale quotes, arithmetic edge cases, and restart/reconciliation logic with fakes.
+**Status: initial in-memory simulator implemented; persistent audit/restart recovery remains incomplete.**
+
+The current branch contains:
+- deterministic swap-intent policy validation;
+- a simulator scoped to one explicitly configured input mint;
+- explicit per-trade and per-UTC-day input and network-fee ceilings;
+- synthetic token/SOL balance changes only after all checks pass;
+- idempotency for intent IDs and deduplication for copy-source transaction events within one process;
+- an append-only in-memory result journal and a one-way per-process kill switch;
+- offline tests for stale quotes, limits, insufficient synthetic balances, minimum output, duplicate events, concurrent retries and emergency halt.
+
+Important limitations:
+- The journal, balances, idempotency map, daily counters and kill-switch state exist only in process memory. They are lost on restart.
+- The simulator does not value tokens in USD, calculate realized PnL, model pool execution or token taxes, prove route quality, or verify on-chain settlement.
+- It has no RPC access, transaction builder, wallet connection, signing, or submission API.
+- This is not a substitute for encrypted durable storage, a production risk engine, or a live execution control.
+
+A later persistence change must use the encrypted local store and add crash/restart/reconciliation tests before it can be treated as a durable paper environment.
 
 ### Gate 2 — Devnet signer
 Generate a separate test wallet locally. Add a devnet-only signer adapter and test transaction construction, instruction decoding, signature verification, confirmation, and failure recovery. No production wallet, GMGN private key, or mainnet endpoint is allowed.
@@ -132,7 +149,7 @@ Only consider a dedicated, low-balance wallet after all previous gates pass, exa
 
 - GMGN remains read-only and local-only; its query subprocess strips GMGN signing/private-key environment variables.
 - The existing public Phantom address is observation-only. No private key has been supplied or requested.
-- No Solana transaction builder, wallet connector, signer, swap executor, or copy-trading executor is enabled by this document.
+- The repository contains an in-memory PAPER swap simulator only. No Solana transaction builder, RPC client, wallet connector, signer, live swap executor, or copy-trading executor is enabled.
 - Existing Bybit autonomous-trading blueprint and risk engine remain separate. The Bybit risk engine is paper-only and is not a Solana spot risk policy.
 - This change must remain a Draft PR. It must not be merged into `main`, deployed, or used to activate live execution without a separately reviewed approval.
 
