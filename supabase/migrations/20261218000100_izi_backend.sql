@@ -227,32 +227,18 @@ begin
         execute format('grant select, insert on table public.%I to authenticated', v_table_name);
 
         v_policy_name := v_table_name || '_select_own';
-        if not exists (
-            select 1
-            from pg_policies as p
-            where p.schemaname = 'public'
-              and p.tablename = v_table_name
-              and p.policyname = v_policy_name
-        ) then
-            execute format(
-                'create policy %I on public.%I for select to authenticated using ((select auth.uid()) = owner_id)',
-                v_policy_name, v_table_name
-            );
-        end if;
+        execute format('drop policy if exists %I on public.%I', v_policy_name, v_table_name);
+        execute format(
+            'create policy %I on public.%I for select to authenticated using ((select auth.uid()) = owner_id)',
+            v_policy_name, v_table_name
+        );
 
         v_policy_name := v_table_name || '_insert_own';
-        if not exists (
-            select 1
-            from pg_policies as p
-            where p.schemaname = 'public'
-              and p.tablename = v_table_name
-              and p.policyname = v_policy_name
-        ) then
-            execute format(
-                'create policy %I on public.%I for insert to authenticated with check ((select auth.uid()) = owner_id)',
-                v_policy_name, v_table_name
-            );
-        end if;
+        execute format('drop policy if exists %I on public.%I', v_policy_name, v_table_name);
+        execute format(
+            'create policy %I on public.%I for insert to authenticated with check ((select auth.uid()) = owner_id)',
+            v_policy_name, v_table_name
+        );
     end loop;
 end $izi_policy$;
 ),
