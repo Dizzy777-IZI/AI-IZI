@@ -313,11 +313,15 @@ class PaperSyncTests(unittest.TestCase):
 
     def test_bybit_snapshot_labels_unobserved_state_without_claiming_zero_positions(self):
         snapshot = bybit_snapshot()
-        snapshot["risk_context_observed"] = False
-        snapshot["open_positions"] = 0
+        snapshot["version"] = 0
+        snapshot["decisions"] = []
         records = build_bybit_paper_records(snapshot)
-        self.assertFalse(records["bybit_paper_state_snapshots"][0]["state_json"]["risk_context_observed"])
-        self.assertIn("scope_note", records["bybit_paper_state_snapshots"][0]["state_json"])
+        self.assertEqual(len(records["bybit_paper_risk_decisions"]), 0)
+        self.assertEqual(len(records["bybit_paper_state_snapshots"]), 1)
+        state = records["bybit_paper_state_snapshots"][0]
+        self.assertFalse(state["state_json"]["risk_context_observed"])
+        self.assertEqual(state["snapshot_version"], 0)
+        self.assertIn("not live account reconciliation", state["state_json"]["scope_note"])
 
     def test_solana_sync_requires_batch_readback_and_full_partition_reconciliation(self):
         client = FakePaperClient()
