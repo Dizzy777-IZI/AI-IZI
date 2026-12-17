@@ -1,10 +1,13 @@
 import unittest
+import tempfile
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from izi_solana import (
     PaperLimits,
     PaperSwapEngine,
+    PaperJournalError,
     SwapIntent,
     SwapPolicy,
 )
@@ -295,6 +298,195 @@ class PaperSwapEngineTests(unittest.TestCase):
         self.assertFalse(retry.accepted)
         self.assertIn("already simulated", retry.reason)
         self.assertEqual(self.engine.token_balances[MINT_A], 5_000)
+
+    def test_sqlcipher_paper_journal_survives_restart_and_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "local-paper-journal-test-passphrase"
+            first = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            intent = self.intent(intent_id="persistent-paper-001")
+            result = first.simulate(
+                intent, actual_output_raw=1_200,
+                network_fee_lamports=100, simulated_at_ms=NOW_MS,
+            )
+            self.assertTrue(result.accepted)
+            self.assertTrue(first.persistent_journal_enabled)
+
+            reopened = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            self.assertEqual(reopened.token_balances[MINT_A], 4_400)
+            self.assertEqual(reopened.token_balances[MINT_B], 1_200)
+            self.assertEqual(reopened.sol_balance_lamports, 9_900)
+            self.assertEqual(len(reopened.journal), 1)
+            replay = reopened.simulate(
+                intent, actual_output_raw=1_200,
+                network_fee_lamports=100, simulated_at_ms=NOW_MS,
+            )
+            self.assertTrue(replay.accepted)
+            self.assertTrue(replay.duplicate)
+            self.assertEqual(reopened.token_balances[MINT_A], 4_400)
+            self.assertEqual(len(reopened.journal), 1)
+
+    def test_sqlcipher_journal_file_and_wal_do_not_expose_plaintext(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            engine = self.make_engine(
+                journal_path=path,
+                journal_passphrase="another-local-paper-journal-passphrase",
+            )
+            engine.simulate(
+                self.intent(intent_id="plaintext-sentinel-paper-intent"),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertNotEqual(path.read_bytes()[:16], b"SQLite format 3\x00")
+            for candidate in (path, Path(str(path) + "-wal")):
+                if candidate.exists():
+                    self.assertNotIn(b"plaintext-sentinel-paper-intent", candidate.read_bytes())
+
+    def test_sqlcipher_wrong_passphrase_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            self.make_engine(
+                journal_path=path,
+                journal_passphrase="correct-local-paper-journal-passphrase",
+            )
+            with self.assertRaises(PaperJournalError):
+                self.make_engine(
+                    journal_path=path,
+                    journal_passphrase="incorrect-local-paper-journal-passphrase",
+                )
+
+    def test_sqlcipher_configuration_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "config-bound-paper-journal-passphrase"
+            self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            changed_limits = PaperLimits(
+                input_mint=MINT_A,
+                max_input_per_trade_raw=900,
+                max_daily_input_raw=1_500,
+                max_network_fee_per_trade_lamports=1_000,
+                max_daily_network_fee_lamports=1_500,
+            )
+            with self.assertRaises(PaperJournalError):
+                self.make_engine(
+                    journal_path=path,
+                    journal_passphrase=passphrase,
+                    limits=changed_limits,
+                )
+
+    def test_kill_switch_persists_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "persistent-paper-kill-switch-passphrase"
+            engine = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            engine.activate_kill_switch("persisted operator stop")
+            reopened = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            self.assertTrue(reopened.kill_switch_active)
+            self.assertEqual(reopened.kill_switch_reason, "persisted operator stop")
+            result = reopened.simulate(
+                self.intent(intent_id="after-persistent-kill-switch"),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(result.accepted)
+            self.assertIn("kill switch active", result.reason)
+
+    def test_copy_source_deduplication_persists_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "persistent-paper-source-event-passphrase"
+            first = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            source_signature = "1" * 64
+            rejected = first.simulate(
+                self.intent(
+                    intent_id="source-event-first",
+                    input_amount_raw=1_001,
+                    copy_trade=True,
+                    source_wallet=SOURCE,
+                    source_signature=source_signature,
+                    source_timestamp_ms=NOW_MS - 1_000,
+                ),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(rejected.accepted)
+
+            reopened = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            retry = reopened.simulate(
+                self.intent(
+                    intent_id="source-event-second",
+                    copy_trade=True,
+                    source_wallet=SOURCE,
+                    source_signature=source_signature,
+                    source_timestamp_ms=NOW_MS - 1_000,
+                ),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(retry.accepted)
+            self.assertIn("already simulated", retry.reason)
+
+    def test_rejected_intent_is_idempotent_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "persistent-paper-rejected-intent-passphrase"
+            intent = self.intent(intent_id="persistent-rejected-intent", minimum_output_raw=2_000)
+            first = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            result = first.simulate(
+                intent, actual_output_raw=1_200,
+                network_fee_lamports=100, simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(result.accepted)
+
+            reopened = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            replay = reopened.simulate(
+                intent, actual_output_raw=1_200,
+                network_fee_lamports=100, simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(replay.accepted)
+            self.assertTrue(replay.duplicate)
+            self.assertEqual(len(reopened.journal), 1)
+
+    def test_stale_second_process_fails_closed_without_memory_fill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "persistent-paper-concurrency-passphrase"
+            first = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            second = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+
+            first.simulate(
+                self.intent(intent_id="writer-one"),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            with self.assertRaises(PaperJournalError):
+                second.simulate(
+                    self.intent(intent_id="writer-two"),
+                    actual_output_raw=1_200,
+                    network_fee_lamports=100,
+                    simulated_at_ms=NOW_MS,
+                )
+            self.assertTrue(second.kill_switch_active)
+            self.assertEqual(second.token_balances[MINT_A], 5_000)
+            self.assertEqual(second.token_balances[MINT_B], 0)
+
+    def test_journal_passphrase_is_required_as_a_pair_with_path(self):
+        with self.assertRaises(ValueError):
+            self.make_engine(journal_path="paper.sqlite3")
+        with self.assertRaises(ValueError):
+            self.make_engine(journal_passphrase="some-long-passphrase-without-a-path")
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                self.make_engine(
+                    journal_path=Path(directory) / "paper.sqlite3",
+                    journal_passphrase="too-short",
+                )
 
 
 if __name__ == "__main__":
