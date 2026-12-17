@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, timedelta
 from typing import Literal
 
 from .policy import SwapIntent, SwapPolicy, evaluate_swap_intent, _is_base58_address
@@ -147,7 +147,10 @@ class PaperSwapEngine:
             self._halt_reason = reason.strip()
 
     def _utc_day(self, timestamp_ms: int) -> str:
-        return datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc).date().isoformat()
+        # Integer arithmetic avoids float rounding at UTC day boundaries.
+        epoch = date(1970, 1, 1)
+        utc_day = epoch + timedelta(days=timestamp_ms // 86_400_000)
+        return utc_day.isoformat()
 
     def _result(
         self,
