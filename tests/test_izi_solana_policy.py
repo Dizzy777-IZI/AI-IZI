@@ -137,7 +137,7 @@ class SolanaPaperPolicyTests(unittest.TestCase):
             self.intent(
                 copy_trade=True,
                 source_wallet=MINT_A,
-                source_signature="synthetic-signature",
+                source_signature="1111111111111111111111111111111111111111111111111111111111111111",
             ),
             self.policy,
             now_ms=self.now_ms,
@@ -149,7 +149,7 @@ class SolanaPaperPolicyTests(unittest.TestCase):
             self.intent(
                 copy_trade=True,
                 source_wallet=SOURCE,
-                source_signature="synthetic-signature",
+                source_signature="1111111111111111111111111111111111111111111111111111111111111111",
             ),
             self.policy,
             now_ms=self.now_ms,
