@@ -671,8 +671,12 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Solana paper intent/result JSON must be objects.")
                 if intent.get("intent_id") != record["intent_id"] or result.get("intent_id") != record["intent_id"]:
                     raise SupabaseRequestError("Solana paper intent ID does not match its journal JSON.")
-                if result.get("status") not in {"FILLED", "REJECTED"} or type(result.get("accepted")) is not bool:
-                    raise SupabaseRequestError("Solana paper result status/accepted flag is invalid.")
+                if (
+                    result.get("status") not in {"FILLED", "REJECTED"}
+                    or type(result.get("accepted")) is not bool
+                    or (result.get("status") == "FILLED") is not result.get("accepted")
+                ):
+                    raise SupabaseRequestError("Solana paper result status/accepted flag is inconsistent.")
                 if result.get("can_sign") is not False or result.get("can_submit") is not False:
                     raise SupabaseRequestError("Solana paper record must prove can_sign=false and can_submit=false.")
             elif table == "solana_paper_source_events":
@@ -769,6 +773,10 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Bybit PAPER state JSON must prove execution_enabled=false.")
                 if record["state_json"].get("journal_version") != record["snapshot_version"]:
                     raise SupabaseRequestError("Bybit PAPER state JSON version does not match its snapshot column.")
+                if record["state_json"].get("decision_count") != record["snapshot_version"] - int(record["kill_switch_active"]):
+                    raise SupabaseRequestError("Bybit PAPER decision count does not reconcile with journal version.")
+                if type(record["state_json"].get("risk_context_observed")) is not bool:
+                    raise SupabaseRequestError("Bybit PAPER state must label risk-context observation explicitly.")
                 if record["state_json"].get("mode") != "PAPER_RISK_DECISIONS_ONLY":
                     raise SupabaseRequestError("Bybit PAPER state must be labelled as risk decisions only.")
 
