@@ -51,6 +51,24 @@ class SupabaseRequestError(SupabaseError):
     pass
 
 
+_SENSITIVE_JSON_KEYS = frozenset({
+    "privatekey", "secret", "secretkey", "seed", "seedphrase", "mnemonic",
+    "password", "passwd", "apikey", "accesstoken", "refreshtoken",
+    "authorization", "servicerolekey", "credential", "credentials", "clientsecret",
+})
+
+
+def _reject_sensitive_json_fields(value, context: str) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if isinstance(key, str) and re.sub(r"[^a-z0-9]", "", key.lower()) in _SENSITIVE_JSON_KEYS:
+                raise SupabaseRequestError(f"{context} contains a credential-like field name.")
+            _reject_sensitive_json_fields(nested, context)
+    elif isinstance(value, list):
+        for nested in value:
+            _reject_sensitive_json_fields(nested, context)
+
+
 def _decode_jwt_claims(token: str) -> dict:
     if not isinstance(token, str) or len(token) > 16384:
         raise SupabaseConfigurationError("Supabase access token is missing or malformed.")
@@ -376,6 +394,7 @@ class SupabaseRestClient:
         for field in ("record_json", "coverage_json"):
             if field in record and not isinstance(record[field], dict):
                 raise SupabaseRequestError(f"GMGN {field} must be a JSON object.")
+        _reject_sensitive_json_fields(record, f"GMGN row for {table}")
         return dict(record)
 
     @staticmethod
@@ -757,6 +776,7 @@ class SupabaseRestClient:
             json.dumps(record, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):
             raise SupabaseRequestError(f"Paper journal row contains non-JSON or non-finite values for {table}.") from None
+        _reject_sensitive_json_fields(record, f"Paper journal row for {table}")
         return dict(record)
 
     def insert_paper_records(self, table: str, records: list[dict]) -> int:
