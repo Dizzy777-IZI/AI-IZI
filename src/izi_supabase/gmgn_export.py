@@ -12,10 +12,8 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import sqlite3
 from typing import Any, Iterator
 
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -243,9 +241,9 @@ def _map_row(table: str, raw: dict) -> dict:
             "observed_at_epoch_s": observed,
             "first_funded_at_epoch_s": _integer(raw, "first_funded_at", optional=True),
             "stats_available": stats_available,
-             "quality_score": _numeric(raw, "quality_score", minimum=Decimal("0"), maximum=Decimal("100")),
+            "quality_score": _numeric(raw, "quality_score", minimum=Decimal("0"), maximum=Decimal("100")),
             "quality_grade": _text(raw, "quality_grade", optional=True),
-             "coverage_pct": _numeric(raw, "coverage_pct", minimum=Decimal("0"), maximum=Decimal("100")),
+            "coverage_pct": _numeric(raw, "coverage_pct", minimum=Decimal("0"), maximum=Decimal("100")),
             "realized_profit_usd": _numeric(raw, "realized_profit_usd"),
             "unrealized_profit_usd": _numeric(raw, "unrealized_profit_usd"),
             "winrate": _numeric(raw, "winrate"),
@@ -302,7 +300,7 @@ def _map_row(table: str, raw: dict) -> dict:
             "cost_usd": _numeric(raw, "cost_usd"),
             "buy_cost_usd": _numeric(raw, "buy_cost_usd"),
             "gas_usd": _numeric(raw, "gas_usd"),
-            "price_usd": _numeric(raw, "price_usd", nonnegative=True),
+            "price_usd": _numeric(raw, "price_usd"),
             "upstream_timestamp_epoch_s": _integer(raw, "upstream_timestamp"),
             "tx_hash": _text(raw, "tx_hash", optional=True),
             "first_seen_at_epoch_s": _integer(raw, "first_seen_at"),
