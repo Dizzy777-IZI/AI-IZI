@@ -94,6 +94,11 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
                 journal.record_decision(
                     decision_input(equity="900"), decision_result(), decision_at_ms=1
                 )
+            journal.activate_kill_switch("stop after first decision")
+            replay = journal.record_decision(
+                decision_input(), decision_result(), decision_at_ms=1
+            )
+            self.assertTrue(replay["duplicate"])
 
     def test_execution_true_or_missing_risk_gate_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:
