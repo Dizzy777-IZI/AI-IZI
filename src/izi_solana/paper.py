@@ -106,6 +106,7 @@ class PaperSwapEngine:
         self._daily_input_spend: dict[str, int] = {}
         self._daily_network_fees: dict[str, int] = {}
         self._results_by_intent: dict[str, PaperSwapResult] = {}
+        self._intents_by_id: dict[str, SwapIntent] = {}
         self._source_events: set[tuple[str, str]] = set()
         self._journal: list[PaperSwapResult] = []
         self._lock = threading.RLock()
@@ -173,6 +174,7 @@ class PaperSwapEngine:
         )
         if isinstance(intent.intent_id, str) and intent.intent_id:
             self._results_by_intent[intent.intent_id] = result
+            self._intents_by_id[intent.intent_id] = intent
             self._journal.append(result)
         return result
 
@@ -198,15 +200,19 @@ class PaperSwapEngine:
 
             if isinstance(intent.intent_id, str) and intent.intent_id in self._results_by_intent:
                 previous = self._results_by_intent[intent.intent_id]
-                if previous.input_mint == intent.input_mint and previous.output_mint == intent.output_mint and previous.input_amount_raw == intent.input_amount_raw:
+                if self._intents_by_id[intent.intent_id] == intent:
                     return replace(previous, duplicate=True)
-                return self._reject(
+                conflict = self._result(
                     intent,
-                    "intent_id was already used for a different swap intent",
-                    simulated_at_ms,
-                    actual_output_raw if type(actual_output_raw) is int else None,
-                    network_fee_lamports if type(network_fee_lamports) is int else None,
+                    accepted=False,
+                    reason="intent_id was already used for a different swap intent",
+                    status="REJECTED",
+                    actual_output_raw=actual_output_raw if type(actual_output_raw) is int else None,
+                    network_fee_lamports=network_fee_lamports if type(network_fee_lamports) is int else None,
+                    simulated_at_ms=simulated_at_ms,
                 )
+                self._journal.append(conflict)
+                return conflict
 
             if type(actual_output_raw) is not int or actual_output_raw <= 0:
                 return self._reject(
@@ -223,6 +229,12 @@ class PaperSwapEngine:
             if not decision.approved:
                 return self._reject(
                     intent, decision.reason, simulated_at_ms, actual_output_raw, network_fee_lamports
+                )
+
+            if intent.copy_trade and (intent.source_wallet, intent.source_signature) in self._source_events:
+                return self._reject(
+                    intent, "copy-trade source event was already simulated",
+                    simulated_at_ms, actual_output_raw, network_fee_lamports,
                 )
 
             if intent.input_mint != self._limits.input_mint:
@@ -293,5 +305,6 @@ class PaperSwapEngine:
             if intent.copy_trade and intent.source_wallet and intent.source_signature:
                 self._source_events.add((intent.source_wallet, intent.source_signature))
             self._results_by_intent[intent.intent_id] = result
+            self._intents_by_id[intent.intent_id] = intent
             self._journal.append(result)
             return result
