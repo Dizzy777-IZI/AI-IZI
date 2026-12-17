@@ -449,11 +449,10 @@ def _sync_paper_partition(
 def sync_solana_paper_snapshot(
     snapshot: dict,
     config_fingerprint: str,
-    snapshot_at_ms: int,
     client: SupabaseRestClient,
 ) -> dict:
     return _sync_paper_partition(
-        build_solana_paper_records(snapshot, config_fingerprint, snapshot_at_ms),
+        build_solana_paper_records(snapshot, config_fingerprint),
         config_fingerprint,
         client,
     )
@@ -461,12 +460,11 @@ def sync_solana_paper_snapshot(
 
 def sync_bybit_paper_snapshot(
     snapshot: dict,
-    snapshot_at_ms: int,
     client: SupabaseRestClient,
 ) -> dict:
     fingerprint = _fingerprint(snapshot.get("risk_config_fingerprint") if isinstance(snapshot, dict) else None)
     return _sync_paper_partition(
-        build_bybit_paper_records(snapshot, snapshot_at_ms),
+        build_bybit_paper_records(snapshot),
         fingerprint,
         client,
     )
