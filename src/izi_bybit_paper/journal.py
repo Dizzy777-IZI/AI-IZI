@@ -60,6 +60,14 @@ def _integer(value, field, *, maximum=_MAX_INTEGER) -> int:
     return value
 
 
+def fingerprint_risk_config(config: dict) -> str:
+    """Return a stable SHA-256 fingerprint for immutable PAPER risk limits."""
+    if not isinstance(config, dict) or not config:
+        raise ValueError("risk config must be a non-empty JSON object")
+    material = _canonical(config).encode("utf-8")
+    return hashlib.sha256(material).hexdigest()
+
+
 def validate_bybit_risk_decision(risk_input: dict, risk_result: dict) -> tuple[dict, dict]:
     if not isinstance(risk_input, dict) or not isinstance(risk_result, dict):
         raise BybitPaperJournalError("Bybit PAPER input and result must be JSON objects.")
