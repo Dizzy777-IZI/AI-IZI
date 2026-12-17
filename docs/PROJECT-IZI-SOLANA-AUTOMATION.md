@@ -154,7 +154,7 @@ Only consider a dedicated, low-balance wallet after all previous gates pass, exa
 
 - GMGN remains read-only and local-only; its query subprocess strips GMGN signing/private-key environment variables.
 - The existing public Phantom address is observation-only. No private key has been supplied or requested.
-- The repository contains an in-memory PAPER swap simulator only. No Solana transaction builder, RPC client, wallet connector, signer, live swap executor, or copy-trading executor is enabled.
+- The repository contains an optional SQLCipher-backed PAPER swap simulator. No Solana transaction builder, RPC client, wallet connector, signer, live swap executor, or copy-trading executor is enabled.
 - Existing Bybit autonomous-trading blueprint and risk engine remain separate. The Bybit risk engine is paper-only and is not a Solana spot risk policy.
 - This change must remain a Draft PR. It must not be merged into `main`, deployed, or used to activate live execution without a separately reviewed approval.
 
