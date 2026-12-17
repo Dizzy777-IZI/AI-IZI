@@ -98,7 +98,7 @@ def bybit_snapshot():
         "daily_loss_fraction": "0.001",
         "open_positions": 0,
         "pending_entry_orders": 0,
-        "account_state_observed": True,
+        "risk_context_observed": True,
         "kill_switch_active": False,
         "kill_switch_reason": "",
         "decisions": [{
@@ -238,7 +238,7 @@ class PaperSyncTests(unittest.TestCase):
 
     def test_bybit_snapshot_labels_unobserved_state_without_claiming_zero_positions(self):
         snapshot = bybit_snapshot()
-        snapshot["account_state_observed"] = False
+        snapshot["risk_context_observed"] = False
         snapshot["open_positions"] = 0
         records = build_bybit_paper_records(snapshot, 1)
         self.assertFalse(records["bybit_paper_state_snapshots"][0]["state_json"]["account_state_observed"])
