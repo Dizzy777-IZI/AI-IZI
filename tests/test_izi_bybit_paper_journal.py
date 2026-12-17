@@ -100,6 +100,23 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
             )
             self.assertTrue(replay["duplicate"])
 
+    def test_unknown_risk_fields_and_secret_like_fields_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            journal = self.create(Path(folder) / "bybit-paper.sqlite3")
+            with self.assertRaises(BybitPaperJournalError):
+                journal.record_decision(
+                    decision_input(api_key="must-not-be-stored"),
+                    decision_result(),
+                    decision_at_ms=1,
+                )
+            with self.assertRaises(BybitPaperJournalError):
+                journal.record_decision(
+                    decision_input(),
+                    decision_result(extra_provider_payload={"access_token": "never persist"}),
+                    decision_at_ms=1,
+                )
+            self.assertEqual(journal.snapshot()["decisions"], [])
+
     def test_execution_true_or_missing_risk_gate_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:
             journal = self.create(Path(folder) / "bybit-paper.sqlite3")
