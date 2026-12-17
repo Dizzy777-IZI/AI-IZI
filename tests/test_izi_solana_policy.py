@@ -174,6 +174,36 @@ class SolanaPaperPolicyTests(unittest.TestCase):
         self.assertFalse(result.can_sign)
         self.assertFalse(result.can_submit)
 
+    def test_public_keys_must_decode_to_32_bytes(self):
+        self.assertFalse(
+            evaluate_swap_intent(
+                self.intent(input_mint="1" * 31), self.policy, now_ms=self.now_ms
+            ).approved
+        )
+
+    def test_copy_signature_must_decode_to_64_bytes(self):
+        invalid = evaluate_swap_intent(
+            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 63),
+            self.policy,
+            now_ms=self.now_ms,
+        )
+        valid = evaluate_swap_intent(
+            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 64),
+            self.policy,
+            now_ms=self.now_ms,
+        )
+        self.assertFalse(invalid.approved)
+        self.assertTrue(valid.approved)
+
+    def test_extreme_timestamps_rejected(self):
+        too_large = 253_402_300_800_000
+        result = evaluate_swap_intent(
+            self.intent(quote_timestamp_ms=too_large - 1_000),
+            self.policy,
+            now_ms=too_large,
+        )
+        self.assertFalse(result.approved)
+
 
 if __name__ == "__main__":
     unittest.main()
