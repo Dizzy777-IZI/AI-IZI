@@ -488,6 +488,73 @@ class PaperSwapEngineTests(unittest.TestCase):
                     journal_passphrase="too-short",
                 )
 
+    def test_daily_caps_restore_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "persistent-daily-caps-test-passphrase"
+            first = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            first_result = first.simulate(
+                self.intent(intent_id="daily-persist-001"),
+                actual_output_raw=1_200,
+                network_fee_lamports=800,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertTrue(first_result.accepted)
+
+            reopened = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            second_result = reopened.simulate(
+                self.intent(intent_id="daily-persist-002"),
+                actual_output_raw=1_200,
+                network_fee_lamports=800,
+                simulated_at_ms=NOW_MS,
+            )
+            self.assertFalse(second_result.accepted)
+            self.assertIn("daily network fee limit", second_result.reason)
+            self.assertEqual(reopened.token_balances[MINT_A], 4_400)
+
+    def test_sqlcipher_passphrase_and_intent_text_are_not_plaintext(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            passphrase = "secret-paper-journal-test-passphrase"
+            marker = "paper-db-plaintext-marker-7f83c9"
+            engine = self.make_engine(journal_path=path, journal_passphrase=passphrase)
+            engine.simulate(
+                self.intent(intent_id=marker),
+                actual_output_raw=1_200,
+                network_fee_lamports=100,
+                simulated_at_ms=NOW_MS,
+            )
+            encrypted_bytes = path.read_bytes()
+            self.assertNotIn(passphrase.encode("utf-8"), encrypted_bytes)
+            self.assertNotIn(marker.encode("utf-8"), encrypted_bytes)
+
+    def test_plaintext_sqlite_file_is_refused(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plaintext.sqlite3"
+            connection = sqlite3.connect(path)
+            connection.execute("CREATE TABLE marker (value TEXT)")
+            connection.commit()
+            connection.close()
+            with self.assertRaises(PaperJournalError):
+                self.make_engine(
+                    journal_path=path,
+                    journal_passphrase="refuse-plaintext-journal-passphrase",
+                )
+
+    def test_database_file_has_private_posix_permissions(self):
+        import os
+        import stat
+        if os.name != "posix":
+            self.skipTest("POSIX permission check")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper-journal.sqlite3"
+            self.make_engine(
+                journal_path=path,
+                journal_passphrase="private-file-mode-paper-journal-passphrase",
+            )
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
 
 if __name__ == "__main__":
     unittest.main()
