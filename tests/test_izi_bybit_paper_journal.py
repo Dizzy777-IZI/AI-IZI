@@ -8,6 +8,7 @@ from izi_bybit_paper import (
     BybitPaperDecisionJournal,
     BybitPaperJournalConflictError,
     BybitPaperJournalError,
+    fingerprint_risk_config,
 )
 
 
@@ -179,6 +180,15 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
             for method in ("place_order", "submit_order", "create_fill", "execute_order", "sign_transaction"):
                 self.assertFalse(hasattr(journal, method))
             self.assertFalse(journal.snapshot()["decisions"])
+
+    def test_risk_config_fingerprint_is_stable_and_sensitive_to_changes(self):
+        config = {"max_leverage": 2, "margin_mode": "ISOLATED", "daily_loss_cap": "0.0075"}
+        fingerprint = fingerprint_risk_config(config)
+        self.assertEqual(len(fingerprint), 64)
+        self.assertEqual(fingerprint, fingerprint_risk_config(dict(config)))
+        self.assertNotEqual(fingerprint, fingerprint_risk_config({**config, "max_leverage": 1}))
+        with self.assertRaises(ValueError):
+            fingerprint_risk_config({})
 
     def test_passphrase_minimum_enforced_before_file_creation(self):
         with tempfile.TemporaryDirectory() as folder:
