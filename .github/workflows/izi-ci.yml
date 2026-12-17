@@ -56,5 +56,9 @@ jobs:
           python -c "from sqlcipher3 import dbapi2 as sqlcipher; print('SQLCipher version:', sqlcipher.connect(':memory:').execute('PRAGMA cipher_version').fetchone()[0])"
           python -m compileall -q apps/gmgn_screener
           python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
+      - name: Run Solana paper simulator and encrypted-journal tests on Windows
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -p "test_izi_solana_*.py" -v
       - name: Check dashboard JavaScript syntax
         run: node --check apps/gmgn_screener/static/app.js

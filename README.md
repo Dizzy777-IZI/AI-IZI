@@ -4,15 +4,17 @@ AI-IZI is the standalone research and engineering repository for PROJECT IZI. It
 
 ## Scope
 
-This repository contains the trading-system foundation: Bybit public market data, strict OHLCV validation, inference contracts, deterministic risk checks, feature engineering, backtest foundations, and a read-only account audit.
+This repository contains the trading-system foundation: Bybit public market data, strict OHLCV validation, inference contracts, deterministic risk checks, feature engineering, backtest foundations, a read-only account audit, and the independent read-only GMGN Smart Wallet Radar. Solana swap automation currently has a fail-closed policy and optional SQLCipher-backed paper simulator only.
 
 ## Safety boundaries
 
 - Public market-data access does not require API credentials.
 - Private account audit is read-only and must verify readOnly=1 before requesting account data.
-- API credentials and secrets must stay in server-side environment variables; never commit them or paste them into chat.
-- No live order creation, amendment, cancellation, leverage changes, margin changes, transfers, or withdrawals are implemented by these foundations.
-- The risk engine is a paper-sizing gate. It enforces isolated margin, 1–2x leverage, at most 0.25% equity risk per trade, at most 0.75% daily loss, and one active position.
+- API credentials and secrets must stay in server-side secret storage; never commit them or paste them into chat.
+- No live Bybit order creation, amendment, cancellation, leverage changes, margin changes, transfers, or withdrawals are enabled by the current foundations.
+- The Bybit risk engine is a paper-sizing gate. It enforces isolated margin, 1–2x leverage, at most 0.25% equity risk per trade, at most 0.75% daily loss, and one active position.
+- Solana execution is separate from Bybit derivatives. The Solana policy and paper simulator are PAPER-only: the simulator optionally persists its audit state using SQLCipher, but has no wallet connector, private-key import, signer, RPC submission, live swap executor, or live copy-trading executor.
+- The public Phantom address is observation-only. A dedicated test wallet is required for future devnet signing tests; the primary wallet must not be imported into ChatGPT or the repository.
 - NO_TRADE is a valid inference outcome. Confidence thresholds are validation gates, not calibrated probabilities.
 - No profitability, production-readiness, or live-account connection is claimed.
 
@@ -35,7 +37,7 @@ A local Windows-PC collector is the default Rp0 runtime for unauthenticated Bybi
 
 ## Engineering notes
 
-See docs/ for the architecture, read-only account audit, market/inference contracts, risk engine, Bybit public market data, and feature pipeline. GitHub Actions runs the milestone-specific checks plus the repository-wide Python test suite.
+See docs/ for the architecture, read-only account audit, market/inference contracts, risk engine, Bybit public market data, feature pipeline, and [Solana wallet and execution automation](docs/PROJECT-IZI-SOLANA-AUTOMATION.md). GitHub Actions runs the milestone-specific checks plus the repository-wide Python test suite.
 
 ## Project separation
 
