@@ -55,6 +55,55 @@ insert into public.bybit_paper_state_snapshots (
     '{"execution_enabled":false,"mode":"PAPER"}'::jsonb
 );
 
+-- Assert all five tables have exactly the intended owner policies and grants.
+do $catalog$
+declare
+    v_table text;
+    v_tables text[] := array[
+        'solana_paper_journal_events',
+        'solana_paper_source_events',
+        'solana_paper_state_snapshots',
+        'bybit_paper_risk_decisions',
+        'bybit_paper_state_snapshots'
+    ];
+    v_rls boolean;
+    v_policy_count integer;
+    v_relation text;
+begin
+    foreach v_table in array v_tables loop
+        select c.relrowsecurity into v_rls
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relname = v_table;
+        if coalesce(v_rls, false) is not true then
+            raise exception 'RLS is not enabled for public.%', v_table;
+        end if;
+
+        select count(*) into v_policy_count
+          from pg_policies p
+         where p.schemaname = 'public'
+           and p.tablename = v_table
+           and p.roles @> array['authenticated']::name[]
+           and p.policyname in (v_table || '_select_own', v_table || '_insert_own');
+        if v_policy_count <> 2 then
+            raise exception 'Expected two owner policies on public.%, got %', v_table, v_policy_count;
+        end if;
+
+        v_relation := format('public.%I', v_table);
+        if not has_table_privilege('authenticated', v_relation, 'SELECT')
+           or not has_table_privilege('authenticated', v_relation, 'INSERT')
+           or has_table_privilege('authenticated', v_relation, 'UPDATE')
+           or has_table_privilege('authenticated', v_relation, 'DELETE') then
+            raise exception 'Authenticated grants are not least privilege for public.%', v_table;
+        end if;
+        if has_table_privilege('anon', v_relation, 'SELECT')
+           or has_table_privilege('anon', v_relation, 'INSERT')
+           or has_table_privilege('anon', v_relation, 'UPDATE')
+           or has_table_privilege('anon', v_relation, 'DELETE') then
+            raise exception 'Anonymous role has table access to public.%', v_table;
+        end if;
+    end loop;
+end $catalog$;
+
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
@@ -95,30 +144,26 @@ begin
         null;
     end;
 
-    begin
-        update public.solana_paper_journal_events set intent_id = 'modified';
-        raise exception 'Solana paper UPDATE unexpectedly allowed';
-    exception when insufficient_privilege then
-        null;
-    end;
-    begin
-        delete from public.solana_paper_journal_events;
-        raise exception 'Solana paper DELETE unexpectedly allowed';
-    exception when insufficient_privilege then
-        null;
-    end;
-    begin
-        update public.bybit_paper_risk_decisions set reason = 'modified';
-        raise exception 'Bybit paper UPDATE unexpectedly allowed';
-    exception when insufficient_privilege then
-        null;
-    end;
-    begin
-        delete from public.bybit_paper_risk_decisions;
-        raise exception 'Bybit paper DELETE unexpectedly allowed';
-    exception when insufficient_privilege then
-        null;
-    end;
+    foreach v_table in array array[
+        'solana_paper_journal_events',
+        'solana_paper_source_events',
+        'solana_paper_state_snapshots',
+        'bybit_paper_risk_decisions',
+        'bybit_paper_state_snapshots'
+    ] loop
+        begin
+            execute format('update public.%I set received_at = received_at', v_table);
+            raise exception 'UPDATE unexpectedly allowed on public.%', v_table;
+        exception when insufficient_privilege then
+            null;
+        end;
+        begin
+            execute format('delete from public.%I', v_table);
+            raise exception 'DELETE unexpectedly allowed on public.%', v_table;
+        exception when insufficient_privilege then
+            null;
+        end;
+    end loop;
 end
 $test$;
 rollback;
