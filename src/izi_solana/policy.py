@@ -24,6 +24,7 @@ _SUPPORTED_NETWORKS = frozenset({"mainnet-beta", "devnet"})
 _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _INTENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 MAX_QUOTE_AGE_MS = 15_000
+MAX_SUPPORTED_TIMESTAMP_MS = 253_402_300_799_999
 
 
 def _bps(value: object, field: str) -> Decimal:
@@ -158,8 +159,8 @@ def evaluate_swap_intent(
         return reject("input_amount_raw must be a positive integer")
     if type(intent.minimum_output_raw) is not int or intent.minimum_output_raw <= 0:
         return reject("minimum_output_raw must be a positive integer")
-    if type(now_ms) is not int or now_ms <= 0:
-        return reject("now_ms must be a positive integer")
+    if type(now_ms) is not int or not 0 < now_ms <= MAX_SUPPORTED_TIMESTAMP_MS:
+        return reject("now_ms must be a supported positive Unix-millisecond timestamp")
     if type(intent.quote_timestamp_ms) is not int or intent.quote_timestamp_ms <= 0:
         return reject("quote timestamp must be a positive integer")
     quote_age = now_ms - intent.quote_timestamp_ms
