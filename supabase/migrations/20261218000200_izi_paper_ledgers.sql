@@ -93,6 +93,10 @@ create table if not exists public.bybit_paper_risk_decisions (
     received_at timestamptz not null default now(),
     constraint bybit_paper_decisions_owner_event_unique unique (owner_id, event_key),
     constraint bybit_paper_decisions_owner_id_unique unique (owner_id, risk_config_fingerprint, decision_id),
+    constraint bybit_paper_decisions_price_direction check (
+        (direction = 'LONG' and stop_price < entry_price and entry_price < take_profit_price)
+        or (direction = 'SHORT' and take_profit_price < entry_price and entry_price < stop_price)
+    ),
     constraint bybit_paper_decisions_result_never_executes check (
         risk_result_json ? 'execution_enabled' and risk_result_json -> 'execution_enabled' = 'false'::jsonb
     ),
