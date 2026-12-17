@@ -79,7 +79,7 @@ class BybitPaperDecisionJournalTests(unittest.TestCase):
             self.assertEqual(snapshot["decisions"][0]["decision_id"], "decision-btc-long-001")
             self.assertEqual(snapshot["equity"], "1000")
             self.assertEqual(snapshot["daily_loss_fraction"], "0.001")
-            self.assertTrue(snapshot["account_state_observed"])
+            self.assertTrue(snapshot["risk_context_observed"])
             self.assertFalse(snapshot["kill_switch_active"])
             self.assertFalse(snapshot["decisions"][0]["risk_result_json"]["execution_enabled"])
 
