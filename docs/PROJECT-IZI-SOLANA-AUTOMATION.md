@@ -114,26 +114,30 @@ Until these limits are set, reviewed, and tested, the effective live spend limit
 Complete the existing GMGN local CLI setup and the single read-only wallet observation test. Validate returned data, local quota accounting, and result consistency. Do not mix this with transaction testing.
 
 ### Gate 1 — Paper executor
-**Status: initial in-memory simulator implemented; persistent audit/restart recovery remains incomplete.**
+**Status: implemented with optional encrypted persistence; live execution remains disabled.**
 
 The current branch contains:
 - deterministic swap-intent policy validation;
 - a simulator scoped to one explicitly configured input mint;
 - explicit per-trade and per-UTC-day input and network-fee ceilings;
 - synthetic token/SOL balance changes only after all checks pass;
-- idempotency for intent IDs and deduplication for copy-source transaction events within one process, with a 30-second maximum source-event age;
-- an append-only in-memory result journal and a one-way per-process kill switch;
-- offline tests for stale quotes, limits, insufficient synthetic balances, minimum output, duplicate events, concurrent retries and emergency halt.
+- idempotency for intent IDs and copy-source event deduplication within the encrypted journal, with a 30-second maximum source-event age;
+- a thread-safe append-only SQLCipher journal that can restore simulated balances, daily counters, prior intents, source-event markers, and kill-switch state after restart;
+- optimistic version checks that fail closed if another process has changed the journal since this engine loaded it;
+- a one-way kill switch persisted in the encrypted journal;
+- an in-memory mode for isolated unit tests when no journal path/passphrase is supplied.
+
+For local persistent use, the caller must provide both `journal_path` and a passphrase of at least 20 characters to `PaperSwapEngine`. The passphrase is held in process memory only; it is not saved in the database, environment, or config file. Store it separately in a trusted password manager. Losing it makes the encrypted paper history unrecoverable. Wrong passphrases, changed simulator limits/configuration, or stale concurrent-process state fail closed.
+
+Offline tests cover stale quotes/source events, limits, insufficient synthetic balances, minimum output, duplicate events, concurrent retries, emergency halt, encrypted-file checks, wrong passphrases, configuration mismatch, and recovery after restart.
 
 Important limitations:
-- The journal, balances, idempotency map, daily counters and kill-switch state exist only in process memory. They are lost on restart.
-- The simulator does not value tokens in USD, calculate realized PnL, model pool execution or token taxes, prove route quality, or verify on-chain settlement.
+- This is a paper simulator, not a live risk engine. It does not value tokens in USD, calculate realized PnL, model actual pool execution or token taxes, prove route quality, or verify on-chain settlement.
 - Base58 checks validate only alphabet and decoded byte length. They do not prove that an address exists, that a signature is cryptographically valid, or that the source wallet actually signed the referenced transaction. A future live signal-ingestion service must verify successful on-chain execution and signer/source-wallet association before any copy-trade decision.
 - It has no RPC access, transaction builder, wallet connection, signing, or submission API.
-- This is not a substitute for encrypted durable storage, a production risk engine, or a live execution control.
+- The paper kill switch does not replace a separately reviewed live kill switch or signer isolation.
 
-A later persistence change must use the encrypted local store and add crash/restart/reconciliation tests before it can be treated as a durable paper environment.
-
+### Gate 2 — Devnet signer
 ### Gate 2 — Devnet signer
 Generate a separate test wallet locally. Add a devnet-only signer adapter and test transaction construction, instruction decoding, signature verification, confirmation, and failure recovery. No production wallet, GMGN private key, or mainnet endpoint is allowed.
 
