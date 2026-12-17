@@ -1,13 +1,14 @@
-"""Narrow, authenticated Supabase REST client for PROJECT IZI.
+"""Authenticated, owner-scoped Supabase REST client for PROJECT IZI.
 
-This client is insert-only. It refuses service-role keys and uses an authenticated
-user JWT. Supabase verifies the JWT and enforces row-level security. Local claim
-parsing is only a configuration sanity check, not cryptographic verification.
+Uses a publishable key plus an authenticated-user JWT. Supabase verifies the
+JWT and enforces RLS. Local claim parsing is configuration validation only.
+This client has no generic SQL, update, delete, RPC, signer, or order endpoint.
 """
 from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 import json
 import math
 import os
@@ -17,8 +18,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+
+from .integrity import RecordDigest
 
 
 class SupabaseError(RuntimeError):
@@ -70,13 +72,13 @@ def _validate_publishable_key(key: str) -> None:
     if not isinstance(key, str) or not key or len(key) > 4096:
         raise SupabaseConfigurationError("SUPABASE_PUBLISHABLE_KEY is required.")
     if key.startswith("sb_secret_"):
-        raise SupabaseConfigurationError("A Supabase secret/service key is not accepted by this local client.")
+        raise SupabaseConfigurationError("A Supabase secret/service key is not accepted by this client.")
     if key.startswith("sb_publishable_"):
         return
     if key.count(".") == 2:
         claims = _decode_jwt_claims(key)
         if claims.get("role") != "anon":
-            raise SupabaseConfigurationError("Use a Supabase publishable key or legacy anon key, never a service-role key.")
+            raise SupabaseConfigurationError("Use a publishable key or legacy anon key, never a service-role key.")
         return
     raise SupabaseConfigurationError("Use a Supabase publishable key (or legacy anon key).")
 
@@ -86,7 +88,7 @@ def _validate_base_url(value: str) -> str:
         raise SupabaseConfigurationError("SUPABASE_URL is required.")
     try:
         parsed = urllib.parse.urlsplit(value.strip())
-        port = parsed.port
+        _ = parsed.port
     except ValueError:
         raise SupabaseConfigurationError("SUPABASE_URL is malformed.") from None
     local_hosts = {"127.0.0.1", "localhost", "::1"}
@@ -151,7 +153,7 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class SupabaseRestClient:
-    """Insert-only REST client for the approved market snapshot table."""
+    """Insert/read only REST client for an explicit allowlist of IZI tables."""
 
     MARKET_COLUMNS = frozenset({
         "event_key", "source_record_id", "captured_at_utc", "symbol",
@@ -163,9 +165,63 @@ class SupabaseRestClient:
         "event_key", "source_record_id", "captured_at_utc", "symbol",
         "last_price", "turnover_24h", "volume_24h", "price_change_24h_pct",
     })
-    SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
+    GMGN_COLUMNS = {
+        "gmgn_refresh_runs": frozenset({
+            "event_key", "source_run_id", "chain", "category", "period", "flow_window",
+            "observed_at_epoch_s", "trade_records_returned", "wallet_profiles_enriched",
+            "coverage_json",
+        }),
+        "gmgn_trade_observations": frozenset({
+            "event_key", "observation_key", "chain", "category", "wallet_address",
+            "token_address", "symbol", "side", "position_action", "amount_usd",
+            "price_usd", "upstream_timestamp_epoch_s", "first_seen_at_epoch_s",
+            "last_seen_at_epoch_s", "record_json",
+        }),
+        "gmgn_wallet_stat_snapshots": frozenset({
+            "event_key", "chain", "wallet_address", "period", "observed_at_epoch_s",
+            "first_funded_at_epoch_s", "stats_available", "quality_score", "quality_grade",
+            "coverage_pct", "realized_profit_usd", "unrealized_profit_usd", "winrate",
+            "pnl_ratio", "total_cost_usd", "buy_count", "sell_count",
+            "observed_feed_trades", "record_json",
+        }),
+        "gmgn_token_flow_snapshots": frozenset({
+            "event_key", "source_run_id", "chain", "category", "flow_window",
+            "token_address", "symbol", "observed_at_epoch_s", "buy_usd", "sell_usd",
+            "net_flow_usd", "buyer_count", "seller_count", "buy_pressure_pct",
+            "buy_count", "sell_count", "flow_candidate", "record_json",
+        }),
+        "gmgn_activity_events": frozenset({
+            "event_key", "chain", "wallet_address", "token_address", "symbol",
+            "event_type", "token_amount", "cost_usd", "buy_cost_usd", "gas_usd",
+            "price_usd", "upstream_timestamp_epoch_s", "tx_hash",
+            "first_seen_at_epoch_s", "last_seen_at_epoch_s", "record_json",
+        }),
+        "gmgn_activity_sync_state": frozenset({
+            "event_key", "chain", "wallet_address", "pages_read", "next_cursor",
+            "has_more", "status", "last_synced_at_epoch_s", "first_sync_at_epoch_s",
+            "rows_returned", "rows_rejected",
+        }),
+        "gmgn_token_intelligence_snapshots": frozenset({
+            "event_key", "chain", "token_address", "observed_at_epoch_s", "record_json",
+        }),
+    }
     EVENT_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+    GMGN_NUMERIC_COLUMNS = {
+        "gmgn_trade_observations": frozenset({"amount_usd", "price_usd"}),
+        "gmgn_wallet_stat_snapshots": frozenset({
+            "quality_score", "coverage_pct", "realized_profit_usd", "unrealized_profit_usd",
+            "winrate", "pnl_ratio", "total_cost_usd", "buy_count", "sell_count",
+        }),
+        "gmgn_token_flow_snapshots": frozenset({
+            "buy_usd", "sell_usd", "net_flow_usd", "buy_pressure_pct",
+        }),
+        "gmgn_activity_events": frozenset({
+            "token_amount", "cost_usd", "buy_cost_usd", "gas_usd", "price_usd",
+        }),
+    }
+    SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
     BIGINT_MAX = (1 << 63) - 1
+    RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
 
     def __init__(self, config: SupabaseConfig, opener=None):
         self.config = config
@@ -183,13 +239,13 @@ class SupabaseRestClient:
         try:
             parsed = Decimal(str(value))
         except (InvalidOperation, ValueError, TypeError):
-            raise SupabaseRequestError(f"Market snapshot field {field} is not a valid decimal.") from None
+            raise SupabaseRequestError(f"Numeric field {field} is invalid.") from None
         if not parsed.is_finite():
-            raise SupabaseRequestError(f"Market snapshot field {field} must be finite.")
+            raise SupabaseRequestError(f"Numeric field {field} must be finite.")
         if positive and parsed <= 0:
-            raise SupabaseRequestError(f"Market snapshot field {field} must be positive.")
+            raise SupabaseRequestError(f"Numeric field {field} must be positive.")
         if nonnegative and parsed < 0:
-            raise SupabaseRequestError(f"Market snapshot field {field} must not be negative.")
+            raise SupabaseRequestError(f"Numeric field {field} must not be negative.")
         return format(parsed, "f")
 
     @classmethod
@@ -227,7 +283,7 @@ class SupabaseRestClient:
         return {
             "event_key": event_key,
             "source_record_id": source_id,
-            "captured_at_utc": parsed_timestamp.isoformat(),
+            "captured_at_utc": parsed_timestamp.astimezone(timezone.utc).isoformat(),
             "symbol": symbol,
             "last_price": cls._decimal_string(record.get("last_price"), "last_price", positive=True),
             "turnover_24h": cls._decimal_string(record.get("turnover_24h"), "turnover_24h", nonnegative=True),
@@ -240,51 +296,312 @@ class SupabaseRestClient:
             "next_funding_time_ms": next_funding,
         }
 
+    @classmethod
+    def _validate_gmgn_record(cls, table: str, record: dict) -> dict:
+        allowed = cls.GMGN_COLUMNS.get(table)
+        if allowed is None:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        if not isinstance(record, dict) or set(record) - allowed or "event_key" not in record:
+            raise SupabaseRequestError(f"GMGN row does not match the approved {table} schema.")
+        if len(record) != len(allowed) or set(record) != allowed:
+            raise SupabaseRequestError(f"GMGN row is incomplete for {table}; export stopped before network access.")
+        key = record.get("event_key")
+        if not isinstance(key, str) or not cls.EVENT_KEY_PATTERN.fullmatch(key):
+            raise SupabaseRequestError(f"GMGN event key is invalid for {table}.")
+        if "owner_id" in record:
+            raise SupabaseRequestError("GMGN export rows must not supply owner_id.")
+        try:
+            # Reject NaN/Infinity anywhere in nested records before JSON encoding.
+            json.dumps(record, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise SupabaseRequestError(f"GMGN row contains non-JSON or non-finite values for {table}.") from None
+        for field in ("record_json", "coverage_json"):
+            if field in record and not isinstance(record[field], dict):
+                raise SupabaseRequestError(f"GMGN {field} must be a JSON object.")
+        return dict(record)
+
     @staticmethod
     def _raise_http_error(status: int):
         if status == 401:
             raise SupabaseAuthenticationError("Supabase rejected the user access token. Sign in again and retry.")
         if status == 403:
-            raise SupabasePolicyError("Supabase denied this write. Check authenticated-user grants and row-level security.")
+            raise SupabasePolicyError("Supabase denied the operation. Check authenticated-user grants and row-level security.")
         if status == 404:
             raise SupabaseSchemaError("Supabase table or REST schema is missing. Apply the PROJECT IZI migration first.")
         if status == 429 or status >= 500:
             raise SupabaseTransientError(f"Supabase returned HTTP {status}. No automatic retry was attempted.")
         raise SupabaseRequestError(f"Supabase rejected the request with HTTP {status}.")
 
-    def _insert_batch(self, records: list[dict]) -> None:
-        query = urllib.parse.urlencode({"on_conflict": "owner_id,event_key"})
-        url = f"{self.config.base_url}/rest/v1/market_ticker_snapshots?{query}"
-        rows = [{"owner_id": self.config.owner_id, **record} for record in records]
-        body = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        request = urllib.request.Request(
-            url, data=body,
-            headers={
-                "apikey": self.config.publishable_key,
-                "Authorization": f"Bearer {self.config.access_token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Prefer": "resolution=ignore-duplicates,return=minimal",
-            },
-            method="POST",
-        )
+    @staticmethod
+    def _read_response_body(response) -> bytes:
+        reader = getattr(response, "read", None)
+        if not callable(reader):
+            return b""
+        body = reader(SupabaseRestClient.RESPONSE_LIMIT_BYTES + 1)
+        if not isinstance(body, bytes) or len(body) > SupabaseRestClient.RESPONSE_LIMIT_BYTES:
+            raise SupabaseResponseTooLargeError("Supabase response exceeded the configured safety limit.")
+        return body
+
+    def _request(self, method: str, url: str, body: bytes | None = None, prefer: str | None = None):
+        if method not in {"GET", "POST"}:
+            raise SupabaseRequestError("Only explicit Supabase GET and POST operations are supported.")
+        headers = {
+            "apikey": self.config.publishable_key,
+            "Authorization": f"Bearer {self.config.access_token}",
+            "Accept": "application/json",
+        }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if prefer:
+            headers["Prefer"] = prefer
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with self._open(request, timeout=self.config.timeout_seconds) as response:
                 status = response.getcode()
                 if status is None or not 200 <= int(status) < 300:
                     self._raise_http_error(int(status or 0))
+                payload = self._read_response_body(response)
         except urllib.error.HTTPError as exc:
             self._raise_http_error(int(exc.code))
         except (urllib.error.URLError, TimeoutError, OSError):
             raise SupabaseTransientError("Supabase could not be reached. Local source data was not modified; check connectivity before retrying.") from None
+        return payload
+
+    @staticmethod
+    def _parse_json_rows(payload: bytes, context: str) -> list[dict]:
+        if not payload:
+            return []
+        try:
+            decoded = json.loads(payload.decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError):
+            raise SupabaseRequestError(f"Supabase returned invalid JSON for {context}.") from None
+        if not isinstance(decoded, list) or any(not isinstance(row, dict) for row in decoded):
+            raise SupabaseRequestError(f"Supabase returned an unexpected row format for {context}.")
+        if len(decoded) > 100:
+            raise SupabaseRequestError(f"Supabase returned more than one bounded batch for {context}.")
+        return decoded
+
+    def _insert_batch(self, table: str, records: list[dict]) -> None:
+        query = urllib.parse.urlencode({"on_conflict": "owner_id,event_key"})
+        url = f"{self.config.base_url}/rest/v1/{table}?{query}"
+        rows = [{"owner_id": self.config.owner_id, **record} for record in records]
+        try:
+            body = json.dumps(rows, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError):
+            raise SupabaseRequestError(f"Rows could not be encoded safely for {table}.") from None
+        self._request(
+            "POST", url, body=body,
+            prefer="resolution=ignore-duplicates,return=minimal",
+        )
+
+    def _fetch_batch(self, table: str, event_keys: list[str]) -> list[dict]:
+        if not event_keys:
+            return []
+        if table != "market_ticker_snapshots" and table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("Table is not in the approved Supabase read allowlist.")
+        if len(event_keys) > 100 or any(
+            not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key)
+            for key in event_keys
+        ):
+            raise SupabaseRequestError("Read-back event keys must be 1–100 SHA-256 hex values.")
+        # Hash-only values are constrained and safe to insert into this PostgREST
+        # filter grammar. The JWT owner predicate is a second boundary; RLS remains
+        # authoritative even if a client-side filter is altered.
+        event_filter = "in.(" + ",".join(event_keys) + ")"
+        query = urllib.parse.urlencode({
+            "select": "*",
+            "owner_id": "eq." + self.config.owner_id,
+            "event_key": event_filter,
+            "limit": "100",
+        })
+        url = f"{self.config.base_url}/rest/v1/{table}?{query}"
+        rows = self._parse_json_rows(self._request("GET", url), table)
+        requested = set(event_keys)
+        seen = set()
+        for row in rows:
+            if row.get("owner_id") != self.config.owner_id:
+                raise SupabasePolicyError(f"Supabase returned a row outside the authenticated owner scope for {table}.")
+            key = row.get("event_key")
+            if key not in requested or key in seen:
+                raise SupabaseRequestError(f"Supabase returned an unexpected or duplicate event key for {table}.")
+            seen.add(key)
+        return rows
+
+    @staticmethod
+    def _equivalent(expected, actual) -> bool:
+        if expected is None or actual is None:
+            return expected is actual
+        if isinstance(expected, bool) or isinstance(actual, bool):
+            return type(expected) is bool and type(actual) is bool and expected is actual
+        if isinstance(expected, dict):
+            return (
+                isinstance(actual, dict)
+                and set(expected) == set(actual)
+                and all(SupabaseRestClient._equivalent(value, actual[key]) for key, value in expected.items())
+            )
+        if isinstance(expected, list):
+            return (
+                isinstance(actual, list) and len(expected) == len(actual)
+                and all(SupabaseRestClient._equivalent(left, right) for left, right in zip(expected, actual))
+            )
+        if isinstance(expected, (int, float, Decimal)) or isinstance(actual, (int, float, Decimal)):
+            try:
+                left, right = Decimal(str(expected)), Decimal(str(actual))
+                return left.is_finite() and right.is_finite() and left == right
+            except (InvalidOperation, ValueError, TypeError):
+                return False
+        if isinstance(expected, str) and isinstance(actual, str):
+            # Numeric SQL values are commonly returned as JSON numbers by PostgREST.
+            try:
+                left, right = Decimal(expected), Decimal(actual)
+                if left.is_finite() and right.is_finite():
+                    return left == right
+            except (InvalidOperation, ValueError):
+                pass
+        return type(expected) is type(actual) and expected == actual
+
+    def _verify_rows(self, table: str, expected_records: list[dict]) -> int:
+        if not expected_records:
+            return 0
+        by_key = {record["event_key"]: record for record in expected_records}
+        if len(by_key) != len(expected_records):
+            raise SupabaseRequestError(f"Duplicate source event keys were found in {table}; export stopped.")
+        fetched = self._fetch_batch(table, list(by_key))
+        remote_by_key = {row["event_key"]: row for row in fetched}
+        missing = set(by_key) - set(remote_by_key)
+        if missing:
+            raise SupabaseRequestError(f"Supabase read-back is missing {len(missing)} rows from {table}.")
+        for event_key, expected in by_key.items():
+            remote = remote_by_key[event_key]
+            for field, value in expected.items():
+                if not self._equivalent(value, remote.get(field)):
+                    raise SupabaseRequestError(
+                        f"Supabase read-back content mismatch in {table} for event {event_key[:12]} ({field})."
+                    )
+        return len(fetched)
 
     def insert_market_ticker_snapshots(self, records: list[dict]) -> int:
-        """Return rows submitted, not rows newly inserted (duplicates are ignored)."""
+        """Insert rows idempotently; return submitted rows, not newly inserted rows."""
         if not isinstance(records, list):
             raise SupabaseRequestError("Market snapshot batch must be a list.")
         if len(records) > 500:
-            raise SupabaseRequestError("A single sync is limited to 500 market snapshots.")
+            raise SupabaseRequestError("A single market sync is limited to 500 snapshots.")
         validated = [self._validate_market_record(row) for row in records]
+        if len({row["event_key"] for row in validated}) != len(validated):
+            raise SupabaseRequestError("Duplicate event keys exist in the market snapshot batch.")
         for offset in range(0, len(validated), 100):
-            self._insert_batch(validated[offset:offset + 100])
+            self._insert_batch("market_ticker_snapshots", validated[offset:offset + 100])
         return len(validated)
+
+    def fetch_market_ticker_snapshots(self, event_keys: list[str]) -> list[dict]:
+        if not isinstance(event_keys, list) or len(event_keys) > 500:
+            raise SupabaseRequestError("Market read-back is limited to 500 event keys.")
+        rows = []
+        for offset in range(0, len(event_keys), 100):
+            rows.extend(self._fetch_batch("market_ticker_snapshots", event_keys[offset:offset + 100]))
+        return rows
+
+    def verify_market_ticker_snapshots(self, records: list[dict]) -> int:
+        validated = [self._validate_market_record(row) for row in records]
+        verified = 0
+        for offset in range(0, len(validated), 100):
+            verified += self._verify_rows(
+                "market_ticker_snapshots", validated[offset:offset + 100]
+            )
+        return verified
+
+    def insert_gmgn_records(self, table: str, records: list[dict]) -> int:
+        """Append-only insert for one allowlisted GMGN table."""
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        if not isinstance(records, list) or len(records) > 500:
+            raise SupabaseRequestError("A GMGN sync batch must contain 0–500 rows.")
+        validated = [self._validate_gmgn_record(table, row) for row in records]
+        if len({row["event_key"] for row in validated}) != len(validated):
+            raise SupabaseRequestError(f"Duplicate source event keys exist in {table}.")
+        for offset in range(0, len(validated), 100):
+            self._insert_batch(table, validated[offset:offset + 100])
+        return len(validated)
+
+    def fetch_gmgn_records(self, table: str, event_keys: list[str]) -> list[dict]:
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        if not isinstance(event_keys, list) or len(event_keys) > 500:
+            raise SupabaseRequestError("GMGN read-back is limited to 500 event keys.")
+        rows = []
+        for offset in range(0, len(event_keys), 100):
+            rows.extend(self._fetch_batch(table, event_keys[offset:offset + 100]))
+        return rows
+
+    def verify_gmgn_records(self, table: str, records: list[dict]) -> int:
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        validated = [self._validate_gmgn_record(table, row) for row in records]
+        verified = 0
+        for offset in range(0, len(validated), 100):
+            verified += self._verify_rows(table, validated[offset:offset + 100])
+        return verified
+
+    def _fetch_gmgn_audit_page(self, table: str, after_event_key: str | None) -> list[dict]:
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        if after_event_key is not None and not self.EVENT_KEY_PATTERN.fullmatch(after_event_key):
+            raise SupabaseRequestError("GMGN audit cursor is invalid.")
+        params = {
+            "select": "*",
+            "owner_id": "eq." + self.config.owner_id,
+            "order": "event_key.asc",
+            "limit": "100",
+        }
+        if after_event_key is not None:
+            params["event_key"] = "gt." + after_event_key
+        url = f"{self.config.base_url}/rest/v1/{table}?{urllib.parse.urlencode(params)}"
+        rows = self._parse_json_rows(self._request("GET", url), table)
+        previous = after_event_key or ""
+        normalized = []
+        numeric_fields = self.GMGN_NUMERIC_COLUMNS.get(table, frozenset())
+        for row in rows:
+            if row.get("owner_id") != self.config.owner_id:
+                raise SupabasePolicyError(f"Supabase returned a row outside the authenticated owner scope for {table}.")
+            key = row.get("event_key")
+            if not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key) or key <= previous:
+                raise SupabaseRequestError(f"Supabase pagination returned an invalid or non-increasing key for {table}.")
+            previous = key
+            projected = {field: row.get(field) for field in self.GMGN_COLUMNS[table]}
+            for field in numeric_fields:
+                value = projected[field]
+                if value is None:
+                    continue
+                try:
+                    numeric = Decimal(str(value))
+                except (InvalidOperation, ValueError, TypeError):
+                    raise SupabaseRequestError(f"Supabase returned invalid numeric data for {table}.{field}.") from None
+                if not numeric.is_finite():
+                    raise SupabaseRequestError(f"Supabase returned non-finite data for {table}.{field}.")
+                projected[field] = format(numeric.normalize(), "f")
+            normalized.append(self._validate_gmgn_record(table, projected))
+        return normalized
+
+    def audit_gmgn_table(self, table: str) -> dict:
+        """Stream the full authenticated owner partition and return count + content digest."""
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        digest = RecordDigest()
+        row_count = 0
+        after_key = None
+        while True:
+            page = self._fetch_gmgn_audit_page(table, after_key)
+            if not page:
+                break
+            for record in page:
+                digest.update(record)
+                row_count += 1
+            after_key = page[-1]["event_key"]
+            if len(page) < 100:
+                break
+        return {"row_count": row_count, "sha256": digest.hexdigest()}
+
+
+
+class SupabaseResponseTooLargeError(SupabaseRequestError):
+    """Raised when a response exceeds the configured safety limit."""

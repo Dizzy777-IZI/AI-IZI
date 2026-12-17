@@ -17,6 +17,7 @@ bybit-market-data = ["pybit==5.18.0"]
 [project.scripts]
 izi-free-collector = "izi_runtime.free_collector:main"
 izi-supabase-sync-market = "izi_supabase.sync_market:main"
+izi-supabase-export-gmgn = "izi_supabase.export_gmgn:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

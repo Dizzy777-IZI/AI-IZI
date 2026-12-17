@@ -26,8 +26,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"Submitted {submitted} market snapshots. Duplicate event keys are ignored by Supabase; "
-        "this count is not a count of newly inserted rows."
+        f"Submitted and read-back verified {submitted} market snapshots. Duplicate event keys "
+        "are ignored by Supabase; this count is not a count of newly inserted rows."
     )
     return 0
 

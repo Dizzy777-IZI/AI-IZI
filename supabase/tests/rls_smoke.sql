@@ -86,6 +86,17 @@ insert into public.market_ticker_snapshots (
     90000, 1000, 2, -0.5
 );
 
+-- Pagination checkpoints are append-only snapshots rather than an upserted current row.
+insert into public.gmgn_activity_sync_state (
+    owner_id, event_key, chain, wallet_address, pages_read, next_cursor,
+    has_more, status, last_synced_at_epoch_s, first_sync_at_epoch_s,
+    rows_returned, rows_rejected
+) values
+    ('11111111-1111-4111-8111-111111111111', repeat('d', 64), 'sol', 'Wallet111', 1,
+     'cursor-1', true, 'MORE_PAGES', 1700000001, 1700000000, 50, 0),
+    ('11111111-1111-4111-8111-111111111111', repeat('e', 64), 'sol', 'Wallet111', 2,
+     'cursor-2', true, 'MORE_PAGES', 1700000002, 1700000000, 100, 0);
+
 -- A repeated event key must be safely ignored by the same uniqueness key.
 insert into public.market_ticker_snapshots (
     owner_id, event_key, source_record_id, captured_at_utc, symbol,
@@ -113,6 +124,11 @@ begin
     exception when insufficient_privilege then
         null;
     end;
+
+    select count(*) into visible_count from public.gmgn_activity_sync_state;
+    if visible_count <> 2 then
+        raise exception 'Expected two preserved pagination snapshots, received %', visible_count;
+    end if;
 
     select count(*) into visible_count from public.market_ticker_snapshots;
     if visible_count <> 1 then

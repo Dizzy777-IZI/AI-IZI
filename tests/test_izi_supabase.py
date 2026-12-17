@@ -56,11 +56,15 @@ def market_record(**overrides):
 
 
 class FakeResponse:
-    def __init__(self, status=201):
+    def __init__(self, status=201, payload=b""):
         self.status = status
+        self.payload = payload
 
     def getcode(self):
         return self.status
+
+    def read(self, size=-1):
+        return self.payload if size < 0 else self.payload[:size]
 
     def __enter__(self):
         return self
@@ -197,6 +201,208 @@ class SupabaseClientTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class SupabaseReadBackTests(unittest.TestCase):
+    def test_market_readback_uses_authenticated_owner_and_compares_values(self):
+        config = make_config()
+        expected = SupabaseRestClient._validate_market_record(market_record())
+        remote = {
+            "id": 77,
+            "owner_id": config.owner_id,
+            "received_at": "2026-12-18T00:00:01+00:00",
+            **expected,
+            "last_price": 90000.1,
+            "turnover_24h": 123456,
+            "volume_24h": 1.234,
+            "funding_rate": 0.0001,
+            "bid_price": 89999.9,
+            "ask_price": 90000.2,
+        }
+        captured = {}
+
+        def fake_open(request, timeout):
+            captured.update(request=request, timeout=timeout)
+            return FakeResponse(200, json.dumps([remote]).encode("utf-8"))
+
+        verified = SupabaseRestClient(config, opener=fake_open).verify_market_ticker_snapshots([market_record()])
+        self.assertEqual(verified, 1)
+        request = captured["request"]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertIn("/rest/v1/market_ticker_snapshots?", request.full_url)
+        self.assertIn(config.owner_id, request.full_url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer " + config.access_token)
+
+    def test_market_readback_fails_when_remote_row_is_missing_or_different(self):
+        config = make_config()
+        empty = SupabaseRestClient(
+            config, opener=lambda *_a, **_k: FakeResponse(200, b"[]")
+        )
+        with self.assertRaises(SupabaseRequestError):
+            empty.verify_market_ticker_snapshots([market_record()])
+
+        record = SupabaseRestClient._validate_market_record(market_record())
+        remote = {"owner_id": config.owner_id, **record, "last_price": "1"}
+        changed = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            changed.verify_market_ticker_snapshots([market_record()])
+
+    def test_market_readback_rejects_remote_owner_mismatch(self):
+        record = SupabaseRestClient._validate_market_record(market_record())
+        remote = {"owner_id": str(uuid.uuid4()), **record}
+        client = SupabaseRestClient(
+            make_config(),
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabasePolicyError):
+            client.verify_market_ticker_snapshots([market_record()])
+
+    def test_gmgn_allowlisted_insert_and_readback_use_user_owner(self):
+        config = make_config()
+        record = {
+            "event_key": "b" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 10,
+            "wallet_profiles_enriched": 5,
+            "coverage_json": {"trade_records_returned": 10},
+        }
+        calls = []
+
+        def fake_open(request, timeout):
+            calls.append(request)
+            if request.get_method() == "POST":
+                body = json.loads(request.data.decode("utf-8"))
+                self.assertEqual(body[0]["owner_id"], config.owner_id)
+                return FakeResponse(201)
+            remote = {"id": 10, "owner_id": config.owner_id, "received_at": "2026-12-18T00:00:00+00:00", **record}
+            return FakeResponse(200, json.dumps([remote]).encode("utf-8"))
+
+        client = SupabaseRestClient(config, opener=fake_open)
+        self.assertEqual(client.insert_gmgn_records("gmgn_refresh_runs", [record]), 1)
+        self.assertEqual(client.verify_gmgn_records("gmgn_refresh_runs", [record]), 1)
+        self.assertEqual([request.get_method() for request in calls], ["POST", "GET"])
+        self.assertTrue(all(config.access_token in request.get_header("Authorization") for request in calls))
+
+    def test_gmgn_insert_rejects_unknown_table_incomplete_row_and_owner_override(self):
+        client = SupabaseRestClient(
+            make_config(), opener=lambda *_a, **_k: self.fail("invalid row reached network")
+        )
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("arbitrary_table", [])
+        valid = {
+            "event_key": "c" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("gmgn_refresh_runs", [{**valid, "owner_id": str(uuid.uuid4())}])
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("gmgn_refresh_runs", [{**valid, "extra": "not-approved"}])
+
+    def test_gmgn_readback_rejects_duplicate_or_unrequested_event_keys(self):
+        config = make_config()
+        record = {
+            "event_key": "d" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        remote = {"owner_id": config.owner_id, **record}
+        client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(
+                200, json.dumps([remote, remote]).encode("utf-8")
+            ),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            client.verify_gmgn_records("gmgn_refresh_runs", [record])
+
+
+    def test_full_gmgn_table_audit_uses_keyset_pagination_and_order_independent_digest(self):
+        from urllib.parse import parse_qs, urlsplit
+        from izi_supabase.integrity import RecordDigest
+
+        config = make_config()
+        records = [
+            {
+                "event_key": f"{index:064x}",
+                "source_run_id": index + 1,
+                "chain": "sol",
+                "category": "smartdegen",
+                "period": "7d",
+                "flow_window": "1h",
+                "observed_at_epoch_s": 1700000000 + index,
+                "trade_records_returned": 1,
+                "wallet_profiles_enriched": 1,
+                "coverage_json": {"count": index},
+            }
+            for index in range(1, 102)
+        ]
+        remote = [
+            {"id": index, "owner_id": config.owner_id, "received_at": "2026-12-18T00:00:00+00:00", **record}
+            for index, record in enumerate(records, start=1)
+        ]
+        requests = []
+
+        def fake_open(request, timeout):
+            requests.append(request)
+            query = parse_qs(urlsplit(request.full_url).query)
+            after = query.get("event_key", [""])[0]
+            after = after.removeprefix("gt.")
+            rows = [row for row in remote if row["event_key"] > after][:100]
+            return FakeResponse(200, json.dumps(rows).encode("utf-8"))
+
+        client = SupabaseRestClient(config, opener=fake_open)
+        audit = client.audit_gmgn_table("gmgn_refresh_runs")
+        digest = RecordDigest()
+        for record in records:
+            digest.update(record)
+        self.assertEqual(audit, {"row_count": 101, "sha256": digest.hexdigest()})
+        self.assertEqual(len(requests), 2)
+        self.assertIn("order=event_key.asc", requests[0].full_url)
+
+    def test_full_gmgn_table_audit_rejects_rows_outside_owner_scope(self):
+        config = make_config()
+        record = {
+            "event_key": "e" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        remote = {"owner_id": str(uuid.uuid4()), **record}
+        client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabasePolicyError):
+            client.audit_gmgn_table("gmgn_refresh_runs")
+
+
 class LocalMarketSyncTests(unittest.TestCase):
     def make_database(self, directory):
         path = Path(directory) / "market.sqlite3"
@@ -245,9 +451,15 @@ class LocalMarketSyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path, captured = self.make_database(directory), []
 
+            test_case = self
+
             class FakeClient:
                 def insert_market_ticker_snapshots(self, records):
                     captured.extend(records)
+                    return len(records)
+
+                def verify_market_ticker_snapshots(self, records):
+                    test_case.assertEqual(records, captured)
                     return len(records)
 
             self.assertEqual(sync_market_database(path, FakeClient()), 1)
@@ -290,6 +502,7 @@ class MigrationSecurityTests(unittest.TestCase):
         self.assertIn("enable row level security", sql)
         self.assertIn("v_policy_name := v_table_name || '_select_own';", sql)
         self.assertIn("v_policy_name := v_table_name || '_insert_own';", sql)
+        self.assertEqual(sql.count("drop policy if exists %i on public.%i"), 2)
         self.assertIn("foreach v_table_name in array v_table_names loop", sql)
         for table in tables:
             with self.subTest(table=table):
@@ -304,10 +517,14 @@ class MigrationSecurityTests(unittest.TestCase):
             "observed_at_epoch_s bigint", "record_json jsonb", "cost_usd numeric",
             "buy_cost_usd numeric", "next_cursor text", "pages_read integer",
             "last_synced_at_epoch_s bigint", "first_sync_at_epoch_s bigint",
+            "constraint gmgn_activity_sync_owner_event_unique unique (owner_id, event_key)",
         ):
             with self.subTest(source_field=source_field):
                 self.assertIn(source_field, sql)
         self.assertIn("references public.gmgn_refresh_runs(owner_id, source_run_id)", sql)
+        self.assertEqual(sql.count("create table if not exists public."), 8)
+        self.assertTrue(sql.rstrip().endswith("end $izi_policy$;"))
+        self.assertNotIn("\\n),\\n    chain text not null", sql)
 
 
 if __name__ == "__main__":

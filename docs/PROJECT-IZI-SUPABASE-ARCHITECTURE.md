@@ -19,13 +19,13 @@ This work is kept in a branch based on the GMGN read-only PR. It does not modify
 
 The first migration creates user-owned tables for Bybit market ticker snapshots and the existing GMGN observation families, including wallet activity pagination state. Every table has an owner UUID referencing Supabase Auth. Row-level security is enabled; only authenticated users may read or insert rows where owner_id matches the verified Supabase user.
 
-The client uses a publishable key plus a Supabase authenticated-user access token. It refuses secret/service-role keys, does not expose a general-purpose table endpoint, and permits only inserts into the approved market snapshot table. The server verifies the JWT signature and RLS policy; local JWT-claim parsing is only a configuration sanity check, not cryptographic verification.
+The client uses a publishable key plus a Supabase authenticated-user access token. It refuses secret/service-role keys and exposes only an explicit table allowlist. It supports append-only inserts and owner-scoped GET read-back for Bybit snapshots and the approved GMGN tables. The server verifies the JWT signature and RLS policy; local JWT-claim parsing is only a configuration sanity check, not cryptographic verification.
 
 No UPDATE, DELETE, anonymous policy, or public table grant is created by this migration. Duplicate writes use a unique owner/event key and PostgREST's ignore-duplicates behavior. A repeated batch is safe to retry at the data level; the CLI does not claim that every submitted row was newly inserted.
 
 ## First vertical slice: one-way Bybit snapshot sync
 
-The new one-shot command reads the existing SQLite database in read-only mode, validates every row, derives a stable SHA-256 event key, and submits batches of at most 100 records. It never deletes or modifies local rows. A sync is limited to 500 records. Numeric values are validated as finite Decimals before transmission. Naive timestamps, malformed symbols, negative volumes/turnover, invalid prices, malformed event keys, and unexpected columns are rejected before network access.
+The one-shot command reads the existing SQLite database in read-only mode, validates every row, derives a stable SHA-256 event key, and submits batches of at most 100 records. It then reads the same event keys back under the authenticated owner and compares the returned fields. It never deletes or modifies local rows. A sync is limited to 500 records. Numeric values are validated as finite Decimals before transmission. Naive timestamps, malformed symbols, negative volumes/turnover, invalid prices, malformed event keys, and unexpected columns are rejected before network access.
 
 Configuration is read from the current process environment:
 
@@ -42,15 +42,24 @@ After applying the migration to a user's own Supabase project and signing in thr
 
 The command is one-shot, does not schedule background activity, and never sends trading instructions. It has no automatic retry loop. If a timeout leaves the remote outcome uncertain, the stable event key and unique constraint permit a controlled rerun after checking the project.
 
-## GMGN field-preservation contract
+## GMGN field-preservation and export contract
 
-The cloud schema now mirrors the local observation-store source keys: refresh-run IDs, observation keys, source run IDs, wallet/period/observed-time keys, activity event identity, and per-wallet pagination state. Unix timestamps remain integer seconds rather than being silently converted to timezone values. Each JSON-backed observation family retains a checked `record_json` object so upstream fields not yet promoted to dedicated columns are not lost. Activity P&L columns preserve the source distinction between `cost_usd` and `buy_cost_usd`; token-flow rows reference their source refresh run.
+The cloud schema mirrors the local observation-store source keys: refresh-run IDs, observation keys, source run IDs, wallet/period/observed-time keys, activity event identity, and per-wallet pagination state. Unix timestamps remain integer seconds. Each JSON-backed observation family retains a checked `record_json` object. Activity P&L preserves the distinction between `cost_usd` and `buy_cost_usd`; token-flow rows reference their source refresh run.
 
-This is schema preparation, not a completed historical export. The exporter is still disabled until source/target counts, primary-key uniqueness, JSON hashes, page cursors, interrupted-batch recovery, and round-trip reconstruction are tested against a real local SQLCipher archive.
+The explicit exporter reads the SQLCipher archive with SQLite `mode=ro` and `query_only=ON`. It checks the cipher version, database integrity, foreign-key consistency, exact source table/column contract, and every JSON object before exporting. Its preflight creates only an in-memory manifest containing per-table row counts and canonical SHA-256 digests; it does not write plaintext export files or modify the source database.
 
+The command defaults to dry-run:
+
+    izi-supabase-export-gmgn --db apps/gmgn_screener/izi_observations.sqlite3
+
+Only an explicit `--upload` argument enables remote writes. The SQLCipher passphrase is prompted through hidden terminal input, while Supabase URL, publishable key, and authenticated-user JWT are read from the local process environment. Never paste those values into ChatGPT or commit them. The exporter inserts tables in dependency order (refresh runs before token-flow rows), uses append-only unique event keys, reads back every batch, and stops on any missing row or field mismatch. If interrupted, a rerun ignores matching duplicates but detects conflicting payloads. The encrypted source remains intact.
+
+Activity pagination state is exported as immutable snapshots: each distinct cursor/page/status checkpoint receives its own event key. A later checkpoint therefore does not overwrite an earlier one. This preserves the state history instead of pretending the local current-state row was an immutable event.
+
+This is an export implementation, not proof that a real cloud archive has been reconciled. No Supabase project has been linked and no actual GMGN rows have been uploaded yet. Before considering historical migration complete, the real account must show matching per-table counts and event-key coverage, and an independent export/read-back digest check must agree.
 ## GMGN migration boundary
 
-The GMGN cloud tables are provisioned for a future table-by-table exporter, but this change does not upload the encrypted observation archive. Before that is enabled, the exporter must preserve each existing key and timestamp, reconcile row counts and hashes, handle all pagination state and activity history, test recovery after interrupted batches, and keep the SQLCipher source intact. The local server remains loopback-only.
+The table-by-table exporter and dry-run manifest are implemented in this branch, but no historical archive has been uploaded to a real Supabase project. Actual migration remains blocked until an authenticated Supabase project is configured locally and the operator explicitly invokes `--upload`. The exporter must then complete batch read-back and full-table owner-scoped count/digest reconciliation for all seven tables. Any missing, extra, or altered remote row stops the run. The local SQLCipher source remains read-only and intact; the local GMGN HTTP server remains loopback-only.
 
 ## Trading boundary
 
@@ -58,6 +67,6 @@ This migration does not contain signing credentials, transaction builder endpoin
 
 ## Verification and limitations
 
-The new Python tests use fake HTTP responses and temporary SQLite databases. They make no real Supabase connection and require no cloud secrets. CI can validate code and offline behavior only. It cannot prove that a future Supabase project has the correct settings, Auth provider, email verification, RLS state after manual edits, regional availability, or free-tier capacity.
+The Python tests use fake HTTP responses, temporary SQLite databases, and an encrypted SQLCipher fixture. They make no real Supabase connection and require no cloud secrets. CI can validate SQLCipher export behavior, PostgreSQL RLS, and offline read-back contracts only. It cannot prove that a future Supabase project has the correct settings, Auth provider, email verification, RLS state after manual edits, regional availability, or free-tier capacity.
 
 Rp0 remains the development target. The project has not been created or linked, so the free-tier limits, inactivity behavior, storage, egress, and quota must be checked against the account's current dashboard before any production data is moved. No claim is made that hosted operations are free without limit.
