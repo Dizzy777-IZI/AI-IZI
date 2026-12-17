@@ -1,0 +1,63 @@
+# PROJECT IZI — Supabase backend foundation
+
+Status: implementation foundation in a separate Draft PR. No Supabase project has been linked, no cloud migration has been applied, and no live provider call or transaction has been made by this code change.
+
+## Scope and separation
+
+Supabase is the intended authenticated cloud data backend for PROJECT IZI. It does not replace the local GMGN CLI, the public Bybit collector, or a continuously running execution worker. It provides the authenticated PostgreSQL data plane and REST access. Runtime workers remain separate and must explicitly authenticate.
+
+This work is kept in a branch based on the GMGN read-only PR. It does not modify or merge the existing GMGN PR or the Solana paper-execution PR. The Solana paper engine remains separate from Bybit futures risk and execution.
+
+## Existing local state discovered during audit
+
+- GMGN has a local SQLCipher database with refresh runs (`run_id` and `coverage_json`), deduplicated trade observations (`observation_key`), wallet-stat snapshots, token-flow snapshots linked to refresh runs, paginated wallet-activity events plus cursor state, and token-intelligence snapshots.
+- The GMGN HTTP server is restricted to IPv4 loopback. Host/Origin and Fetch Metadata validation are deliberate security controls; do not open this server to the public internet.
+- The Bybit public market collector writes ticker snapshots to local SQLite. It does not require private API credentials and has no order-submission function.
+- The two local stores are independent. Their files must remain intact until a complete, verified migration and recovery test is approved.
+
+## Cloud schema
+
+The first migration creates user-owned tables for Bybit market ticker snapshots and the existing GMGN observation families, including wallet activity pagination state. Every table has an owner UUID referencing Supabase Auth. Row-level security is enabled; only authenticated users may read or insert rows where owner_id matches the verified Supabase user.
+
+The client uses a publishable key plus a Supabase authenticated-user access token. It refuses secret/service-role keys, does not expose a general-purpose table endpoint, and permits only inserts into the approved market snapshot table. The server verifies the JWT signature and RLS policy; local JWT-claim parsing is only a configuration sanity check, not cryptographic verification.
+
+No UPDATE, DELETE, anonymous policy, or public table grant is created by this migration. Duplicate writes use a unique owner/event key and PostgREST's ignore-duplicates behavior. A repeated batch is safe to retry at the data level; the CLI does not claim that every submitted row was newly inserted.
+
+## First vertical slice: one-way Bybit snapshot sync
+
+The new one-shot command reads the existing SQLite database in read-only mode, validates every row, derives a stable SHA-256 event key, and submits batches of at most 100 records. It never deletes or modifies local rows. A sync is limited to 500 records. Numeric values are validated as finite Decimals before transmission. Naive timestamps, malformed symbols, negative volumes/turnover, invalid prices, malformed event keys, and unexpected columns are rejected before network access.
+
+Configuration is read from the current process environment:
+
+- SUPABASE_URL
+- SUPABASE_PUBLISHABLE_KEY (or legacy anon key)
+- SUPABASE_ACCESS_TOKEN (must be an authenticated-user JWT; do not use service-role credentials)
+- SUPABASE_TIMEOUT_SECONDS (optional, 1–30; default 10)
+
+The user ID is derived from the token subject and is also enforced server-side by RLS. Never paste tokens or keys into ChatGPT, commit them, or put them in browser code. Keep them in a local secret manager or a short-lived process environment.
+
+After applying the migration to a user's own Supabase project and signing in through an authenticated application session, run:
+
+    izi-supabase-sync-market --db data/izi-market.sqlite3 --limit 100
+
+The command is one-shot, does not schedule background activity, and never sends trading instructions. It has no automatic retry loop. If a timeout leaves the remote outcome uncertain, the stable event key and unique constraint permit a controlled rerun after checking the project.
+
+## GMGN field-preservation contract
+
+The cloud schema now mirrors the local observation-store source keys: refresh-run IDs, observation keys, source run IDs, wallet/period/observed-time keys, activity event identity, and per-wallet pagination state. Unix timestamps remain integer seconds rather than being silently converted to timezone values. Each JSON-backed observation family retains a checked `record_json` object so upstream fields not yet promoted to dedicated columns are not lost. Activity P&L columns preserve the source distinction between `cost_usd` and `buy_cost_usd`; token-flow rows reference their source refresh run.
+
+This is schema preparation, not a completed historical export. The exporter is still disabled until source/target counts, primary-key uniqueness, JSON hashes, page cursors, interrupted-batch recovery, and round-trip reconstruction are tested against a real local SQLCipher archive.
+
+## GMGN migration boundary
+
+The GMGN cloud tables are provisioned for a future table-by-table exporter, but this change does not upload the encrypted observation archive. Before that is enabled, the exporter must preserve each existing key and timestamp, reconcile row counts and hashes, handle all pagination state and activity history, test recovery after interrupted batches, and keep the SQLCipher source intact. The local server remains loopback-only.
+
+## Trading boundary
+
+This migration does not contain signing credentials, transaction builder endpoints, wallet connections, order endpoints, or execution privileges. Solana PAPER records and the Bybit risk foundation remain separate. Live trading remains disabled. No database toggle or model output may activate autonomous signing or submission.
+
+## Verification and limitations
+
+The new Python tests use fake HTTP responses and temporary SQLite databases. They make no real Supabase connection and require no cloud secrets. CI can validate code and offline behavior only. It cannot prove that a future Supabase project has the correct settings, Auth provider, email verification, RLS state after manual edits, regional availability, or free-tier capacity.
+
+Rp0 remains the development target. The project has not been created or linked, so the free-tier limits, inactivity behavior, storage, egress, and quota must be checked against the account's current dashboard before any production data is moved. No claim is made that hosted operations are free without limit.

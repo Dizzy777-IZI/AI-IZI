@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -31,7 +32,7 @@ class FreeCollectorTests(unittest.TestCase):
     def test_creates_local_database_and_saves_public_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "nested" / "market.sqlite3"
-            with open_database(db) as connection:
+            with closing(open_database(db)) as connection:
                 count = save_snapshot(
                     connection,
                     [self.ticker(), self.ticker("ETHUSDT")],
@@ -51,7 +52,7 @@ class FreeCollectorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "market.sqlite3"
             self.assertEqual(collect_once(FakePublicClient(), db), 1)
-            with sqlite3.connect(db) as connection:
+            with closing(sqlite3.connect(db)) as connection:
                 count = connection.execute(
                     "SELECT COUNT(*) FROM market_ticker_snapshots"
                 ).fetchone()[0]
@@ -59,7 +60,7 @@ class FreeCollectorTests(unittest.TestCase):
 
     def test_rejects_empty_snapshot_instead_of_faking_data(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open_database(Path(folder) / "market.sqlite3") as connection:
+            with closing(open_database(Path(folder) / "market.sqlite3")) as connection:
                 with self.assertRaises(RuntimeError):
                     save_snapshot(connection, [])
 
@@ -68,7 +69,7 @@ class FreeCollectorTests(unittest.TestCase):
 
     def test_database_uses_wal_mode(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open_database(Path(folder) / "market.sqlite3") as connection:
+            with closing(open_database(Path(folder) / "market.sqlite3")) as connection:
                 mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
             self.assertEqual(mode.lower(), "wal")
 
