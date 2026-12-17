@@ -193,13 +193,7 @@ begin
         null;
     end;
 
-    foreach v_table in array array[
-        'solana_paper_journal_events',
-        'solana_paper_source_events',
-        'solana_paper_state_snapshots',
-        'bybit_paper_risk_decisions',
-        'bybit_paper_state_snapshots'
-    ] loop
+    foreach v_table in array v_tables loop
         begin
             execute format('update public.%I set received_at = received_at', v_table);
             raise exception 'UPDATE unexpectedly allowed on public.%', v_table;
