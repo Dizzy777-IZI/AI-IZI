@@ -39,7 +39,7 @@ def _bps(value: object, field: str) -> Decimal:
 
 def _base58_decoded_length(value: object) -> int | None:
     """Return decoded byte length for a Base58 string, or None if malformed."""
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or len(value) > 88:
         return None
     number = 0
     for char in value:
