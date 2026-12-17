@@ -140,7 +140,10 @@ def _boolean(row: dict, name: str) -> bool:
     return bool(value)
 
 
-def _numeric(row: dict, name: str, *, optional=True, nonnegative=False) -> str | None:
+def _numeric(
+    row: dict, name: str, *, optional=True, nonnegative=False,
+    minimum: Decimal | None = None, maximum: Decimal | None = None,
+) -> str | None:
     value = row.get(name)
     if value is None and optional:
         return None
@@ -148,7 +151,12 @@ def _numeric(row: dict, name: str, *, optional=True, nonnegative=False) -> str |
         number = Decimal(str(value))
     except (InvalidOperation, ValueError, TypeError):
         raise GMGNExportError(f"GMGN source numeric field {name} is invalid.") from None
-    if not number.is_finite() or (nonnegative and number < 0):
+    if (
+        not number.is_finite()
+        or (nonnegative and number < 0)
+        or (minimum is not None and number < minimum)
+        or (maximum is not None and number > maximum)
+    ):
         raise GMGNExportError(f"GMGN source numeric field {name} is outside the accepted range.")
     return format(number, "f")
 
@@ -212,7 +220,7 @@ def _map_row(table: str, raw: dict) -> dict:
             "side": side,
             "position_action": action,
             "amount_usd": _numeric(raw, "amount_usd", nonnegative=True),
-            "price_usd": _numeric(raw, "price_usd", nonnegative=True),
+            "price_usd": _numeric(raw, "price_usd"),
             "upstream_timestamp_epoch_s": _integer(raw, "upstream_timestamp", optional=True),
             "first_seen_at_epoch_s": _integer(raw, "first_seen_at"),
             "last_seen_at_epoch_s": _integer(raw, "last_seen_at"),
@@ -235,9 +243,9 @@ def _map_row(table: str, raw: dict) -> dict:
             "observed_at_epoch_s": observed,
             "first_funded_at_epoch_s": _integer(raw, "first_funded_at", optional=True),
             "stats_available": stats_available,
-            "quality_score": _numeric(raw, "quality_score"),
+             "quality_score": _numeric(raw, "quality_score", minimum=Decimal("0"), maximum=Decimal("100")),
             "quality_grade": _text(raw, "quality_grade", optional=True),
-            "coverage_pct": _numeric(raw, "coverage_pct"),
+             "coverage_pct": _numeric(raw, "coverage_pct", minimum=Decimal("0"), maximum=Decimal("100")),
             "realized_profit_usd": _numeric(raw, "realized_profit_usd"),
             "unrealized_profit_usd": _numeric(raw, "unrealized_profit_usd"),
             "winrate": _numeric(raw, "winrate"),
@@ -270,7 +278,7 @@ def _map_row(table: str, raw: dict) -> dict:
             "net_flow_usd": _numeric(raw, "net_flow_usd"),
             "buyer_count": _integer(raw, "buyer_count"),
             "seller_count": _integer(raw, "seller_count"),
-            "buy_pressure_pct": _numeric(raw, "buy_pressure_pct", nonnegative=True),
+             "buy_pressure_pct": _numeric(raw, "buy_pressure_pct", minimum=Decimal("0"), maximum=Decimal("100")),
             "buy_count": _integer(raw, "buy_count"),
             "sell_count": _integer(raw, "sell_count"),
             "flow_candidate": _boolean(raw, "flow_candidate"),
@@ -281,17 +289,19 @@ def _map_row(table: str, raw: dict) -> dict:
         chain = _text(raw, "chain")
         wallet = _text(raw, "wallet")
         event_key = _validate_hash(raw.get("event_key"), "activity event_key")
+        if chain not in _CHAIN_VALUES:
+            raise GMGNExportError("GMGN activity event contains an unsupported chain.")
         return {
             "event_key": event_key,
-            "chain": chain if chain in _CHAIN_VALUES else _raise_chain(),
+            "chain": chain,
             "wallet_address": wallet,
             "token_address": _text(raw, "token_address"),
             "symbol": _text(raw, "symbol", optional=True),
             "event_type": _text(raw, "event_type"),
-            "token_amount": _numeric(raw, "token_amount", nonnegative=True),
-            "cost_usd": _numeric(raw, "cost_usd", nonnegative=True),
-            "buy_cost_usd": _numeric(raw, "buy_cost_usd", nonnegative=True),
-            "gas_usd": _numeric(raw, "gas_usd", nonnegative=True),
+            "token_amount": _numeric(raw, "token_amount"),
+            "cost_usd": _numeric(raw, "cost_usd"),
+            "buy_cost_usd": _numeric(raw, "buy_cost_usd"),
+            "gas_usd": _numeric(raw, "gas_usd"),
             "price_usd": _numeric(raw, "price_usd", nonnegative=True),
             "upstream_timestamp_epoch_s": _integer(raw, "upstream_timestamp"),
             "tx_hash": _text(raw, "tx_hash", optional=True),
@@ -355,9 +365,6 @@ def _map_row(table: str, raw: dict) -> dict:
 
     raise GMGNExportError("Unknown local GMGN source table.")
 
-
-def _raise_chain():
-    raise GMGNExportError("GMGN activity event contains an unsupported chain.")
 
 
 @dataclass(frozen=True)
