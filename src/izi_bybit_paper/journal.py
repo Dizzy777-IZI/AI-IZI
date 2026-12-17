@@ -249,6 +249,9 @@ class BybitPaperDecisionJournal:
                 check = db.execute("PRAGMA integrity_check").fetchone()
                 if not check or check[0] != "ok":
                     raise BybitPaperJournalError("Bybit PAPER journal integrity check failed.")
+                integrity = db.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise BybitPaperJournalError("Bybit PAPER journal integrity check failed.")
                 meta = db.execute("SELECT * FROM bybit_paper_meta WHERE singleton=1").fetchone()
                 if meta is None:
                     raise BybitPaperJournalError("Bybit PAPER journal metadata is missing.")
@@ -295,8 +298,6 @@ class BybitPaperDecisionJournal:
                 meta = db.execute("SELECT version, kill_switch_active FROM bybit_paper_meta WHERE singleton=1").fetchone()
                 if meta is None:
                     raise BybitPaperJournalError("Bybit PAPER journal metadata is missing.")
-                if bool(meta["kill_switch_active"]):
-                    raise BybitPaperJournalError("Bybit PAPER kill switch is active; new decisions are blocked.")
                 prior = db.execute(
                     "SELECT risk_input_json, risk_result_json FROM bybit_paper_decisions WHERE decision_id=?",
                     (decision_id,),
@@ -306,6 +307,8 @@ class BybitPaperDecisionJournal:
                         raise BybitPaperJournalConflictError("Bybit PAPER decision ID was reused with different content.")
                     db.commit()
                     return {"decision_id": decision_id, "duplicate": True, "version": int(meta["version"])}
+                if bool(meta["kill_switch_active"]):
+                    raise BybitPaperJournalError("Bybit PAPER kill switch is active; new decisions are blocked.")
                 cursor = db.execute(
                     """INSERT INTO bybit_paper_decisions
                     (decision_id, risk_input_json, risk_result_json, decision_at_ms)
