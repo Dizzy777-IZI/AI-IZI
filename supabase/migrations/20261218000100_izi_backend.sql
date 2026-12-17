@@ -212,7 +212,7 @@ begin
               and p.policyname = v_policy_name
         ) then
             execute format(
-                'create policy %I on public.%I for select to authenticated using (auth.uid() = owner_id)',
+                'create policy %I on public.%I for select to authenticated using ((select auth.uid()) = owner_id)',
                 v_policy_name, v_table_name
             );
         end if;
@@ -226,7 +226,7 @@ begin
               and p.policyname = v_policy_name
         ) then
             execute format(
-                'create policy %I on public.%I for insert to authenticated with check (auth.uid() = owner_id)',
+                'create policy %I on public.%I for insert to authenticated with check ((select auth.uid()) = owner_id)',
                 v_policy_name, v_table_name
             );
         end if;
