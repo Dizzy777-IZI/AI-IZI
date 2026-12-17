@@ -256,25 +256,28 @@ class BybitPaperDecisionJournal:
                     "SELECT seq, decision_id, risk_input_json, risk_result_json, decision_at_ms "
                     "FROM bybit_paper_decisions ORDER BY seq"
                 ).fetchall()
+                decision_rows = [
+                    {
+                        "seq": int(row["seq"]),
+                        "decision_id": str(row["decision_id"]),
+                        "risk_input_json": json.loads(row["risk_input_json"]),
+                        "risk_result_json": json.loads(row["risk_result_json"]),
+                        "decision_at_ms": int(row["decision_at_ms"]),
+                    } for row in decisions
+                ]
+                latest_input = decision_rows[-1]["risk_input_json"] if decision_rows else {}
                 return {
                     "risk_config_fingerprint": str(meta["risk_config_fingerprint"]),
                     "version": int(meta["version"]),
                     "initial_equity": str(meta["initial_equity"]),
-                    "equity": str(meta["initial_equity"]),
-                    "daily_loss_fraction": "0",
-                    "open_positions": 0,
-                    "pending_entry_orders": 0,
+                    "equity": str(latest_input.get("equity", meta["initial_equity"])),
+                    "daily_loss_fraction": str(latest_input.get("daily_loss_fraction", "0")),
+                    "open_positions": int(latest_input.get("open_positions", 0)),
+                    "pending_entry_orders": int(latest_input.get("pending_entry_orders", 0)),
+                    "account_state_observed": bool(decision_rows),
                     "kill_switch_active": bool(meta["kill_switch_active"]),
                     "kill_switch_reason": str(meta["kill_switch_reason"]),
-                    "decisions": [
-                        {
-                            "seq": int(row["seq"]),
-                            "decision_id": str(row["decision_id"]),
-                            "risk_input_json": json.loads(row["risk_input_json"]),
-                            "risk_result_json": json.loads(row["risk_result_json"]),
-                            "decision_at_ms": int(row["decision_at_ms"]),
-                        } for row in decisions
-                    ],
+                    "decisions": decision_rows,
                 }
             finally:
                 db.close()
