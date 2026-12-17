@@ -337,6 +337,72 @@ class SupabaseReadBackTests(unittest.TestCase):
             client.verify_gmgn_records("gmgn_refresh_runs", [record])
 
 
+    def test_full_gmgn_table_audit_uses_keyset_pagination_and_order_independent_digest(self):
+        from urllib.parse import parse_qs, urlsplit
+        from izi_supabase.integrity import RecordDigest
+
+        config = make_config()
+        records = [
+            {
+                "event_key": f"{index:064x}",
+                "source_run_id": index + 1,
+                "chain": "sol",
+                "category": "smartdegen",
+                "period": "7d",
+                "flow_window": "1h",
+                "observed_at_epoch_s": 1700000000 + index,
+                "trade_records_returned": 1,
+                "wallet_profiles_enriched": 1,
+                "coverage_json": {"count": index},
+            }
+            for index in range(1, 102)
+        ]
+        remote = [
+            {"id": index, "owner_id": config.owner_id, "received_at": "2026-12-18T00:00:00+00:00", **record}
+            for index, record in enumerate(records, start=1)
+        ]
+        requests = []
+
+        def fake_open(request, timeout):
+            requests.append(request)
+            query = parse_qs(urlsplit(request.full_url).query)
+            after = query.get("event_key", [""])[0]
+            after = after.removeprefix("gt.")
+            rows = [row for row in remote if row["event_key"] > after][:100]
+            return FakeResponse(200, json.dumps(rows).encode("utf-8"))
+
+        client = SupabaseRestClient(config, opener=fake_open)
+        audit = client.audit_gmgn_table("gmgn_refresh_runs")
+        digest = RecordDigest()
+        for record in records:
+            digest.update(record)
+        self.assertEqual(audit, {"row_count": 101, "sha256": digest.hexdigest()})
+        self.assertEqual(len(requests), 2)
+        self.assertIn("order=event_key.asc", requests[0].full_url)
+
+    def test_full_gmgn_table_audit_rejects_rows_outside_owner_scope(self):
+        config = make_config()
+        record = {
+            "event_key": "e" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        remote = {"owner_id": str(uuid.uuid4()), **record}
+        client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabasePolicyError):
+            client.audit_gmgn_table("gmgn_refresh_runs")
+
+
 class LocalMarketSyncTests(unittest.TestCase):
     def make_database(self, directory):
         path = Path(directory) / "market.sqlite3"
