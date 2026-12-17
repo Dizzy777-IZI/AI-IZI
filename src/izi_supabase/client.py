@@ -578,7 +578,7 @@ class SupabaseRestClient:
                     raise SupabaseRequestError(f"Supabase returned invalid numeric data for {table}.{field}.") from None
                 if not numeric.is_finite():
                     raise SupabaseRequestError(f"Supabase returned non-finite data for {table}.{field}.")
-                projected[field] = format(numeric, "f")
+                projected[field] = format(numeric.normalize(), "f")
             normalized.append(self._validate_gmgn_record(table, projected))
         return normalized
 
