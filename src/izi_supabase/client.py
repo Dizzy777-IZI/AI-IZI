@@ -750,7 +750,7 @@ class SupabaseRestClient:
                     ("pending_entry_orders", "pending_entry_orders"),
                 )
                 for input_field, column in mirrored_fields:
-                    if input_field not in record["risk_input_json"] or not self._equivalent(
+                    if input_field not in record["risk_input_json"] or not cls._equivalent(
                         record[column], record["risk_input_json"][input_field]
                     ):
                         raise SupabaseRequestError(f"Bybit PAPER risk input differs from its {column} column.")
