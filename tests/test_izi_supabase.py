@@ -502,6 +502,7 @@ class MigrationSecurityTests(unittest.TestCase):
         self.assertIn("enable row level security", sql)
         self.assertIn("v_policy_name := v_table_name || '_select_own';", sql)
         self.assertIn("v_policy_name := v_table_name || '_insert_own';", sql)
+        self.assertEqual(sql.count("drop policy if exists %i on public.%i"), 2)
         self.assertIn("foreach v_table_name in array v_table_names loop", sql)
         for table in tables:
             with self.subTest(table=table):
