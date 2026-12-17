@@ -16,6 +16,7 @@ from izi_supabase.client import (
     SupabaseSchemaError, SupabaseTransientError,
 )
 from izi_supabase.market_sync import MarketSyncError, read_market_snapshots, sync_market_database
+from izi_supabase.sync_market import main as supabase_sync_main
 
 
 def make_jwt(claims):
