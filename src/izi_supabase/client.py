@@ -20,6 +20,8 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
+from .integrity import RecordDigest
+
 
 class SupabaseError(RuntimeError):
     """Base class for safe, user-facing Supabase errors."""
@@ -204,6 +206,19 @@ class SupabaseRestClient:
         }),
     }
     EVENT_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+    GMGN_NUMERIC_COLUMNS = {
+        "gmgn_trade_observations": frozenset({"amount_usd", "price_usd"}),
+        "gmgn_wallet_stat_snapshots": frozenset({
+            "quality_score", "coverage_pct", "realized_profit_usd", "unrealized_profit_usd",
+            "winrate", "pnl_ratio", "total_cost_usd", "buy_count", "sell_count",
+        }),
+        "gmgn_token_flow_snapshots": frozenset({
+            "buy_usd", "sell_usd", "net_flow_usd", "buy_pressure_pct",
+        }),
+        "gmgn_activity_events": frozenset({
+            "token_amount", "cost_usd", "buy_cost_usd", "gas_usd", "price_usd",
+        }),
+    }
     SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
     BIGINT_MAX = (1 << 63) - 1
     RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
@@ -526,6 +541,66 @@ class SupabaseRestClient:
         for offset in range(0, len(validated), 100):
             verified += self._verify_rows(table, validated[offset:offset + 100])
         return verified
+
+    def _fetch_gmgn_audit_page(self, table: str, after_event_key: str | None) -> list[dict]:
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        if after_event_key is not None and not self.EVENT_KEY_PATTERN.fullmatch(after_event_key):
+            raise SupabaseRequestError("GMGN audit cursor is invalid.")
+        params = {
+            "select": "*",
+            "owner_id": "eq." + self.config.owner_id,
+            "order": "event_key.asc",
+            "limit": "100",
+        }
+        if after_event_key is not None:
+            params["event_key"] = "gt." + after_event_key
+        url = f"{self.config.base_url}/rest/v1/{table}?{urllib.parse.urlencode(params)}"
+        rows = self._parse_json_rows(self._request("GET", url), table)
+        previous = after_event_key or ""
+        normalized = []
+        numeric_fields = self.GMGN_NUMERIC_COLUMNS.get(table, frozenset())
+        for row in rows:
+            if row.get("owner_id") != self.config.owner_id:
+                raise SupabasePolicyError(f"Supabase returned a row outside the authenticated owner scope for {table}.")
+            key = row.get("event_key")
+            if not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key) or key <= previous:
+                raise SupabaseRequestError(f"Supabase pagination returned an invalid or non-increasing key for {table}.")
+            previous = key
+            projected = {field: row.get(field) for field in self.GMGN_COLUMNS[table]}
+            for field in numeric_fields:
+                value = projected[field]
+                if value is None:
+                    continue
+                try:
+                    numeric = Decimal(str(value))
+                except (InvalidOperation, ValueError, TypeError):
+                    raise SupabaseRequestError(f"Supabase returned invalid numeric data for {table}.{field}.") from None
+                if not numeric.is_finite():
+                    raise SupabaseRequestError(f"Supabase returned non-finite data for {table}.{field}.")
+                projected[field] = format(numeric, "f")
+            normalized.append(self._validate_gmgn_record(table, projected))
+        return normalized
+
+    def audit_gmgn_table(self, table: str) -> dict:
+        """Stream the full authenticated owner partition and return count + content digest."""
+        if table not in self.GMGN_COLUMNS:
+            raise SupabaseRequestError("GMGN table is not in the approved export allowlist.")
+        digest = RecordDigest()
+        row_count = 0
+        after_key = None
+        while True:
+            page = self._fetch_gmgn_audit_page(table, after_key)
+            if not page:
+                break
+            for record in page:
+                digest.update(record)
+                row_count += 1
+            after_key = page[-1]["event_key"]
+            if len(page) < 100:
+                break
+        return {"row_count": row_count, "sha256": digest.hexdigest()}
+
 
 
 class SupabaseResponseTooLargeError(SupabaseRequestError):
