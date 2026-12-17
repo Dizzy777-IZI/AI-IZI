@@ -161,8 +161,11 @@ def evaluate_swap_intent(
         return reject("minimum_output_raw must be a positive integer")
     if type(now_ms) is not int or not 0 < now_ms <= MAX_SUPPORTED_TIMESTAMP_MS:
         return reject("now_ms must be a supported positive Unix-millisecond timestamp")
-    if type(intent.quote_timestamp_ms) is not int or intent.quote_timestamp_ms <= 0:
-        return reject("quote timestamp must be a positive integer")
+    if (
+        type(intent.quote_timestamp_ms) is not int
+        or not 0 < intent.quote_timestamp_ms <= MAX_SUPPORTED_TIMESTAMP_MS
+    ):
+        return reject("quote timestamp must be a supported positive Unix-millisecond timestamp")
     quote_age = now_ms - intent.quote_timestamp_ms
     if quote_age < 0 or quote_age > policy.max_quote_age_ms:
         return reject("quote is stale or timestamp is in the future")
