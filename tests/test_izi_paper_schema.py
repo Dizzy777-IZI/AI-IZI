@@ -28,6 +28,8 @@ class SupabasePaperMigrationTests(unittest.TestCase):
         self.assertIn("references public.solana_paper_journal_events(owner_id, config_fingerprint, intent_id)", sql)
         self.assertIn("unique (owner_id, config_fingerprint, source_wallet, source_signature)", sql)
         self.assertIn("unique (owner_id, risk_config_fingerprint, decision_id)", sql)
+        self.assertIn("unique (owner_id, config_fingerprint, journal_version)", sql)
+        self.assertIn("unique (owner_id, risk_config_fingerprint, snapshot_version)", sql)
         self.assertIn("revoke all on table public.%i from anon", sql)
         self.assertIn("revoke all on table public.%i from public", sql)
         self.assertNotIn("grant update", sql)
