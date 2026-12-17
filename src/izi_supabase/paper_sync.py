@@ -91,17 +91,41 @@ def _decimal(value: Any, field: str, *, positive=False, nonnegative=False, max_v
     return format(number.normalize(), "f")
 
 
-def build_solana_paper_records(
-    snapshot: dict,
-    config_fingerprint: str,
+def _solana_state_record(
+    fingerprint: str,
+    version: int,
+    event_count: int,
+    source_event_count: int,
+    initial_balances: dict[str, int],
+    current_balances: dict[str, int],
+    initial_sol: int,
+    current_sol: int,
+    kill_switch: bool,
+    kill_reason: str,
     snapshot_at_ms: int,
-) -> dict[str, list[dict]]:
-    """Convert a verified local EncryptedPaperJournal.snapshot() to cloud rows."""
+) -> dict:
+    return {
+        "event_key": _event_key(["solana_paper_state_snapshots", fingerprint, version]),
+        "config_fingerprint": fingerprint,
+        "journal_version": version,
+        "event_count": event_count,
+        "source_event_count": source_event_count,
+        "initial_token_balances": dict(initial_balances),
+        "current_token_balances": dict(current_balances),
+        "initial_sol_balance_lamports": initial_sol,
+        "current_sol_balance_lamports": current_sol,
+        "kill_switch_active": kill_switch,
+        "kill_switch_reason": kill_reason,
+        "snapshot_at_ms": snapshot_at_ms,
+    }
+
+
+def build_solana_paper_records(snapshot: dict, config_fingerprint: str) -> dict[str, list[dict]]:
+    """Reconstruct every append-only state version from the complete local journal."""
     fingerprint = _fingerprint(config_fingerprint)
     if not isinstance(snapshot, dict):
         raise PaperSyncError("Solana paper journal snapshot must be an object.")
     version = _int(snapshot.get("version"), "version")
-    snapshot_at = _int(snapshot_at_ms, "snapshot_at_ms")
     initial = snapshot.get("initial_token_balances")
     if not isinstance(initial, dict):
         raise PaperSyncError("Solana initial token balances must be an object.")
@@ -122,24 +146,42 @@ def build_solana_paper_records(
     events = snapshot.get("events")
     if not isinstance(source_events, list) or not isinstance(events, list):
         raise PaperSyncError("Solana paper journal event collections are malformed.")
-    if version < len(events):
-        raise PaperSyncError("Solana paper journal version is behind its event count.")
+    if version != len(events) + int(kill_switch):
+        raise PaperSyncError("Solana paper journal version does not reconcile with event and kill-switch history.")
+
+    expected_sources = set()
+    for pair in source_events:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise PaperSyncError("Solana source event identity is malformed.")
+        wallet, signature = pair
+        if not isinstance(wallet, str) or not wallet.strip() or not isinstance(signature, str) or not signature.strip():
+            raise PaperSyncError("Solana source wallet/signature is missing.")
+        if (wallet, signature) in expected_sources:
+            raise PaperSyncError("Solana source-event snapshot contains duplicate deduplication keys.")
+        expected_sources.add((wallet, signature))
 
     journal_rows = []
     source_rows = []
-    event_intents: dict[str, dict] = {}
+    state_rows = [
+        _solana_state_record(
+            fingerprint, 0, 0, 0, initial_balances, initial_balances,
+            initial_sol, initial_sol, False, "", 0,
+        )
+    ]
+    observed_sources = set()
+    first_intent_by_source = {}
     current_balances = dict(initial_balances)
     current_sol = initial_sol
-    source_count = 0
     previous_seq = 0
 
     for row in events:
         if not isinstance(row, dict):
             raise PaperSyncError("Solana paper event row must be an object.")
         seq = _int(row.get("seq"), "event sequence", minimum=1)
-        if seq <= previous_seq:
-            raise PaperSyncError("Solana paper journal sequence is duplicated or out of order.")
+        if seq != previous_seq + 1:
+            raise PaperSyncError("Solana paper journal sequence has a gap or duplicate.")
         previous_seq = seq
+
         intent_id = row.get("intent_id")
         if not isinstance(intent_id, str) or not intent_id.strip() or len(intent_id) > 128:
             raise PaperSyncError("Solana paper intent ID is invalid.")
@@ -147,13 +189,14 @@ def build_solana_paper_records(
         result = _json_object(row.get("result_json"), "result_json")
         if intent.get("intent_id") != intent_id or result.get("intent_id") != intent_id:
             raise PaperSyncError("Solana paper intent ID does not match stored JSON.")
-        if result.get("status") not in {"FILLED", "REJECTED"}:
-            raise PaperSyncError("Solana paper event status is invalid.")
+        status = result.get("status")
+        accepted = result.get("accepted")
+        if status not in {"FILLED", "REJECTED"} or type(accepted) is not bool or (status == "FILLED") is not accepted:
+            raise PaperSyncError("Solana paper event status/accepted flag is inconsistent.")
         if result.get("can_sign") is not False or result.get("can_submit") is not False:
             raise PaperSyncError("Solana paper journal must prove no signing or submission.")
-        if type(result.get("accepted")) is not bool:
-            raise PaperSyncError("Solana paper accepted flag is invalid.")
         created_at = _int(row.get("created_at_ms"), "created_at_ms")
+
         journal_rows.append({
             "event_key": _event_key(["solana_paper_journal_events", fingerprint, seq, intent_id]),
             "config_fingerprint": fingerprint,
@@ -164,11 +207,29 @@ def build_solana_paper_records(
             "result_json": result,
             "created_at_ms": created_at,
         })
-        event_intents[intent_id] = intent
 
-        if result["accepted"]:
-            if result["status"] != "FILLED":
-                raise PaperSyncError("Accepted Solana paper journal event is not a FILLED result.")
+        source_wallet = intent.get("source_wallet")
+        source_signature = intent.get("source_signature")
+        if source_wallet is not None or source_signature is not None:
+            if not isinstance(source_wallet, str) or not source_wallet.strip():
+                raise PaperSyncError("Solana copy-trade source wallet is invalid.")
+            if not isinstance(source_signature, str) or not source_signature.strip():
+                raise PaperSyncError("Solana copy-trade source signature is invalid.")
+            pair = (source_wallet, source_signature)
+            if pair not in expected_sources:
+                raise PaperSyncError("Solana journal source intent is missing from source-event deduplication state.")
+            if pair not in observed_sources:
+                observed_sources.add(pair)
+                first_intent_by_source[pair] = intent_id
+                source_rows.append({
+                    "event_key": _event_key(["solana_paper_source_events", fingerprint, source_wallet, source_signature]),
+                    "config_fingerprint": fingerprint,
+                    "source_wallet": source_wallet,
+                    "source_signature": source_signature,
+                    "first_intent_id": intent_id,
+                })
+
+        if accepted:
             input_mint = result.get("input_mint")
             output_mint = result.get("output_mint")
             if not isinstance(input_mint, str) or not _MINT.fullmatch(input_mint):
@@ -185,56 +246,26 @@ def build_solana_paper_records(
             current_balances[output_mint] = current_balances.get(output_mint, 0) + output_amount
             current_sol -= network_fee
 
-    for pair in source_events:
-        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
-            raise PaperSyncError("Solana source event identity is malformed.")
-        source_wallet, source_signature = pair
-        if not isinstance(source_wallet, str) or not source_wallet.strip():
-            raise PaperSyncError("Solana source wallet is missing.")
-        if not isinstance(source_signature, str) or not source_signature.strip():
-            raise PaperSyncError("Solana source signature is missing.")
-        matches = [
-            intent_id for intent_id, intent in event_intents.items()
-            if intent.get("source_wallet") == source_wallet
-            and intent.get("source_signature") == source_signature
-        ]
-        if not matches:
-            raise PaperSyncError("Solana source-event deduplication row has no matching journal intent.")
-        first_intent_id = matches[0]
-        source_rows.append({
-            "event_key": _event_key([
-                "solana_paper_source_events", fingerprint, source_wallet, source_signature,
-            ]),
-            "config_fingerprint": fingerprint,
-            "source_wallet": source_wallet,
-            "source_signature": source_signature,
-            "first_intent_id": first_intent_id,
-        })
-        source_count += 1
+        state_rows.append(_solana_state_record(
+            fingerprint, seq, seq, len(observed_sources), initial_balances,
+            current_balances, initial_sol, current_sol, False, "", created_at,
+        ))
 
-    state = {
-        "event_key": _event_key([
-            "solana_paper_state_snapshots", fingerprint, version,
-            len(journal_rows), source_count, snapshot_at,
-        ]),
-        "config_fingerprint": fingerprint,
-        "journal_version": version,
-        "event_count": len(journal_rows),
-        "source_event_count": source_count,
-        "initial_token_balances": initial_balances,
-        "current_token_balances": current_balances,
-        "initial_sol_balance_lamports": initial_sol,
-        "current_sol_balance_lamports": current_sol,
-        "kill_switch_active": kill_switch,
-        "kill_switch_reason": kill_reason,
-        "snapshot_at_ms": snapshot_at,
-    }
+    if observed_sources != expected_sources:
+        raise PaperSyncError("Solana source-event deduplication state does not match the journal intents.")
+
+    if kill_switch:
+        kill_time = _int(events[-1].get("created_at_ms"), "kill-switch snapshot time") if events else 0
+        state_rows.append(_solana_state_record(
+            fingerprint, version, len(events), len(observed_sources), initial_balances,
+            current_balances, initial_sol, current_sol, True, kill_reason, kill_time,
+        ))
+
     return {
         "solana_paper_journal_events": journal_rows,
         "solana_paper_source_events": source_rows,
-        "solana_paper_state_snapshots": [state],
+        "solana_paper_state_snapshots": state_rows,
     }
-
 
 def build_bybit_paper_records(snapshot: dict, snapshot_at_ms: int) -> dict[str, list[dict]]:
     """Convert a Bybit risk-decision journal; never describes an order or fill."""
