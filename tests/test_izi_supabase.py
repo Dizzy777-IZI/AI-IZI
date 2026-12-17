@@ -106,7 +106,16 @@ class SupabaseClientTests(unittest.TestCase):
                 make_config(SUPABASE_ACCESS_TOKEN=token)
 
     def test_config_rejects_bad_or_mismatched_user_claim(self):
-        for token in ("not-a-jwt", make_jwt({"sub": "not-a-uuid", "role": "authenticated"})):
+        invalid_claims = (
+            {"sub": "not-a-uuid", "role": "authenticated", "aud": "authenticated",
+             "exp": int(time.time()) + 3600},
+            {"sub": str(uuid.uuid4()), "role": "authenticated", "aud": "anon",
+             "exp": int(time.time()) + 3600},
+            {"sub": str(uuid.uuid4()), "role": "authenticated", "aud": "authenticated"},
+            {"sub": str(uuid.uuid4()), "role": "authenticated", "aud": "authenticated",
+             "exp": "not-a-number"},
+        )
+        for token in ("not-a-jwt", *(make_jwt(claims) for claims in invalid_claims)):
             with self.subTest(token=token), self.assertRaises(SupabaseConfigurationError):
                 make_config(SUPABASE_ACCESS_TOKEN=token)
 
