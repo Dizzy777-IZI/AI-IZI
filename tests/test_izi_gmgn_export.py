@@ -12,6 +12,7 @@ from izi_supabase.gmgn_export import (
     GMGNExportError,
     GMGNExportSession,
 )
+from izi_supabase.integrity import RecordDigest
 
 
 PASSPHRASE = "test-only-gmgn-sqlcipher-passphrase"
@@ -157,6 +158,13 @@ class FakeExportClient:
                 raise AssertionError("fake remote data differs from source row")
         return len(records)
 
+    def audit_gmgn_table(self, table):
+        stored = self.rows.get(table, {})
+        digest = RecordDigest()
+        for key in sorted(stored):
+            digest.update(stored[key])
+        return {"row_count": len(stored), "sha256": digest.hexdigest()}
+
 
 class GMGNExportTests(unittest.TestCase):
     def test_preflight_counts_and_hashes_all_seven_tables_without_mutating_source(self):
@@ -217,6 +225,31 @@ class GMGNExportTests(unittest.TestCase):
             with GMGNExportSession(path, PASSPHRASE) as exporter:
                 with self.assertRaises(GMGNExportError):
                     exporter.upload(FakeExportClient())
+
+    def test_upload_fails_when_cloud_has_unexpected_extra_gmgn_rows(self):
+        class ExtraRowClient(FakeExportClient):
+            def audit_gmgn_table(self, table):
+                if table == "gmgn_refresh_runs":
+                    self.rows[table]["f" * 64] = {
+                        "event_key": "f" * 64,
+                        "source_run_id": 999,
+                        "chain": "sol",
+                        "category": "smartdegen",
+                        "period": "7d",
+                        "flow_window": "1h",
+                        "observed_at_epoch_s": 1700000000,
+                        "trade_records_returned": 0,
+                        "wallet_profiles_enriched": 0,
+                        "coverage_json": {},
+                    }
+                return super().audit_gmgn_table(table)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = make_encrypted_gmgn_database(Path(folder) / "gmgn.sqlite3")
+            with GMGNExportSession(path, PASSPHRASE) as exporter:
+                exporter.preflight()
+                with self.assertRaises(GMGNExportError):
+                    exporter.upload(ExtraRowClient())
 
     def test_wrong_passphrase_plaintext_and_missing_schema_fail_closed(self):
         with tempfile.TemporaryDirectory() as folder:
