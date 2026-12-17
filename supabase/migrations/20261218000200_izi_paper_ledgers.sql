@@ -18,7 +18,14 @@ create table if not exists public.solana_paper_journal_events (
     constraint solana_paper_events_owner_intent_unique unique (owner_id, config_fingerprint, intent_id),
     constraint solana_paper_events_owner_version_unique unique (owner_id, config_fingerprint, journal_version),
     constraint solana_paper_events_result_intent_matches check (result_json ->> 'intent_id' = intent_id),
-    constraint solana_paper_events_status_valid check (result_json ->> 'status' in ('FILLED', 'REJECTED')),
+    constraint solana_paper_events_status_valid check (
+        result_json ? 'accepted'
+        and jsonb_typeof(result_json -> 'accepted') = 'boolean'
+        and (
+            (result_json ->> 'status' = 'FILLED' and result_json -> 'accepted' = 'true'::jsonb)
+            or (result_json ->> 'status' = 'REJECTED' and result_json -> 'accepted' = 'false'::jsonb)
+        )
+    ),
     constraint solana_paper_events_never_signs check (result_json ? 'can_sign' and result_json -> 'can_sign' = 'false'::jsonb),
     constraint solana_paper_events_never_submits check (result_json ? 'can_submit' and result_json -> 'can_submit' = 'false'::jsonb)
 );
@@ -103,8 +110,19 @@ create table if not exists public.bybit_paper_risk_decisions (
     constraint bybit_paper_decisions_result_never_executes check (
         risk_result_json ? 'execution_enabled' and risk_result_json -> 'execution_enabled' = 'false'::jsonb
     ),
+    constraint bybit_paper_decisions_result_required_fields check (
+        risk_result_json ? 'allowed'
+        and jsonb_typeof(risk_result_json -> 'allowed') = 'boolean'
+        and risk_result_json ? 'reason'
+        and jsonb_typeof(risk_result_json -> 'reason') = 'string'
+    ),
+    constraint bybit_paper_decisions_result_no_order_fill check (
+        not (risk_result_json ?| array['order_id', 'exchange_order_id', 'fill_id', 'fill_price'])
+    ),
     constraint bybit_paper_decisions_result_intent_matches check (
         risk_result_json ->> 'decision_id' = decision_id
+        and (risk_result_json ->> 'allowed')::boolean = allowed
+        and risk_result_json ->> 'reason' = reason
     )
 );
 create index if not exists idx_bybit_paper_decisions_owner_symbol_time
@@ -130,6 +148,24 @@ create table if not exists public.bybit_paper_state_snapshots (
     constraint bybit_paper_state_owner_version_unique unique (owner_id, risk_config_fingerprint, snapshot_version),
     constraint bybit_paper_state_never_executes check (
         state_json ? 'execution_enabled' and state_json -> 'execution_enabled' = 'false'::jsonb
+    ),
+    constraint bybit_paper_state_required_fields check (
+        state_json ? 'journal_version'
+        and jsonb_typeof(state_json -> 'journal_version') = 'number'
+        and (state_json ->> 'journal_version')::bigint = snapshot_version
+        and state_json ? 'decision_count'
+        and jsonb_typeof(state_json -> 'decision_count') = 'number'
+        and (state_json ->> 'decision_count')::bigint = snapshot_version - case when kill_switch_active then 1 else 0 end
+        and state_json ? 'risk_context_observed'
+        and jsonb_typeof(state_json -> 'risk_context_observed') = 'boolean'
+        and state_json ->> 'mode' = 'PAPER_RISK_DECISIONS_ONLY'
+        and (
+            (snapshot_version - case when kill_switch_active then 1 else 0 end = 0
+             and state_json -> 'risk_context_observed' = 'false'::jsonb)
+            or
+            (snapshot_version - case when kill_switch_active then 1 else 0 end > 0
+             and state_json -> 'risk_context_observed' = 'true'::jsonb)
+        )
     ),
     constraint bybit_paper_state_kill_switch_reason check (
         (kill_switch_active and length(trim(kill_switch_reason)) > 0)
