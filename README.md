@@ -4,7 +4,7 @@ AI-IZI is the standalone research and engineering repository for PROJECT IZI. It
 
 ## Scope
 
-This repository contains the trading-system foundation: Bybit public market data, strict OHLCV validation, inference contracts, deterministic risk checks, feature engineering, backtest foundations, a read-only account audit, and the independent read-only GMGN Smart Wallet Radar. Solana swap automation is currently limited to a fail-closed paper-policy foundation.
+This repository contains the trading-system foundation: Bybit public market data, strict OHLCV validation, inference contracts, deterministic risk checks, feature engineering, backtest foundations, a read-only account audit, and the independent read-only GMGN Smart Wallet Radar. Solana swap automation currently has a fail-closed policy and optional SQLCipher-backed paper simulator only.
 
 ## Safety boundaries
 
