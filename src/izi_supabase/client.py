@@ -617,13 +617,14 @@ class SupabaseRestClient:
         if not isinstance(fingerprint, str) or not cls.EVENT_KEY_PATTERN.fullmatch(fingerprint):
             raise SupabaseRequestError(f"Paper journal configuration fingerprint is invalid for {table}.")
 
+        normalized = dict(record)
         for field in cls.PAPER_INTEGER_COLUMNS.get(table, frozenset()):
-            value = record.get(field)
+            value = normalized.get(field)
             if type(value) is not int or value < 0 or value > cls.BIGINT_MAX:
                 raise SupabaseRequestError(f"Paper journal integer field {field} is invalid.")
 
         for field in cls.PAPER_NUMERIC_COLUMNS.get(table, frozenset()):
-            value = record.get(field)
+            value = normalized.get(field)
             if value is None:
                 continue
             try:
@@ -636,6 +637,8 @@ class SupabaseRestClient:
                 raise SupabaseRequestError(f"Paper journal numeric field {field} must be positive.")
             if field == "daily_loss_fraction" and not Decimal("0") <= number <= Decimal("0.0075"):
                 raise SupabaseRequestError("Paper journal daily_loss_fraction exceeds the approved hard cap.")
+            normalized[field] = format(number.normalize(), "f")
+        record = normalized
 
         if table.startswith("solana_paper_"):
             if table == "solana_paper_journal_events":
@@ -645,8 +648,8 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Solana paper intent/result JSON must be objects.")
                 if intent.get("intent_id") != record["intent_id"] or result.get("intent_id") != record["intent_id"]:
                     raise SupabaseRequestError("Solana paper intent ID does not match its journal JSON.")
-                if result.get("status") not in {"FILLED", "REJECTED"}:
-                    raise SupabaseRequestError("Solana paper result status is invalid.")
+                if result.get("status") not in {"FILLED", "REJECTED"} or type(result.get("accepted")) is not bool:
+                    raise SupabaseRequestError("Solana paper result status/accepted flag is invalid.")
                 if result.get("can_sign") is not False or result.get("can_submit") is not False:
                     raise SupabaseRequestError("Solana paper record must prove can_sign=false and can_submit=false.")
             elif table == "solana_paper_source_events":
@@ -658,10 +661,19 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Solana paper kill-switch state must be boolean.")
                 if not isinstance(record["kill_switch_reason"], str):
                     raise SupabaseRequestError("Solana paper kill-switch reason must be text.")
-                if not isinstance(record["initial_token_balances"], dict) or not isinstance(record["current_token_balances"], dict):
-                    raise SupabaseRequestError("Solana paper token balances must be JSON objects.")
+                for field in ("initial_token_balances", "current_token_balances"):
+                    balances = record[field]
+                    if not isinstance(balances, dict):
+                        raise SupabaseRequestError("Solana paper token balances must be JSON objects.")
+                    for mint, amount in balances.items():
+                        if not isinstance(mint, str) or not re.fullmatch(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$", mint):
+                            raise SupabaseRequestError("Solana paper state contains an invalid token mint.")
+                        if type(amount) is not int or amount < 0 or amount > cls.BIGINT_MAX:
+                            raise SupabaseRequestError("Solana paper state contains an invalid token balance.")
                 if record["kill_switch_active"] != bool(record["kill_switch_reason"].strip()):
                     raise SupabaseRequestError("Solana paper kill-switch reason/state is inconsistent.")
+                if record["event_count"] > record["journal_version"] or record["source_event_count"] > record["event_count"]:
+                    raise SupabaseRequestError("Solana paper state event counts are inconsistent.")
 
         if table.startswith("bybit_paper_"):
             if record.get("execution_enabled") is not False:
@@ -671,6 +683,16 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Bybit PAPER decision direction is invalid.")
                 if record.get("margin_mode") != "ISOLATED":
                     raise SupabaseRequestError("Bybit PAPER decisions must use ISOLATED margin.")
+                if not isinstance(record.get("symbol"), str) or not re.fullmatch(r"^[A-Z0-9]{2,20}USDT$", record["symbol"]):
+                    raise SupabaseRequestError("Bybit PAPER decision symbol is invalid.")
+                if any(type(record.get(field)) is not int or record[field] < 0 for field in ("market_data_age_seconds", "open_positions", "pending_entry_orders")):
+                    raise SupabaseRequestError("Bybit PAPER integer risk inputs are invalid.")
+                if type(record.get("allowed")) is not bool or not isinstance(record.get("reason"), str) or not record["reason"].strip():
+                    raise SupabaseRequestError("Bybit PAPER decision outcome is invalid.")
+                if record["direction"] == "LONG" and not Decimal(str(record["stop_price"])) < Decimal(str(record["entry_price"])) < Decimal(str(record["take_profit_price"])):
+                    raise SupabaseRequestError("Bybit LONG price levels are inconsistent.")
+                if record["direction"] == "SHORT" and not Decimal(str(record["take_profit_price"])) < Decimal(str(record["entry_price"])) < Decimal(str(record["stop_price"])):
+                    raise SupabaseRequestError("Bybit SHORT price levels are inconsistent.")
                 if record.get("leverage") is None or Decimal(str(record["leverage"])) > Decimal("2"):
                     raise SupabaseRequestError("Bybit PAPER decision leverage exceeds the hard cap.")
                 if record.get("market_data_age_seconds") > 15:
@@ -688,6 +710,8 @@ class SupabaseRestClient:
             else:
                 if type(record["kill_switch_active"]) is not bool:
                     raise SupabaseRequestError("Bybit PAPER kill-switch state must be boolean.")
+                if any(type(record.get(field)) is not int or record[field] < 0 for field in ("open_positions", "pending_entry_orders")):
+                    raise SupabaseRequestError("Bybit PAPER state counts are invalid.")
                 if not isinstance(record["kill_switch_reason"], str):
                     raise SupabaseRequestError("Bybit PAPER kill-switch reason must be text.")
                 if record["kill_switch_active"] != bool(record["kill_switch_reason"].strip()):
