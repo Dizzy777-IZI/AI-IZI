@@ -385,13 +385,15 @@ class LocalMarketSyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path, captured = self.make_database(directory), []
 
+            test_case = self
+
             class FakeClient:
                 def insert_market_ticker_snapshots(self, records):
                     captured.extend(records)
                     return len(records)
 
                 def verify_market_ticker_snapshots(self, records):
-                    self.assertEqual(records, captured)
+                    test_case.assertEqual(records, captured)
                     return len(records)
 
             self.assertEqual(sync_market_database(path, FakeClient()), 1)
