@@ -1,3 +1,64 @@
+-- Verify RLS and grants on every table created by the migration.
+do $verify$
+declare
+    v_table_name text;
+    v_table_names text[] := array[
+        'market_ticker_snapshots',
+        'gmgn_refresh_runs',
+        'gmgn_trade_observations',
+        'gmgn_wallet_stat_snapshots',
+        'gmgn_token_flow_snapshots',
+        'gmgn_activity_events',
+        'gmgn_activity_sync_state',
+        'gmgn_token_intelligence_snapshots'
+    ];
+    v_rls_enabled boolean;
+    v_policy_count integer;
+    v_relation text;
+begin
+    foreach v_table_name in array v_table_names loop
+        select c.relrowsecurity
+          into v_rls_enabled
+          from pg_class as c
+          join pg_namespace as n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relname = v_table_name;
+
+        if coalesce(v_rls_enabled, false) is not true then
+            raise exception 'RLS is not enabled for public.%', v_table_name;
+        end if;
+
+        select count(*)
+          into v_policy_count
+          from pg_policies as p
+         where p.schemaname = 'public'
+           and p.tablename = v_table_name
+           and p.roles @> array['authenticated']::name[]
+           and p.policyname in (
+               v_table_name || '_select_own',
+               v_table_name || '_insert_own'
+           );
+
+        if v_policy_count <> 2 then
+            raise exception 'Expected two owner policies for public.%, got %', v_table_name, v_policy_count;
+        end if;
+
+        v_relation := format('public.%I', v_table_name);
+        if not has_table_privilege('authenticated', v_relation, 'SELECT')
+           or not has_table_privilege('authenticated', v_relation, 'INSERT')
+           or has_table_privilege('authenticated', v_relation, 'UPDATE')
+           or has_table_privilege('authenticated', v_relation, 'DELETE') then
+            raise exception 'Authenticated grants are not least-privilege for public.%', v_table_name;
+        end if;
+
+        if has_table_privilege('anon', v_relation, 'SELECT')
+           or has_table_privilege('anon', v_relation, 'INSERT')
+           or has_table_privilege('anon', v_relation, 'UPDATE')
+           or has_table_privilege('anon', v_relation, 'DELETE') then
+            raise exception 'Anonymous role has table access to public.%', v_table_name;
+        end if;
+    end loop;
+end $verify$;
+
 -- Executed against a disposable PostgreSQL instance with a minimal Supabase Auth contract.
 -- This verifies that the migration runs and that authenticated users cannot read
 -- or insert another user's rows, while UPDATE/DELETE and anonymous reads are denied.
