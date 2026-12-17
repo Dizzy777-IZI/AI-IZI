@@ -48,6 +48,16 @@ class SupabasePaperMigrationTests(unittest.TestCase):
         self.assertIn("market_data_age_seconds integer not null check (market_data_age_seconds between 0 and 15)", sql)
         self.assertIn("margin_mode text not null check (margin_mode = 'isolated')", sql)
 
+    def test_bybit_state_snapshot_contract_and_postgres_fixture_are_consistent(self):
+        migration = Path(__file__).resolve().parents[1] / "supabase/migrations/20261218000200_izi_paper_ledgers.sql"
+        smoke = Path(__file__).resolve().parents[1] / "supabase/tests/paper_rls_smoke.sql"
+        sql = migration.read_text(encoding="utf-8").lower()
+        fixture = smoke.read_text(encoding="utf-8").lower()
+        self.assertIn("(state_json ->> 'journal_version')::bigint = snapshot_version", sql)
+        self.assertIn("(state_json ->> 'decision_count')::bigint = snapshot_version - case when killswitch_active then 1 else 0 end", sql.replace("_", ""))
+        self.assertIn('"journal_version":1,"decision_count":1,"risk_context_observed":true,"mode":"paper_risk_decisions_only"', fixture)
+        self.assertNotIn('"account_state_observed"', fixture)
+
     def test_paper_postgres_smoke_covers_all_tables_and_append_only_rights(self):
         path = Path(__file__).resolve().parents[1] / "supabase/tests/paper_rls_smoke.sql"
         sql = path.read_text(encoding="utf-8").lower()
