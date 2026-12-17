@@ -54,7 +54,7 @@ class SupabasePaperMigrationTests(unittest.TestCase):
         sql = migration.read_text(encoding="utf-8").lower()
         fixture = smoke.read_text(encoding="utf-8").lower()
         self.assertIn("(state_json ->> 'journal_version')::bigint = snapshot_version", sql)
-        self.assertIn("(state_json ->> 'decision_count')::bigint = snapshot_version - case when killswitch_active then 1 else 0 end", sql.replace("_", ""))
+        self.assertIn("(state_json ->> 'decision_count')::bigint = snapshot_version - case when kill_switch_active then 1 else 0 end", sql)
         self.assertIn('"journal_version":1,"decision_count":1,"risk_context_observed":true,"mode":"paper_risk_decisions_only"', fixture)
         self.assertNotIn('"account_state_observed"', fixture)
 
