@@ -54,7 +54,7 @@ insert into public.bybit_paper_state_snapshots (
 ) values (
     '11111111-1111-4111-8111-111111111111', repeat('1', 64), repeat('f', 64),
     1, 1700000000000, 1000, 0, 0, 0, false, '', false,
-    '{"execution_enabled":false,"mode":"PAPER"}'::jsonb
+    '{"execution_enabled":false,"journal_version":1,"decision_count":1,"risk_context_observed":true,"mode":"PAPER_RISK_DECISIONS_ONLY"}'::jsonb
 );
 
 -- Assert all five tables have exactly the intended owner policies and grants.
