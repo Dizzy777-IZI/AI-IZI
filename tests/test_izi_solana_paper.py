@@ -275,6 +275,24 @@ class PaperSwapEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.activate_kill_switch(" ")
 
+    def test_failed_copy_trade_event_cannot_be_retried_with_new_intent_id(self):
+        rejected = self.simulate(intent=self.intent(
+            input_amount_raw=1_001,
+            copy_trade=True,
+            source_wallet=SOURCE,
+            source_signature="1" * 64,
+        ))
+        retry = self.simulate(intent=self.intent(
+            intent_id="paper-copy-retry",
+            copy_trade=True,
+            source_wallet=SOURCE,
+            source_signature="1" * 64,
+        ))
+        self.assertFalse(rejected.accepted)
+        self.assertFalse(retry.accepted)
+        self.assertIn("already simulated", retry.reason)
+        self.assertEqual(self.engine.token_balances[MINT_A], 5_000)
+
 
 if __name__ == "__main__":
     unittest.main()
