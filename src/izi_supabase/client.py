@@ -642,6 +642,10 @@ class SupabaseRestClient:
 
         if table.startswith("solana_paper_"):
             if table == "solana_paper_journal_events":
+                if record["journal_version"] < 1 or record["source_sequence"] < 1:
+                    raise SupabaseRequestError("Solana paper event sequence/version must be positive.")
+                if not isinstance(record.get("intent_id"), str) or not record["intent_id"].strip() or len(record["intent_id"]) > 128:
+                    raise SupabaseRequestError("Solana paper intent_id is invalid.")
                 intent = record["intent_json"]
                 result = record["result_json"]
                 if not isinstance(intent, dict) or not isinstance(result, dict):
@@ -656,6 +660,8 @@ class SupabaseRestClient:
                 if not all(isinstance(record.get(field), str) and record[field].strip()
                            for field in ("source_wallet", "source_signature", "first_intent_id")):
                     raise SupabaseRequestError("Solana paper source event identity is incomplete.")
+                if len(record["first_intent_id"]) > 128:
+                    raise SupabaseRequestError("Solana paper first_intent_id is invalid.")
             else:
                 if type(record["kill_switch_active"]) is not bool:
                     raise SupabaseRequestError("Solana paper kill-switch state must be boolean.")
@@ -674,6 +680,9 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Solana paper kill-switch reason/state is inconsistent.")
                 if record["event_count"] > record["journal_version"] or record["source_event_count"] > record["event_count"]:
                     raise SupabaseRequestError("Solana paper state event counts are inconsistent.")
+                if record["current_sol_balance_lamports"] > record["initial_sol_balance_lamports"]:
+                    # The simulator only pays synthetic network fees; it cannot create SOL.
+                    raise SupabaseRequestError("Solana paper current SOL balance cannot exceed its initial synthetic balance.")
 
         if table.startswith("bybit_paper_"):
             if record.get("execution_enabled") is not False:
@@ -709,6 +718,23 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Bybit PAPER risk result must prove execution_enabled=false.")
                 if record["risk_result_json"].get("decision_id") != record["decision_id"]:
                     raise SupabaseRequestError("Bybit PAPER decision ID mismatch.")
+                if record["risk_result_json"].get("allowed") is not record["allowed"] or record["risk_result_json"].get("reason") != record["reason"]:
+                    raise SupabaseRequestError("Bybit PAPER result fields do not match the decision columns.")
+                mirrored_fields = (
+                    ("symbol", "symbol"), ("direction", "direction"),
+                    ("margin_mode", "margin_mode"), ("leverage", "leverage"),
+                    ("entry_price", "entry_price"), ("stop_price", "stop_price"),
+                    ("take_profit_price", "take_profit_price"), ("equity", "equity"),
+                    ("daily_loss_fraction", "daily_loss_fraction"),
+                    ("market_data_age_seconds", "market_data_age_seconds"),
+                    ("open_positions", "open_positions"),
+                    ("pending_entry_orders", "pending_entry_orders"),
+                )
+                for input_field, column in mirrored_fields:
+                    if input_field not in record["risk_input_json"] or not self._equivalent(
+                        record[column], record["risk_input_json"][input_field]
+                    ):
+                        raise SupabaseRequestError(f"Bybit PAPER risk input differs from its {column} column.")
             else:
                 if type(record["kill_switch_active"]) is not bool:
                     raise SupabaseRequestError("Bybit PAPER kill-switch state must be boolean.")
@@ -722,6 +748,10 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Bybit PAPER kill-switch reason/state is inconsistent.")
                 if not isinstance(record["state_json"], dict) or record["state_json"].get("execution_enabled") is not False:
                     raise SupabaseRequestError("Bybit PAPER state JSON must prove execution_enabled=false.")
+                if record["state_json"].get("journal_version") != record["snapshot_version"]:
+                    raise SupabaseRequestError("Bybit PAPER state JSON version does not match its snapshot column.")
+                if record["state_json"].get("mode") != "PAPER_RISK_DECISIONS_ONLY":
+                    raise SupabaseRequestError("Bybit PAPER state must be labelled as risk decisions only.")
 
         try:
             json.dumps(record, ensure_ascii=False, allow_nan=False)
