@@ -585,6 +585,7 @@ class GMGNExportSession:
             }
         return {
             "total_submitted": sum(value["submitted"] for value in uploaded.values()),
-            "total_read_back_verified": sum(value["read_back_verified"] for value in uploaded.values()),
+            "total_read_back_verified": sum(value["batch_read_back_verified"] for value in uploaded.values()),
+            "total_remote_rows_reconciled": sum(value["remote_rows_reconciled"] for value in uploaded.values()),
             "tables": uploaded,
         }
