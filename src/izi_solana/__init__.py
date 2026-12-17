@@ -1,4 +1,4 @@
-"""Solana swap policy contracts. No wallet signing or transaction submission is provided."""
+"""Solana swap policy and paper simulation contracts; no live execution APIs."""
 
 from .policy import (
     ExecutionDecision,
@@ -7,6 +7,7 @@ from .policy import (
     SwapPolicy,
     evaluate_swap_intent,
 )
+from .paper import PaperLimits, PaperSwapEngine, PaperSwapResult
 
 __all__ = [
     "ExecutionDecision",
@@ -14,4 +15,7 @@ __all__ = [
     "SwapIntent",
     "SwapPolicy",
     "evaluate_swap_intent",
+    "PaperLimits",
+    "PaperSwapEngine",
+    "PaperSwapResult",
 ]
