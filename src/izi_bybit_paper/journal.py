@@ -270,9 +270,6 @@ class BybitPaperDecisionJournal:
         with self._lock:
             db = self._connect()
             try:
-                check = db.execute("PRAGMA integrity_check").fetchone()
-                if not check or check[0] != "ok":
-                    raise BybitPaperJournalError("Bybit PAPER journal integrity check failed.")
                 integrity = db.execute("PRAGMA integrity_check").fetchone()
                 if not integrity or integrity[0] != "ok":
                     raise BybitPaperJournalError("Bybit PAPER journal integrity check failed.")
