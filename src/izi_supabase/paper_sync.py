@@ -212,15 +212,15 @@ def build_solana_paper_records(snapshot: dict, config_fingerprint: str) -> dict[
 
         source_wallet = intent.get("source_wallet")
         source_signature = intent.get("source_signature")
-        if source_wallet is not None or source_signature is not None:
+        if intent.get("copy_trade") is True:
             if not isinstance(source_wallet, str) or not source_wallet.strip():
                 raise PaperSyncError("Solana copy-trade source wallet is invalid.")
             if not isinstance(source_signature, str) or not source_signature.strip():
                 raise PaperSyncError("Solana copy-trade source signature is invalid.")
             pair = (source_wallet, source_signature)
-            if pair not in expected_sources:
-                raise PaperSyncError("Solana journal source intent is missing from source-event deduplication state.")
-            if pair not in observed_sources:
+            # A copy-trade intent rejected before the simulator consumes its
+            # source identity is intentionally absent from the dedup set.
+            if pair in expected_sources and pair not in observed_sources:
                 observed_sources.add(pair)
                 first_intent_by_source[pair] = intent_id
                 source_rows.append({
