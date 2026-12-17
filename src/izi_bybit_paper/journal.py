@@ -115,6 +115,8 @@ def validate_bybit_risk_decision(risk_input: dict, risk_result: dict) -> tuple[d
     _integer(input_copy.get("pending_entry_orders"), "pending_entry_orders")
     if type(result_copy.get("allowed")) is not bool:
         raise BybitPaperJournalError("Bybit PAPER result must contain a boolean allowed flag.")
+    if type(result_copy.get("allowed")) is not bool:
+        raise BybitPaperJournalError("Bybit PAPER result must contain a boolean allowed flag.")
     if result_copy.get("execution_enabled") is not False:
         raise BybitPaperJournalError("Bybit PAPER result must explicitly set execution_enabled=false.")
     reason = result_copy.get("reason")
