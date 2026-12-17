@@ -121,7 +121,7 @@ The current branch contains:
 - a simulator scoped to one explicitly configured input mint;
 - explicit per-trade and per-UTC-day input and network-fee ceilings;
 - synthetic token/SOL balance changes only after all checks pass;
-- idempotency for intent IDs and deduplication for copy-source transaction events within one process;
+- idempotency for intent IDs and deduplication for copy-source transaction events within one process, with a 30-second maximum source-event age;
 - an append-only in-memory result journal and a one-way per-process kill switch;
 - offline tests for stale quotes, limits, insufficient synthetic balances, minimum output, duplicate events, concurrent retries and emergency halt.
 
