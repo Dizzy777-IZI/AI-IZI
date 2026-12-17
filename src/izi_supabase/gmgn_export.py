@@ -448,9 +448,15 @@ class GMGNExportSession:
             self._verify_source_schema()
             return self
         except GMGNExportError:
-            if self._connection is not None:
-                self._connection.close()
-                self._connection = None
+            # __enter__ failures do not trigger __exit__; release a locally
+            # opened SQLCipher handle here as well, especially on Windows.
+            handle = self._connection
+            if handle is None:
+                handle = locals().get("db")
+            if handle is not None:
+                with suppress(Exception):
+                    handle.close()
+            self._connection = None
             raise
         except Exception:
             with suppress(Exception):
