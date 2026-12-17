@@ -157,7 +157,7 @@ def _numeric(
         or (maximum is not None and number > maximum)
     ):
         raise GMGNExportError(f"GMGN source numeric field {name} is outside the accepted range.")
-    return format(number, "f")
+    return format(number.normalize(), "f")
 
 
 def _chain_category(row: dict) -> tuple[str, str]:
