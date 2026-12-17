@@ -1,6 +1,8 @@
 -- PostgreSQL smoke test for isolated Solana PAPER and Bybit PAPER ledgers.
 -- Uses synthetic test rows only. No wallet or exchange keys are involved.
 
+begin;
+
 insert into public.solana_paper_journal_events (
     owner_id, event_key, config_fingerprint, journal_version, source_sequence,
     intent_id, intent_json, result_json, created_at_ms
@@ -104,7 +106,6 @@ begin
     end loop;
 end $catalog$;
 
-begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 
