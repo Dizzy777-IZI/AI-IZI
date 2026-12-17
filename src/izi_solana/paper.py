@@ -109,6 +109,8 @@ class PaperSwapEngine:
         self._intents_by_id: dict[str, SwapIntent] = {}
         self._source_events: set[tuple[str, str]] = set()
         self._journal: list[PaperSwapResult] = []
+        self._halted = False
+        self._halt_reason = ""
         self._lock = threading.RLock()
 
     @property
@@ -125,6 +127,24 @@ class PaperSwapEngine:
     def journal(self) -> tuple[PaperSwapResult, ...]:
         with self._lock:
             return tuple(self._journal)
+
+    @property
+    def kill_switch_active(self) -> bool:
+        with self._lock:
+            return self._halted
+
+    @property
+    def kill_switch_reason(self) -> str:
+        with self._lock:
+            return self._halt_reason
+
+    def activate_kill_switch(self, reason: str) -> None:
+        """Permanently halt new simulations in this engine instance."""
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("kill switch reason is required")
+        with self._lock:
+            self._halted = True
+            self._halt_reason = reason.strip()
 
     def _utc_day(self, timestamp_ms: int) -> str:
         return datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc).date().isoformat()
@@ -213,6 +233,14 @@ class PaperSwapEngine:
                 )
                 self._journal.append(conflict)
                 return conflict
+
+            if self._halted:
+                return self._reject(
+                    intent, f"paper kill switch active: {self._halt_reason}",
+                    simulated_at_ms,
+                    actual_output_raw if type(actual_output_raw) is int else None,
+                    network_fee_lamports if type(network_fee_lamports) is int else None,
+                )
 
             if type(actual_output_raw) is not int or actual_output_raw <= 0:
                 return self._reject(
