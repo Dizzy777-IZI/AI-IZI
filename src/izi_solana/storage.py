@@ -98,6 +98,7 @@ class EncryptedPaperJournal:
             db.row_factory = sqlcipher.Row
             db.execute("PRAGMA busy_timeout=10000")
             db.execute("PRAGMA foreign_keys=ON")
+            self._restrict_permissions()
             return db
         except Exception:
             if db is not None:
@@ -189,6 +190,9 @@ class EncryptedPaperJournal:
     def snapshot(self) -> dict[str, Any]:
         db = self._connect()
         try:
+            integrity = db.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise PaperJournalError("paper journal integrity check failed")
             meta = db.execute("SELECT * FROM paper_meta WHERE singleton = 1").fetchone()
             if meta is None:
                 raise PaperJournalError("paper journal metadata is missing")
