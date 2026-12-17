@@ -170,9 +170,9 @@ grant usage on schema public to authenticated;
 
 do $izi_policy$
 declare
-    table_name text;
-    policy_name text;
-    table_names text[] := array[
+    v_table_name text;
+    v_policy_name text;
+    v_table_names text[] := array[
         'market_ticker_snapshots',
         'gmgn_refresh_runs',
         'gmgn_trade_observations',
@@ -183,40 +183,51 @@ declare
         'gmgn_token_intelligence_snapshots'
     ];
 begin
-    foreach table_name in array table_names loop
+    foreach v_table_name in array v_table_names loop
         if exists (
-            select 1 from pg_policies
-            where schemaname = 'public' and tablename = table_name
-              and policyname not in (table_name || '_select_own', table_name || '_insert_own')
+            select 1
+            from pg_policies as p
+            where p.schemaname = 'public'
+              and p.tablename = v_table_name
+              and p.policyname not in (
+                  v_table_name || '_select_own',
+                  v_table_name || '_insert_own'
+              )
         ) then
-            raise exception 'Unexpected existing RLS policy on public.%; manual review required', table_name;
+            raise exception 'Unexpected existing RLS policy on public.%; manual review required', v_table_name;
         end if;
 
-        execute format('alter table public.%I enable row level security', table_name);
-        execute format('revoke all on table public.%I from PUBLIC', table_name);
-        execute format('revoke all on table public.%I from anon', table_name);
-        execute format('revoke all on table public.%I from authenticated', table_name);
-        execute format('grant select, insert on table public.%I to authenticated', table_name);
+        execute format('alter table public.%I enable row level security', v_table_name);
+        execute format('revoke all on table public.%I from PUBLIC', v_table_name);
+        execute format('revoke all on table public.%I from anon', v_table_name);
+        execute format('revoke all on table public.%I from authenticated', v_table_name);
+        execute format('grant select, insert on table public.%I to authenticated', v_table_name);
 
-        policy_name := table_name || '_select_own';
+        v_policy_name := v_table_name || '_select_own';
         if not exists (
-            select 1 from pg_policies
-            where schemaname = 'public' and tablename = table_name and policyname = policy_name
+            select 1
+            from pg_policies as p
+            where p.schemaname = 'public'
+              and p.tablename = v_table_name
+              and p.policyname = v_policy_name
         ) then
             execute format(
                 'create policy %I on public.%I for select to authenticated using (auth.uid() = owner_id)',
-                policy_name, table_name
+                v_policy_name, v_table_name
             );
         end if;
 
-        policy_name := table_name || '_insert_own';
+        v_policy_name := v_table_name || '_insert_own';
         if not exists (
-            select 1 from pg_policies
-            where schemaname = 'public' and tablename = table_name and policyname = policy_name
+            select 1
+            from pg_policies as p
+            where p.schemaname = 'public'
+              and p.tablename = v_table_name
+              and p.policyname = v_policy_name
         ) then
             execute format(
                 'create policy %I on public.%I for insert to authenticated with check (auth.uid() = owner_id)',
-                policy_name, table_name
+                v_policy_name, v_table_name
             );
         end if;
     end loop;
