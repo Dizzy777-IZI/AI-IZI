@@ -208,6 +208,68 @@ class PaperSyncTests(unittest.TestCase):
         with self.assertRaises(PaperSyncError):
             build_solana_paper_records(snapshot, CONFIG)
 
+    def test_solana_reconstructs_every_event_and_kill_switch_state_version(self):
+        snapshot = solana_snapshot()
+        second_intent = {
+            "intent_id": "sol-paper-2",
+            "network": "mainnet-beta",
+            "input_mint": INPUT_MINT,
+            "output_mint": OUTPUT_MINT,
+            "input_amount_raw": 1,
+        }
+        second_result = {
+            "intent_id": "sol-paper-2",
+            "status": "REJECTED",
+            "accepted": False,
+            "reason": "PAPER limit rejected",
+            "can_sign": False,
+            "can_submit": False,
+        }
+        snapshot["events"].append({
+            "seq": 2,
+            "intent_id": "sol-paper-2",
+            "intent_json": second_intent,
+            "result_json": second_result,
+            "created_at_ms": 1700000002000,
+        })
+        snapshot["version"] = 3
+        snapshot["kill_switch_active"] = True
+        snapshot["kill_switch_reason"] = "manual safety stop"
+        records = build_solana_paper_records(snapshot, CONFIG)
+        states = records["solana_paper_state_snapshots"]
+        self.assertEqual([row["journal_version"] for row in states], [0, 1, 2, 3])
+        self.assertEqual([row["event_count"] for row in states], [0, 1, 2, 2])
+        self.assertFalse(states[2]["kill_switch_active"])
+        self.assertTrue(states[3]["kill_switch_active"])
+        self.assertEqual(states[3]["kill_switch_reason"], "manual safety stop")
+        self.assertEqual(len({row["event_key"] for row in states}), 4)
+
+    def test_bybit_reconstructs_each_decision_and_kill_switch_state_version(self):
+        snapshot = bybit_snapshot()
+        second_input = dict(snapshot["decisions"][0]["risk_input_json"])
+        second_input["decision_id"] = "bybit-decision-2"
+        second_input["equity"] = "950"
+        second_result = dict(snapshot["decisions"][0]["risk_result_json"])
+        second_result["decision_id"] = "bybit-decision-2"
+        snapshot["decisions"].append({
+            "seq": 2,
+            "decision_id": "bybit-decision-2",
+            "risk_input_json": second_input,
+            "risk_result_json": second_result,
+            "decision_at_ms": 1700000002000,
+        })
+        snapshot["version"] = 3
+        snapshot["kill_switch_active"] = True
+        snapshot["kill_switch_reason"] = "manual stop"
+        records = build_bybit_paper_records(snapshot)
+        states = records["bybit_paper_state_snapshots"]
+        self.assertEqual([row["snapshot_version"] for row in states], [0, 1, 2, 3])
+        self.assertEqual([row["state_json"]["decision_count"] for row in states], [0, 1, 2, 2])
+        self.assertEqual(states[2]["equity"], "950")
+        self.assertTrue(states[3]["kill_switch_active"])
+        self.assertEqual(states[3]["kill_switch_reason"], "manual stop")
+        self.assertEqual(len({row["event_key"] for row in states}), 4)
+
     def test_paper_adapter_rejects_credential_like_nested_json_fields(self):
         snapshot = solana_snapshot()
         snapshot["events"][0]["intent_json"]["api_key"] = "must-never-be-stored"
