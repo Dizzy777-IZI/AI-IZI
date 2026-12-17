@@ -278,11 +278,12 @@ class MigrationSecurityTests(unittest.TestCase):
         self.assertIn("auth.users(id) on delete cascade", sql)
         self.assertIn("auth.uid() = owner_id", sql)
         self.assertIn("enable row level security", sql)
+        self.assertIn("policy_name := table_name || '_select_own';", sql)
+        self.assertIn("policy_name := table_name || '_insert_own';", sql)
         for table in tables:
             with self.subTest(table=table):
                 self.assertIn("create table if not exists public." + table, sql)
-                self.assertIn(table + "_select_own", sql)
-                self.assertIn(table + "_insert_own", sql)
+                self.assertIn("'" + table + "'", sql)
         self.assertIn("revoke all on table public.%i from anon", sql)
         self.assertIn("revoke all on table public.%i from public", sql)
         self.assertNotIn("grant select, insert to anon", sql)
