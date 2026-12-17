@@ -56,11 +56,15 @@ def market_record(**overrides):
 
 
 class FakeResponse:
-    def __init__(self, status=201):
+    def __init__(self, status=201, payload=b""):
         self.status = status
+        self.payload = payload
 
     def getcode(self):
         return self.status
+
+    def read(self, size=-1):
+        return self.payload if size < 0 else self.payload[:size]
 
     def __enter__(self):
         return self
@@ -195,6 +199,142 @@ class SupabaseClientTests(unittest.TestCase):
         with self.assertRaises(SupabaseTransientError):
             SupabaseRestClient(make_config(), opener=failing_open).insert_market_ticker_snapshots([market_record()])
         self.assertEqual(len(calls), 1)
+
+
+class SupabaseReadBackTests(unittest.TestCase):
+    def test_market_readback_uses_authenticated_owner_and_compares_values(self):
+        config = make_config()
+        expected = SupabaseRestClient._validate_market_record(market_record())
+        remote = {
+            "id": 77,
+            "owner_id": config.owner_id,
+            "received_at": "2026-12-18T00:00:01+00:00",
+            **expected,
+            "last_price": 90000.1,
+            "turnover_24h": 123456,
+            "volume_24h": 1.234,
+            "funding_rate": 0.0001,
+            "bid_price": 89999.9,
+            "ask_price": 90000.2,
+        }
+        captured = {}
+
+        def fake_open(request, timeout):
+            captured.update(request=request, timeout=timeout)
+            return FakeResponse(200, json.dumps([remote]).encode("utf-8"))
+
+        verified = SupabaseRestClient(config, opener=fake_open).verify_market_ticker_snapshots([market_record()])
+        self.assertEqual(verified, 1)
+        request = captured["request"]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertIn("/rest/v1/market_ticker_snapshots?", request.full_url)
+        self.assertIn(config.owner_id, request.full_url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer " + config.access_token)
+
+    def test_market_readback_fails_when_remote_row_is_missing_or_different(self):
+        config = make_config()
+        empty = SupabaseRestClient(
+            config, opener=lambda *_a, **_k: FakeResponse(200, b"[]")
+        )
+        with self.assertRaises(SupabaseRequestError):
+            empty.verify_market_ticker_snapshots([market_record()])
+
+        record = SupabaseRestClient._validate_market_record(market_record())
+        remote = {"owner_id": config.owner_id, **record, "last_price": "1"}
+        changed = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            changed.verify_market_ticker_snapshots([market_record()])
+
+    def test_market_readback_rejects_remote_owner_mismatch(self):
+        record = SupabaseRestClient._validate_market_record(market_record())
+        remote = {"owner_id": str(uuid.uuid4()), **record}
+        client = SupabaseRestClient(
+            make_config(),
+            opener=lambda *_a, **_k: FakeResponse(200, json.dumps([remote]).encode("utf-8")),
+        )
+        with self.assertRaises(SupabasePolicyError):
+            client.verify_market_ticker_snapshots([market_record()])
+
+    def test_gmgn_allowlisted_insert_and_readback_use_user_owner(self):
+        config = make_config()
+        record = {
+            "event_key": "b" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 10,
+            "wallet_profiles_enriched": 5,
+            "coverage_json": {"trade_records_returned": 10},
+        }
+        calls = []
+
+        def fake_open(request, timeout):
+            calls.append(request)
+            if request.get_method() == "POST":
+                body = json.loads(request.data.decode("utf-8"))
+                self.assertEqual(body[0]["owner_id"], config.owner_id)
+                return FakeResponse(201)
+            remote = {"id": 10, "owner_id": config.owner_id, "received_at": "2026-12-18T00:00:00+00:00", **record}
+            return FakeResponse(200, json.dumps([remote]).encode("utf-8"))
+
+        client = SupabaseRestClient(config, opener=fake_open)
+        self.assertEqual(client.insert_gmgn_records("gmgn_refresh_runs", [record]), 1)
+        self.assertEqual(client.verify_gmgn_records("gmgn_refresh_runs", [record]), 1)
+        self.assertEqual([request.get_method() for request in calls], ["POST", "GET"])
+        self.assertTrue(all(config.access_token in request.get_header("Authorization") for request in calls))
+
+    def test_gmgn_insert_rejects_unknown_table_incomplete_row_and_owner_override(self):
+        client = SupabaseRestClient(
+            make_config(), opener=lambda *_a, **_k: self.fail("invalid row reached network")
+        )
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("arbitrary_table", [])
+        valid = {
+            "event_key": "c" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("gmgn_refresh_runs", [{**valid, "owner_id": str(uuid.uuid4())}])
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_gmgn_records("gmgn_refresh_runs", [{**valid, "extra": "not-approved"}])
+
+    def test_gmgn_readback_rejects_duplicate_or_unrequested_event_keys(self):
+        config = make_config()
+        record = {
+            "event_key": "d" * 64,
+            "source_run_id": 1,
+            "chain": "sol",
+            "category": "smartdegen",
+            "period": "7d",
+            "flow_window": "1h",
+            "observed_at_epoch_s": 1700000000,
+            "trade_records_returned": 1,
+            "wallet_profiles_enriched": 1,
+            "coverage_json": {},
+        }
+        remote = {"owner_id": config.owner_id, **record}
+        client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeResponse(
+                200, json.dumps([remote, remote]).encode("utf-8")
+            ),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            client.verify_gmgn_records("gmgn_refresh_runs", [record])
 
 
 class LocalMarketSyncTests(unittest.TestCase):
