@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import base64
+import json
+import time
 import unittest
+import uuid
+from urllib.parse import parse_qs, urlsplit
 
-from izi_supabase.client import SupabaseRestClient, SupabaseRequestError
+from izi_supabase.client import SupabaseConfig, SupabaseRestClient, SupabaseRequestError, SupabasePolicyError
 from izi_supabase.integrity import RecordDigest
 from izi_supabase.paper_sync import (
     PaperSyncError,
@@ -104,6 +109,45 @@ def bybit_snapshot():
             "decision_at_ms": 1700000000000,
         }],
     }
+
+
+def make_supabase_config():
+    user_id = str(uuid.uuid4())
+    claims = {
+        "sub": user_id,
+        "role": "authenticated",
+        "aud": "authenticated",
+        "exp": int(time.time()) + 3600,
+    }
+    payload = base64.urlsafe_b64encode(
+        json.dumps(claims, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    token = "header." + payload + ".signature"
+    return SupabaseConfig(
+        base_url="https://test-project.supabase.co",
+        publishable_key="sb_publishable_test_key",
+        access_token=token,
+        owner_id=user_id,
+        timeout_seconds=10,
+    )
+
+
+class FakeHttpResponse:
+    def __init__(self, status=201, payload=b""):
+        self.status = status
+        self.payload = payload
+
+    def getcode(self):
+        return self.status
+
+    def read(self, size=-1):
+        return self.payload if size < 0 else self.payload[:size]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
 
 
 class FakePaperClient:
@@ -261,6 +305,91 @@ class PaperSchemaClientTests(unittest.TestCase):
         invalid["current_token_balances"] = {INPUT_MINT: -1}
         with self.assertRaises(SupabaseRequestError):
             SupabaseRestClient._validate_paper_record("solana_paper_state_snapshots", invalid)
+
+
+
+class PaperSupabaseRestTests(unittest.TestCase):
+    def test_authenticated_bybit_paper_insert_readback_and_full_audit(self):
+        config = make_supabase_config()
+        expected = build_bybit_paper_records(bybit_snapshot(), 1700000001000)["bybit_paper_risk_decisions"][0]
+        remote = {
+            "id": 91,
+            "owner_id": config.owner_id,
+            "received_at": "2026-12-18T00:00:00+00:00",
+            **expected,
+            "entry_price": 100,
+            "stop_price": 99,
+            "take_profit_price": 102,
+            "leverage": 2,
+            "equity": 1000,
+            "daily_loss_fraction": 0.001,
+            "risk_budget": 2.5,
+            "quantity": 2.5,
+            "notional": 250,
+        }
+        captured = []
+
+        def fake_open(request, timeout):
+            captured.append(request)
+            if request.get_method() == "POST":
+                posted = json.loads(request.data.decode("utf-8"))
+                self.assertEqual(posted[0]["owner_id"], config.owner_id)
+                self.assertFalse(posted[0]["execution_enabled"])
+                return FakeHttpResponse(201)
+            query = parse_qs(urlsplit(request.full_url).query)
+            self.assertEqual(query.get("owner_id"), ["eq." + config.owner_id])
+            if "order" in query:
+                self.assertEqual(query["order"], ["event_key.asc"])
+            return FakeHttpResponse(200, json.dumps([remote]).encode("utf-8"))
+
+        client = SupabaseRestClient(config, opener=fake_open)
+        self.assertEqual(client.insert_paper_records("bybit_paper_risk_decisions", [expected]), 1)
+        self.assertEqual(client.verify_paper_records("bybit_paper_risk_decisions", [expected]), 1)
+        digest = RecordDigest()
+        digest.update(expected)
+        audit = client.audit_paper_table("bybit_paper_risk_decisions", CONFIG)
+        self.assertEqual(audit["row_count"], 1)
+        self.assertEqual(audit["sha256"], digest.hexdigest())
+        self.assertTrue(all(
+            request.get_header("Authorization") == "Bearer " + config.access_token
+            for request in captured
+        ))
+
+    def test_paper_readback_rejects_wrong_owner_and_wrong_config_partition(self):
+        config = make_supabase_config()
+        expected = build_solana_paper_records(
+            solana_snapshot(), CONFIG, 1700000001000
+        )["solana_paper_state_snapshots"][0]
+        wrong_owner = {
+            "owner_id": str(uuid.uuid4()),
+            **expected,
+        }
+        wrong_owner_client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeHttpResponse(
+                200, json.dumps([wrong_owner]).encode("utf-8")
+            ),
+        )
+        with self.assertRaises(SupabasePolicyError):
+            wrong_owner_client.verify_paper_records("solana_paper_state_snapshots", [expected])
+
+        wrong_config = {"owner_id": config.owner_id, **expected, "config_fingerprint": "b" * 64}
+        wrong_config_client = SupabaseRestClient(
+            config,
+            opener=lambda *_a, **_k: FakeHttpResponse(
+                200, json.dumps([wrong_config]).encode("utf-8")
+            ),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            wrong_config_client.audit_paper_table("solana_paper_state_snapshots", CONFIG)
+
+    def test_paper_insert_rejects_unapproved_tables_before_network(self):
+        client = SupabaseRestClient(
+            make_supabase_config(),
+            opener=lambda *_a, **_k: self.fail("unapproved paper table reached network"),
+        )
+        with self.assertRaises(SupabaseRequestError):
+            client.insert_paper_records("bybit_orders", [])
 
 
 if __name__ == "__main__":
