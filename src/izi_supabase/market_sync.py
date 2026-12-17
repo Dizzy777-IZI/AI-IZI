@@ -118,4 +118,8 @@ def read_market_snapshots(database_path: str | Path, limit: int = 100) -> list[d
 
 def sync_market_database(database_path: str | Path, client: SupabaseRestClient, limit: int = 100) -> int:
     records = read_market_snapshots(database_path, limit)
-    return client.insert_market_ticker_snapshots(records)
+    submitted = client.insert_market_ticker_snapshots(records)
+    verified = client.verify_market_ticker_snapshots(records)
+    if verified != submitted:
+        raise MarketSyncError("Supabase read-back did not verify every submitted market snapshot.")
+    return verified
