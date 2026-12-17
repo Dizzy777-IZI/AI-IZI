@@ -59,7 +59,7 @@ Activity pagination state is exported as immutable snapshots: each distinct curs
 This is an export implementation, not proof that a real cloud archive has been reconciled. No Supabase project has been linked and no actual GMGN rows have been uploaded yet. Before considering historical migration complete, the real account must show matching per-table counts and event-key coverage, and an independent export/read-back digest check must agree.
 ## GMGN migration boundary
 
-The GMGN cloud tables are provisioned for a future table-by-table exporter, but this change does not upload the encrypted observation archive. Before that is enabled, the exporter must preserve each existing key and timestamp, reconcile row counts and hashes, handle all pagination state and activity history, test recovery after interrupted batches, and keep the SQLCipher source intact. The local server remains loopback-only.
+The table-by-table exporter and dry-run manifest are implemented in this branch, but no historical archive has been uploaded to a real Supabase project. Actual migration remains blocked until an authenticated Supabase project is configured locally and the operator explicitly invokes `--upload`. The exporter must then complete batch read-back and full-table owner-scoped count/digest reconciliation for all seven tables. Any missing, extra, or altered remote row stops the run. The local SQLCipher source remains read-only and intact; the local GMGN HTTP server remains loopback-only.
 
 ## Trading boundary
 
