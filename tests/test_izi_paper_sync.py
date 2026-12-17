@@ -203,19 +203,19 @@ class PaperSyncTests(unittest.TestCase):
         snapshot = solana_snapshot()
         snapshot["initial_token_balances"][INPUT_MINT] = 10
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(snapshot, CONFIG, 1)
+            build_solana_paper_records(snapshot, CONFIG)
 
     def test_paper_adapter_rejects_credential_like_nested_json_fields(self):
         snapshot = solana_snapshot()
         snapshot["events"][0]["intent_json"]["api_key"] = "must-never-be-stored"
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(snapshot, CONFIG, 1)
+            build_solana_paper_records(snapshot, CONFIG)
 
     def test_solana_source_dedup_checkpoint_requires_matching_journal_event(self):
         snapshot = solana_snapshot()
         snapshot["source_events"] = [("DifferentWallet111", "DifferentSignature")]
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(snapshot, CONFIG, 1)
+            build_solana_paper_records(snapshot, CONFIG)
 
     def test_bybit_paper_export_is_risk_decisions_not_orders_or_fills(self):
         records = build_bybit_paper_records(bybit_snapshot())
@@ -236,17 +236,17 @@ class PaperSyncTests(unittest.TestCase):
         snapshot = bybit_snapshot()
         snapshot["decisions"][0]["risk_input_json"]["market_data_age_seconds"] = 16
         with self.assertRaises(PaperSyncError):
-            build_bybit_paper_records(snapshot, 1)
+            build_bybit_paper_records(snapshot)
         snapshot = bybit_snapshot()
         snapshot["decisions"][0]["risk_input_json"]["margin_mode"] = "CROSS"
         with self.assertRaises(PaperSyncError):
-            build_bybit_paper_records(snapshot, 1)
+            build_bybit_paper_records(snapshot)
 
     def test_bybit_snapshot_labels_unobserved_state_without_claiming_zero_positions(self):
         snapshot = bybit_snapshot()
         snapshot["risk_context_observed"] = False
         snapshot["open_positions"] = 0
-        records = build_bybit_paper_records(snapshot, 1)
+        records = build_bybit_paper_records(snapshot)
         self.assertFalse(records["bybit_paper_state_snapshots"][0]["state_json"]["risk_context_observed"])
         self.assertIn("scope_note", records["bybit_paper_state_snapshots"][0]["state_json"])
 
@@ -278,11 +278,11 @@ class PaperSyncTests(unittest.TestCase):
 
     def test_fingerprint_and_event_key_are_validated(self):
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(solana_snapshot(), "bad", 1)
+            build_solana_paper_records(solana_snapshot(), "bad")
         snapshot = solana_snapshot()
         snapshot["events"][0]["seq"] = 0
         with self.assertRaises(PaperSyncError):
-            build_solana_paper_records(snapshot, CONFIG, 1)
+            build_solana_paper_records(snapshot, CONFIG)
 
 
 class PaperSchemaClientTests(unittest.TestCase):
@@ -302,14 +302,14 @@ class PaperSchemaClientTests(unittest.TestCase):
             SupabaseRestClient._validate_paper_record("bybit_paper_risk_decisions", invalid)
 
     def test_paper_client_rejects_credential_like_json_fields(self):
-        valid = build_bybit_paper_records(bybit_snapshot(), 1)["bybit_paper_risk_decisions"][0]
+        valid = build_bybit_paper_records(bybit_snapshot())["bybit_paper_risk_decisions"][0]
         invalid = dict(valid)
         invalid["risk_input_json"] = {**valid["risk_input_json"], "api_key": "not-allowed"}
         with self.assertRaises(SupabaseRequestError):
             SupabaseRestClient._validate_paper_record("bybit_paper_risk_decisions", invalid)
 
     def test_paper_client_rejects_owner_override_unknown_table_and_bad_balance(self):
-        valid = build_solana_paper_records(solana_snapshot(), CONFIG, 1)["solana_paper_state_snapshots"][0]
+        valid = build_solana_paper_records(solana_snapshot(), CONFIG)["solana_paper_state_snapshots"][0]
         with self.assertRaises(SupabaseRequestError):
             SupabaseRestClient._validate_paper_record("unknown_paper_table", {})
         with self.assertRaises(SupabaseRequestError):
@@ -324,7 +324,7 @@ class PaperSchemaClientTests(unittest.TestCase):
 class PaperSupabaseRestTests(unittest.TestCase):
     def test_authenticated_bybit_paper_insert_readback_and_full_audit(self):
         config = make_supabase_config()
-        expected = build_bybit_paper_records(bybit_snapshot(), 1700000001000)["bybit_paper_risk_decisions"][0]
+        expected = build_bybit_paper_records(bybit_snapshot())["bybit_paper_risk_decisions"][0]
         remote = {
             "id": 91,
             "owner_id": config.owner_id,
