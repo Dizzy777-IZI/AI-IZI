@@ -455,7 +455,7 @@ class SupabaseRestClient:
     def _fetch_batch(self, table: str, event_keys: list[str]) -> list[dict]:
         if not event_keys:
             return []
-        if table != "market_ticker_snapshots" and table not in self.GMGN_COLUMNS:
+        if table != "market_ticker_snapshots" and table not in self.GMGN_COLUMNS and table not in self.PAPER_COLUMNS:
             raise SupabaseRequestError("Table is not in the approved Supabase read allowlist.")
         if len(event_keys) > 100 or any(
             not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key)
