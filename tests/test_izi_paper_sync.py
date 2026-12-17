@@ -301,6 +301,13 @@ class PaperSchemaClientTests(unittest.TestCase):
         with self.assertRaises(SupabaseRequestError):
             SupabaseRestClient._validate_paper_record("bybit_paper_risk_decisions", invalid)
 
+    def test_paper_client_rejects_credential_like_json_fields(self):
+        valid = build_bybit_paper_records(bybit_snapshot(), 1)["bybit_paper_risk_decisions"][0]
+        invalid = dict(valid)
+        invalid["risk_input_json"] = {**valid["risk_input_json"], "api_key": "not-allowed"}
+        with self.assertRaises(SupabaseRequestError):
+            SupabaseRestClient._validate_paper_record("bybit_paper_risk_decisions", invalid)
+
     def test_paper_client_rejects_owner_override_unknown_table_and_bad_balance(self):
         valid = build_solana_paper_records(solana_snapshot(), CONFIG, 1)["solana_paper_state_snapshots"][0]
         with self.assertRaises(SupabaseRequestError):
