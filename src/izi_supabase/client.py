@@ -697,12 +697,14 @@ class SupabaseRestClient:
                     raise SupabaseRequestError("Bybit PAPER decision leverage exceeds the hard cap.")
                 if record.get("market_data_age_seconds") > 15:
                     raise SupabaseRequestError("Bybit PAPER decision market data is stale.")
-                if record.get("daily_loss_fraction") > 0.0075:
+                if Decimal(str(record.get("daily_loss_fraction"))) > Decimal("0.0075"):
                     raise SupabaseRequestError("Bybit PAPER decision exceeds the daily loss cap.")
                 if record["risk_input_json"] is None or not isinstance(record["risk_input_json"], dict):
                     raise SupabaseRequestError("Bybit PAPER risk_input_json must be an object.")
                 if not isinstance(record["risk_result_json"], dict):
                     raise SupabaseRequestError("Bybit PAPER risk_result_json must be an object.")
+                if type(record["risk_result_json"].get("allowed")) is not bool:
+                    raise SupabaseRequestError("Bybit PAPER risk result must contain a boolean allowed flag.")
                 if record["risk_result_json"].get("execution_enabled") is not False:
                     raise SupabaseRequestError("Bybit PAPER risk result must prove execution_enabled=false.")
                 if record["risk_result_json"].get("decision_id") != record["decision_id"]:
@@ -710,6 +712,8 @@ class SupabaseRestClient:
             else:
                 if type(record["kill_switch_active"]) is not bool:
                     raise SupabaseRequestError("Bybit PAPER kill-switch state must be boolean.")
+                if Decimal(str(record.get("daily_loss_fraction"))) > Decimal("0.0075"):
+                    raise SupabaseRequestError("Bybit PAPER state exceeds the daily loss cap.")
                 if any(type(record.get(field)) is not int or record[field] < 0 for field in ("open_positions", "pending_entry_orders")):
                     raise SupabaseRequestError("Bybit PAPER state counts are invalid.")
                 if not isinstance(record["kill_switch_reason"], str):
