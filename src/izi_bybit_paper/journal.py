@@ -285,7 +285,7 @@ class BybitPaperDecisionJournal:
                     "daily_loss_fraction": str(latest_input.get("daily_loss_fraction", "0")),
                     "open_positions": int(latest_input.get("open_positions", 0)),
                     "pending_entry_orders": int(latest_input.get("pending_entry_orders", 0)),
-                    "account_state_observed": bool(decision_rows),
+                    "risk_context_observed": bool(decision_rows),
                     "kill_switch_active": bool(meta["kill_switch_active"]),
                     "kill_switch_reason": str(meta["kill_switch_reason"]),
                     "decisions": decision_rows,
