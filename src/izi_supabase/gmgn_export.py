@@ -19,6 +19,7 @@ from typing import Any, Iterator
 from sqlcipher3 import dbapi2 as sqlcipher
 
 from .client import SupabaseRestClient
+from .integrity import RecordDigest
 
 
 class GMGNExportError(RuntimeError):
@@ -538,14 +539,11 @@ class GMGNExportSession:
         self._require_open()
         manifests = []
         for cloud_table in _TABLES:
-            digest = hashlib.sha256()
-            count = 0
+            digest = RecordDigest()
             for batch in self.iter_cloud_batches(cloud_table):
                 for record in batch:
-                    digest.update(_canonical_json(record).encode("utf-8"))
-                    digest.update(b"\n")
-                    count += 1
-            manifests.append(TableManifest(cloud_table, count, digest.hexdigest()))
+                    digest.update(record)
+            manifests.append(TableManifest(cloud_table, digest.row_count, digest.hexdigest()))
         self._manifest = GMGNExportManifest(
             str(self.database_path.resolve()), self._sqlcipher_version, tuple(manifests)
         )
@@ -557,13 +555,12 @@ class GMGNExportSession:
             raise GMGNExportError("Run complete GMGN preflight before any cloud upload.")
         uploaded = {}
         for table in _TABLES:
-            digest = hashlib.sha256()
+            digest = RecordDigest()
             submitted = 0
             verified = 0
             for batch in self.iter_cloud_batches(table):
                 for record in batch:
-                    digest.update(_canonical_json(record).encode("utf-8"))
-                    digest.update(b"\n")
+                    digest.update(record)
                 client.insert_gmgn_records(table, batch)
                 verified += client.verify_gmgn_records(table, batch)
                 submitted += len(batch)
@@ -573,8 +570,19 @@ class GMGNExportSession:
                     f"GMGN source changed or export digest differs for {table}; upload stopped."
                 )
             if verified != submitted:
-                raise GMGNExportError(f"GMGN remote read-back count differs for {table}; upload stopped.")
-            uploaded[table] = {"submitted": submitted, "read_back_verified": verified, "sha256": digest.hexdigest()}
+                raise GMGNExportError(f"GMGN batch read-back count differs for {table}; upload stopped.")
+            remote = client.audit_gmgn_table(table)
+            if remote["row_count"] != expected.row_count or remote["sha256"] != expected.sha256:
+                raise GMGNExportError(
+                    f"Full Supabase table reconciliation failed for {table} "
+                    f"(source rows={expected.row_count}, remote rows={remote['row_count']})."
+                )
+            uploaded[table] = {
+                "submitted": submitted,
+                "batch_read_back_verified": verified,
+                "remote_rows_reconciled": remote["row_count"],
+                "sha256": digest.hexdigest(),
+            }
         return {
             "total_submitted": sum(value["submitted"] for value in uploaded.values()),
             "total_read_back_verified": sum(value["read_back_verified"] for value in uploaded.values()),
