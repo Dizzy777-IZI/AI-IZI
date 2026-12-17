@@ -390,6 +390,10 @@ class LocalMarketSyncTests(unittest.TestCase):
                     captured.extend(records)
                     return len(records)
 
+                def verify_market_ticker_snapshots(self, records):
+                    self.assertEqual(records, captured)
+                    return len(records)
+
             self.assertEqual(sync_market_database(path, FakeClient()), 1)
             self.assertEqual(captured[0]["symbol"], "BTCUSDT")
 
