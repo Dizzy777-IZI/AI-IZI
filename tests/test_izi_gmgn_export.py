@@ -262,6 +262,8 @@ class GMGNExportTests(unittest.TestCase):
             with self.assertRaises(GMGNExportError):
                 with GMGNExportSession(path, PASSPHRASE):
                     pass
+            # An __enter__ failure must release the SQLCipher file handle on Windows.
+            path.unlink()
 
     def test_append_only_activity_state_keys_change_with_checkpoint(self):
         from izi_supabase.gmgn_export import _map_row
