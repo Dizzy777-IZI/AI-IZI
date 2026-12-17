@@ -98,7 +98,7 @@ def validate_bybit_risk_decision(risk_input: dict, risk_result: dict) -> tuple[d
         raise BybitPaperJournalError("Bybit PAPER decision reason is required.")
     for field in ("risk_budget", "quantity", "notional"):
         if result_copy.get(field) is not None:
-            _decimal(result_copy[field], field, nonnegative=True)
+            result_copy[field] = format(_decimal(result_copy[field], field, nonnegative=True).normalize(), "f")
     # Normalize critical numeric values to canonical finite decimal strings.
     input_copy["leverage"] = format(leverage.normalize(), "f")
     input_copy["entry_price"] = format(entry.normalize(), "f")
@@ -299,11 +299,15 @@ class BybitPaperDecisionJournal:
                 if meta is None:
                     raise BybitPaperJournalError("Bybit PAPER journal metadata is missing.")
                 prior = db.execute(
-                    "SELECT risk_input_json, risk_result_json FROM bybit_paper_decisions WHERE decision_id=?",
+                    "SELECT risk_input_json, risk_result_json, decision_at_ms FROM bybit_paper_decisions WHERE decision_id=?",
                     (decision_id,),
                 ).fetchone()
                 if prior is not None:
-                    if prior["risk_input_json"] != input_json or prior["risk_result_json"] != result_json:
+                    if (
+                        prior["risk_input_json"] != input_json
+                        or prior["risk_result_json"] != result_json
+                        or int(prior["decision_at_ms"]) != decision_at_ms
+                    ):
                         raise BybitPaperJournalConflictError("Bybit PAPER decision ID was reused with different content.")
                     db.commit()
                     return {"decision_id": decision_id, "duplicate": True, "version": int(meta["version"])}
@@ -318,6 +322,7 @@ class BybitPaperDecisionJournal:
                 new_version = int(meta["version"]) + 1
                 db.execute("UPDATE bybit_paper_meta SET version=? WHERE singleton=1", (new_version,))
                 db.commit()
+                self._restrict_permissions()
                 return {"decision_id": decision_id, "duplicate": False, "seq": int(cursor.lastrowid), "version": new_version}
             except BybitPaperJournalError:
                 db.rollback()
@@ -347,6 +352,7 @@ class BybitPaperDecisionJournal:
                     (version, reason.strip()),
                 )
                 db.commit()
+                self._restrict_permissions()
                 return version
             except BybitPaperJournalError:
                 db.rollback()
