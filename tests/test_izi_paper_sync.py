@@ -380,7 +380,7 @@ class PaperSupabaseRestTests(unittest.TestCase):
                 200, json.dumps([wrong_config]).encode("utf-8")
             ),
         )
-        with self.assertRaises(SupabaseRequestError):
+        with self.assertRaises(SupabasePolicyError):
             wrong_config_client.audit_paper_table("solana_paper_state_snapshots", CONFIG)
 
     def test_paper_insert_rejects_unapproved_tables_before_network(self):
