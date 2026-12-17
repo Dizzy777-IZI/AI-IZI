@@ -12,7 +12,9 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
-from .client import SupabaseRestClient, SupabaseRequestError
+from izi_bybit_paper.journal import validate_bybit_risk_decision
+
+from .client import SupabaseRestClient
 from .integrity import RecordDigest
 
 
@@ -267,70 +269,112 @@ def build_solana_paper_records(snapshot: dict, config_fingerprint: str) -> dict[
         "solana_paper_state_snapshots": state_rows,
     }
 
-def build_bybit_paper_records(snapshot: dict, snapshot_at_ms: int) -> dict[str, list[dict]]:
-    """Convert a Bybit risk-decision journal; never describes an order or fill."""
+def _bybit_state_record(
+    fingerprint: str,
+    version: int,
+    decision_count: int,
+    equity: str,
+    daily_loss: str,
+    open_positions: int,
+    pending_orders: int,
+    risk_context_observed: bool,
+    snapshot_at_ms: int,
+    kill_switch: bool = False,
+    kill_reason: str = "",
+) -> dict:
+    return {
+        "event_key": _event_key(["bybit_paper_state_snapshots", fingerprint, version]),
+        "risk_config_fingerprint": fingerprint,
+        "snapshot_version": version,
+        "snapshot_at_ms": snapshot_at_ms,
+        "equity": equity,
+        "daily_loss_fraction": daily_loss,
+        "open_positions": open_positions,
+        "pending_entry_orders": pending_orders,
+        "kill_switch_active": kill_switch,
+        "kill_switch_reason": kill_reason,
+        "execution_enabled": False,
+        "state_json": {
+            "execution_enabled": False,
+            "risk_context_observed": risk_context_observed,
+            "journal_version": version,
+            "decision_count": decision_count,
+            "mode": "PAPER_RISK_DECISIONS_ONLY",
+            "scope_note": "Latest caller-supplied risk context only; not live account reconciliation and no order/fill simulation exists.",
+        },
+    }
+
+
+def build_bybit_paper_records(snapshot: dict) -> dict[str, list[dict]]:
+    """Reconstruct every Bybit decision-state version; no order or fill is created."""
     if not isinstance(snapshot, dict):
         raise PaperSyncError("Bybit PAPER journal snapshot must be an object.")
     fingerprint = _fingerprint(snapshot.get("risk_config_fingerprint"))
-    snapshot_at = _int(snapshot_at_ms, "snapshot_at_ms")
     version = _int(snapshot.get("version"), "version")
+    initial_equity = _decimal(snapshot.get("initial_equity"), "initial_equity", positive=True)
     decisions = snapshot.get("decisions")
     if not isinstance(decisions, list):
         raise PaperSyncError("Bybit PAPER decision list is malformed.")
+    kill_switch = snapshot.get("kill_switch_active")
+    kill_reason = snapshot.get("kill_switch_reason")
+    if type(kill_switch) is not bool or not isinstance(kill_reason, str) or kill_switch != bool(kill_reason.strip()):
+        raise PaperSyncError("Bybit PAPER kill-switch state is inconsistent.")
+    if version != len(decisions) + int(kill_switch):
+        raise PaperSyncError("Bybit PAPER journal version does not reconcile with decisions and kill-switch history.")
+
     decision_rows = []
+    state_rows = [
+        _bybit_state_record(
+            fingerprint, 0, 0, initial_equity, "0", 0, 0, False, 0,
+        )
+    ]
     seen_ids = set()
+    previous_seq = 0
+    latest = {
+        "equity": initial_equity,
+        "daily_loss_fraction": "0",
+        "open_positions": 0,
+        "pending_entry_orders": 0,
+        "risk_context_observed": False,
+        "decision_at_ms": 0,
+    }
     for row in decisions:
         if not isinstance(row, dict):
             raise PaperSyncError("Bybit PAPER decision row must be an object.")
+        seq = _int(row.get("seq"), "decision sequence", minimum=1)
+        if seq != previous_seq + 1:
+            raise PaperSyncError("Bybit PAPER decision journal has a gap or duplicate sequence.")
+        previous_seq = seq
         decision_id = row.get("decision_id")
         if not isinstance(decision_id, str) or not decision_id.strip() or len(decision_id) > 128 or decision_id in seen_ids:
             raise PaperSyncError("Bybit PAPER decision ID is invalid or duplicated.")
         seen_ids.add(decision_id)
         risk_input = _json_object(row.get("risk_input_json"), "risk_input_json")
         risk_result = _json_object(row.get("risk_result_json"), "risk_result_json")
-        symbol = risk_input.get("symbol")
-        direction = risk_input.get("direction")
-        margin_mode = risk_input.get("margin_mode")
-        if not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol):
-            raise PaperSyncError("Bybit PAPER symbol is invalid.")
-        if direction not in {"LONG", "SHORT"} or margin_mode != "ISOLATED":
-            raise PaperSyncError("Bybit PAPER decision must be LONG/SHORT with ISOLATED margin.")
-        leverage = _decimal(risk_input.get("leverage"), "leverage", positive=True, max_value=2)
-        entry = _decimal(risk_input.get("entry_price"), "entry_price", positive=True)
-        stop = _decimal(risk_input.get("stop_price"), "stop_price", positive=True)
-        take = _decimal(risk_input.get("take_profit_price"), "take_profit_price", positive=True)
-        equity = _decimal(risk_input.get("equity"), "equity", positive=True)
-        daily_loss = _decimal(risk_input.get("daily_loss_fraction"), "daily_loss_fraction", nonnegative=True, max_value="0.0075")
-        age = _int(risk_input.get("market_data_age_seconds"), "market_data_age_seconds")
-        if age > 15:
-            raise PaperSyncError("Bybit PAPER decision data age exceeds 15 seconds.")
-        open_positions = _int(risk_input.get("open_positions"), "open_positions")
-        pending_orders = _int(risk_input.get("pending_entry_orders"), "pending_entry_orders")
-        if type(risk_result.get("allowed")) is not bool or risk_result.get("execution_enabled") is not False:
-            raise PaperSyncError("Bybit PAPER result must include an explicit allowed flag and execution_enabled=false.")
-        if risk_result.get("decision_id") != decision_id or not isinstance(risk_result.get("reason"), str):
-            raise PaperSyncError("Bybit PAPER result identity or reason is invalid.")
-        if direction == "LONG" and not Decimal(stop) < Decimal(entry) < Decimal(take):
-            raise PaperSyncError("Bybit LONG decision prices violate stop < entry < take-profit.")
-        if direction == "SHORT" and not Decimal(take) < Decimal(entry) < Decimal(stop):
-            raise PaperSyncError("Bybit SHORT decision prices violate take-profit < entry < stop.")
+        try:
+            risk_input, risk_result = validate_bybit_risk_decision(risk_input, risk_result)
+        except Exception:
+            raise PaperSyncError(f"Bybit PAPER risk decision {decision_id} failed validation.") from None
+        if risk_input.get("decision_id") != decision_id or risk_result.get("decision_id") != decision_id:
+            raise PaperSyncError("Bybit PAPER decision ID differs from its risk input/result.")
         decision_at = _int(row.get("decision_at_ms"), "decision_at_ms")
+
         decision_rows.append({
             "event_key": _event_key(["bybit_paper_risk_decisions", fingerprint, decision_id]),
             "risk_config_fingerprint": fingerprint,
             "decision_id": decision_id,
-            "symbol": symbol,
-            "direction": direction,
-            "entry_price": entry,
-            "stop_price": stop,
-            "take_profit_price": take,
-            "leverage": leverage,
-            "margin_mode": margin_mode,
-            "equity": equity,
-            "daily_loss_fraction": daily_loss,
-            "market_data_age_seconds": age,
-            "open_positions": open_positions,
-            "pending_entry_orders": pending_orders,
+            "symbol": risk_input["symbol"],
+            "direction": risk_input["direction"],
+            "entry_price": _decimal(risk_input["entry_price"], "entry_price", positive=True),
+            "stop_price": _decimal(risk_input["stop_price"], "stop_price", positive=True),
+            "take_profit_price": _decimal(risk_input["take_profit_price"], "take_profit_price", positive=True),
+            "leverage": _decimal(risk_input["leverage"], "leverage", positive=True, max_value=2),
+            "margin_mode": risk_input["margin_mode"],
+            "equity": _decimal(risk_input["equity"], "equity", positive=True),
+            "daily_loss_fraction": _decimal(risk_input["daily_loss_fraction"], "daily_loss_fraction", nonnegative=True, max_value="0.0075"),
+            "market_data_age_seconds": _int(risk_input["market_data_age_seconds"], "market_data_age_seconds"),
+            "open_positions": _int(risk_input["open_positions"], "open_positions"),
+            "pending_entry_orders": _int(risk_input["pending_entry_orders"], "pending_entry_orders"),
             "allowed": risk_result["allowed"],
             "reason": risk_result["reason"],
             "risk_budget": None if risk_result.get("risk_budget") is None else _decimal(risk_result["risk_budget"], "risk_budget", nonnegative=True),
@@ -341,38 +385,32 @@ def build_bybit_paper_records(snapshot: dict, snapshot_at_ms: int) -> dict[str, 
             "risk_input_json": risk_input,
             "risk_result_json": risk_result,
         })
-    kill_switch = snapshot.get("kill_switch_active")
-    kill_reason = snapshot.get("kill_switch_reason")
-    if type(kill_switch) is not bool or not isinstance(kill_reason, str) or kill_switch != bool(kill_reason.strip()):
-        raise PaperSyncError("Bybit PAPER kill-switch state is inconsistent.")
-    state = {
-        "event_key": _event_key([
-            "bybit_paper_state_snapshots", fingerprint, version, snapshot_at,
-        ]),
-        "risk_config_fingerprint": fingerprint,
-        "snapshot_version": version,
-        "snapshot_at_ms": snapshot_at,
-        "equity": _decimal(snapshot.get("equity"), "state.equity", positive=True),
-        "daily_loss_fraction": _decimal(snapshot.get("daily_loss_fraction"), "state.daily_loss_fraction", nonnegative=True, max_value="0.0075"),
-        "open_positions": _int(snapshot.get("open_positions"), "state.open_positions"),
-        "pending_entry_orders": _int(snapshot.get("pending_entry_orders"), "state.pending_entry_orders"),
-        "kill_switch_active": kill_switch,
-        "kill_switch_reason": kill_reason,
-        "execution_enabled": False,
-        "state_json": {
-            "execution_enabled": False,
-            "risk_context_observed": bool(snapshot.get("risk_context_observed", False)),
-            "journal_version": version,
-            "decision_count": len(decision_rows),
-            "mode": "PAPER_RISK_DECISIONS_ONLY",
-            "scope_note": "Latest caller-supplied risk context only; not live account reconciliation and no order/fill simulation exists.",
-        },
-    }
+
+        latest = {
+            "equity": _decimal(risk_input["equity"], "equity", positive=True),
+            "daily_loss_fraction": _decimal(risk_input["daily_loss_fraction"], "daily_loss_fraction", nonnegative=True, max_value="0.0075"),
+            "open_positions": _int(risk_input["open_positions"], "open_positions"),
+            "pending_entry_orders": _int(risk_input["pending_entry_orders"], "pending_entry_orders"),
+            "risk_context_observed": True,
+            "decision_at_ms": decision_at,
+        }
+        state_rows.append(_bybit_state_record(
+            fingerprint, seq, seq, latest["equity"], latest["daily_loss_fraction"],
+            latest["open_positions"], latest["pending_entry_orders"], True, decision_at,
+        ))
+
+    if kill_switch:
+        state_rows.append(_bybit_state_record(
+            fingerprint, version, len(decisions), latest["equity"],
+            latest["daily_loss_fraction"], latest["open_positions"],
+            latest["pending_entry_orders"], latest["risk_context_observed"],
+            latest["decision_at_ms"], True, kill_reason,
+        ))
+
     return {
         "bybit_paper_risk_decisions": decision_rows,
-        "bybit_paper_state_snapshots": [state],
+        "bybit_paper_state_snapshots": state_rows,
     }
-
 
 def _sync_paper_partition(
     records_by_table: dict[str, list[dict]],
