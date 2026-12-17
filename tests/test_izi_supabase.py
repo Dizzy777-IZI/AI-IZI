@@ -297,6 +297,16 @@ class MigrationSecurityTests(unittest.TestCase):
         self.assertIn("revoke all on table public.%i from anon", sql)
         self.assertIn("revoke all on table public.%i from public", sql)
         self.assertNotIn("grant select, insert to anon", sql)
+        # Preserve native ObservationStore source semantics for later export.
+        for source_field in (
+            "source_run_id bigint", "coverage_json jsonb", "observation_key text",
+            "observed_at_epoch_s bigint", "record_json jsonb", "cost_usd numeric",
+            "buy_cost_usd numeric", "next_cursor text", "pages_read integer",
+            "last_synced_at_epoch_s bigint", "first_sync_at_epoch_s bigint",
+        ):
+            with self.subTest(source_field=source_field):
+                self.assertIn(source_field, sql)
+        self.assertIn("references public.gmgn_refresh_runs(owner_id, source_run_id)", sql)
 
 
 if __name__ == "__main__":
