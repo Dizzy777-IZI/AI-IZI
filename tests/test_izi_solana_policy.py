@@ -127,7 +127,7 @@ class SolanaPaperPolicyTests(unittest.TestCase):
 
     def test_copy_trade_requires_allowlisted_source_and_signature(self):
         missing = evaluate_swap_intent(
-            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature=None),
+            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature=None, source_timestamp_ms=self.now_ms - 1_000),
             self.policy,
             now_ms=self.now_ms,
         )
@@ -138,6 +138,7 @@ class SolanaPaperPolicyTests(unittest.TestCase):
                 copy_trade=True,
                 source_wallet=MINT_A,
                 source_signature="1111111111111111111111111111111111111111111111111111111111111111",
+                source_timestamp_ms=self.now_ms - 1_000,
             ),
             self.policy,
             now_ms=self.now_ms,
@@ -150,6 +151,7 @@ class SolanaPaperPolicyTests(unittest.TestCase):
                 copy_trade=True,
                 source_wallet=SOURCE,
                 source_signature="1111111111111111111111111111111111111111111111111111111111111111",
+                source_timestamp_ms=self.now_ms - 1_000,
             ),
             self.policy,
             now_ms=self.now_ms,
@@ -183,12 +185,12 @@ class SolanaPaperPolicyTests(unittest.TestCase):
 
     def test_copy_signature_must_decode_to_64_bytes(self):
         invalid = evaluate_swap_intent(
-            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 63),
+            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 63, source_timestamp_ms=self.now_ms - 1_000),
             self.policy,
             now_ms=self.now_ms,
         )
         valid = evaluate_swap_intent(
-            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 64),
+            self.intent(copy_trade=True, source_wallet=SOURCE, source_signature="1" * 64, source_timestamp_ms=self.now_ms - 1_000),
             self.policy,
             now_ms=self.now_ms,
         )
