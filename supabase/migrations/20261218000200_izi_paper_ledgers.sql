@@ -35,7 +35,9 @@ create table if not exists public.solana_paper_source_events (
     first_intent_id text not null,
     received_at timestamptz not null default now(),
     constraint solana_paper_source_owner_event_unique unique (owner_id, event_key),
-    constraint solana_paper_source_dedup_unique unique (owner_id, config_fingerprint, source_wallet, source_signature)
+    constraint solana_paper_source_dedup_unique unique (owner_id, config_fingerprint, source_wallet, source_signature),
+    constraint solana_paper_source_intent_fk foreign key (owner_id, config_fingerprint, first_intent_id)
+        references public.solana_paper_journal_events(owner_id, config_fingerprint, intent_id) on delete cascade
 );
 
 create table if not exists public.solana_paper_state_snapshots (
