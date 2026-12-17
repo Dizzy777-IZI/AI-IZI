@@ -71,6 +71,22 @@ def fingerprint_risk_config(config: dict) -> str:
 def validate_bybit_risk_decision(risk_input: dict, risk_result: dict) -> tuple[dict, dict]:
     if not isinstance(risk_input, dict) or not isinstance(risk_result, dict):
         raise BybitPaperJournalError("Bybit PAPER input and result must be JSON objects.")
+    allowed_input_fields = {
+        "decision_id", "symbol", "direction", "entry_price", "stop_price",
+        "take_profit_price", "leverage", "margin_mode", "equity",
+        "daily_loss_fraction", "market_data_age_seconds", "open_positions",
+        "pending_entry_orders",
+    }
+    allowed_result_fields = {
+        "decision_id", "allowed", "reason", "risk_budget", "quantity",
+        "notional", "execution_enabled",
+    }
+    if set(risk_input) != allowed_input_fields:
+        raise BybitPaperJournalError("Bybit PAPER risk input contains missing or unapproved fields.")
+    if set(risk_result) - allowed_result_fields or not {
+        "decision_id", "allowed", "reason", "execution_enabled"
+    }.issubset(risk_result):
+        raise BybitPaperJournalError("Bybit PAPER risk result contains missing or unapproved fields.")
     input_copy, result_copy = dict(risk_input), dict(risk_result)
     decision_id = input_copy.get("decision_id")
     if not isinstance(decision_id, str) or not decision_id.strip() or len(decision_id) > 128:
