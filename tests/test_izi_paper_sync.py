@@ -339,6 +339,36 @@ class PaperSyncTests(unittest.TestCase):
         self.assertEqual(result["total_batch_read_back_verified"], 3)
         self.assertEqual(result["total_remote_rows_reconciled"], 3)
 
+    def test_repeated_solana_sync_is_idempotent_for_every_state_version(self):
+        client = FakePaperClient()
+        first = sync_solana_paper_snapshot(solana_snapshot(), CONFIG, client)
+        first_keys = {
+            table: set(rows)
+            for table, rows in client.rows.items()
+        }
+        second = sync_solana_paper_snapshot(solana_snapshot(), CONFIG, client)
+        self.assertEqual(first, second)
+        self.assertEqual(first_keys, {
+            table: set(rows)
+            for table, rows in client.rows.items()
+        })
+        self.assertEqual(len(client.rows["solana_paper_state_snapshots"]), 2)
+
+    def test_repeated_bybit_sync_is_idempotent_for_every_state_version(self):
+        client = FakePaperClient()
+        first = sync_bybit_paper_snapshot(bybit_snapshot(), client)
+        first_keys = {
+            table: set(rows)
+            for table, rows in client.rows.items()
+        }
+        second = sync_bybit_paper_snapshot(bybit_snapshot(), client)
+        self.assertEqual(first, second)
+        self.assertEqual(first_keys, {
+            table: set(rows)
+            for table, rows in client.rows.items()
+        })
+        self.assertEqual(len(client.rows["bybit_paper_state_snapshots"]), 2)
+
     def test_sync_stops_if_remote_contains_extra_or_changed_rows(self):
         class ExtraRowClient(FakePaperClient):
             def audit_paper_table(self, table, fingerprint):
