@@ -201,11 +201,11 @@ class PaperSwapEngineTests(unittest.TestCase):
 
     def test_copy_trade_source_event_is_deduplicated(self):
         first = self.simulate(intent=self.intent(
-            copy_trade=True, source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111"
+            copy_trade=True, source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111", source_timestamp_ms=NOW_MS - 1_000
         ))
         second = self.simulate(intent=self.intent(
             intent_id="paper-copy-002", copy_trade=True,
-            source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111"
+            source_wallet=SOURCE, source_signature="1111111111111111111111111111111111111111111111111111111111111111", source_timestamp_ms=NOW_MS - 1_000
         ))
         self.assertTrue(first.accepted)
         self.assertFalse(second.accepted)
@@ -216,6 +216,7 @@ class PaperSwapEngineTests(unittest.TestCase):
             copy_trade=True,
             source_wallet=MINT_A,
             source_signature="2AFv15MNPuA84RmU66xw2uMzGipcVxNpzAffoacGVvjFue3CBmf633fAWuiP9cwL9C3z3CJiGgRSFjJfeEcA6QX",
+            source_timestamp_ms=NOW_MS - 1_000,
         ))
         self.assertFalse(result.accepted)
         self.assertIn("not allowlisted", result.reason)
@@ -281,12 +282,14 @@ class PaperSwapEngineTests(unittest.TestCase):
             copy_trade=True,
             source_wallet=SOURCE,
             source_signature="1" * 64,
+            source_timestamp_ms=NOW_MS - 1_000,
         ))
         retry = self.simulate(intent=self.intent(
             intent_id="paper-copy-retry",
             copy_trade=True,
             source_wallet=SOURCE,
             source_signature="1" * 64,
+            source_timestamp_ms=NOW_MS - 1_000,
         ))
         self.assertFalse(rejected.accepted)
         self.assertFalse(retry.accepted)
