@@ -128,6 +128,7 @@ The current branch contains:
 Important limitations:
 - The journal, balances, idempotency map, daily counters and kill-switch state exist only in process memory. They are lost on restart.
 - The simulator does not value tokens in USD, calculate realized PnL, model pool execution or token taxes, prove route quality, or verify on-chain settlement.
+- Base58 checks validate only alphabet and decoded byte length. They do not prove that an address exists, that a signature is cryptographically valid, or that the source wallet actually signed the referenced transaction. A future live signal-ingestion service must verify successful on-chain execution and signer/source-wallet association before any copy-trade decision.
 - It has no RPC access, transaction builder, wallet connection, signing, or submission API.
 - This is not a substitute for encrypted durable storage, a production risk engine, or a live execution control.
 
