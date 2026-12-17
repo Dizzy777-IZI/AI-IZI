@@ -8,6 +8,7 @@ from .policy import (
     evaluate_swap_intent,
 )
 from .paper import PaperLimits, PaperSwapEngine, PaperSwapResult
+from .storage import PaperJournalError
 
 __all__ = [
     "ExecutionDecision",
@@ -18,4 +19,5 @@ __all__ = [
     "PaperLimits",
     "PaperSwapEngine",
     "PaperSwapResult",
+    "PaperJournalError",
 ]
