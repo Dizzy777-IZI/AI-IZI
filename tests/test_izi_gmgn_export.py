@@ -181,7 +181,7 @@ class GMGNExportTests(unittest.TestCase):
                         "gmgn_token_intelligence_snapshots",
                     ],
                 )
-                with self.assertRaises(sqlite3.OperationalError):
+                with self.assertRaises(sqlcipher.OperationalError):
                     exporter._connection.execute("INSERT INTO refresh_runs VALUES (99, 'sol', 'kol', '7d', '1h', 1, 0, 0, '{}')")
             self.assertEqual(path.read_bytes(), before)
 
