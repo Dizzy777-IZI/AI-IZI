@@ -224,11 +224,11 @@ class BybitPaperDecisionJournal:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS bybit_paper_meta (
                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                    schema_version INTEGER NOT NULL,
-                    version INTEGER NOT NULL,
+                    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+                    version INTEGER NOT NULL CHECK (version >= 0),
                     risk_config_fingerprint TEXT NOT NULL,
                     initial_equity TEXT NOT NULL,
-                    kill_switch_active INTEGER NOT NULL DEFAULT 0,
+                    kill_switch_active INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch_active IN (0, 1)),
                     kill_switch_reason TEXT NOT NULL DEFAULT ''
                 );
                 CREATE TABLE IF NOT EXISTS bybit_paper_decisions (
@@ -236,7 +236,7 @@ class BybitPaperDecisionJournal:
                     decision_id TEXT NOT NULL UNIQUE,
                     risk_input_json TEXT NOT NULL,
                     risk_result_json TEXT NOT NULL,
-                    decision_at_ms INTEGER NOT NULL
+                    decision_at_ms INTEGER NOT NULL CHECK (decision_at_ms >= 0)
                 );
             """)
             row = db.execute("SELECT * FROM bybit_paper_meta WHERE singleton=1").fetchone()
