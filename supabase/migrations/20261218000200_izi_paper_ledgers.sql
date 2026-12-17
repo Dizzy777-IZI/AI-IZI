@@ -19,8 +19,8 @@ create table if not exists public.solana_paper_journal_events (
     constraint solana_paper_events_owner_version_unique unique (owner_id, config_fingerprint, journal_version),
     constraint solana_paper_events_result_intent_matches check (result_json ->> 'intent_id' = intent_id),
     constraint solana_paper_events_status_valid check (result_json ->> 'status' in ('FILLED', 'REJECTED')),
-    constraint solana_paper_events_never_signs check (result_json -> 'can_sign' = 'false'::jsonb),
-    constraint solana_paper_events_never_submits check (result_json -> 'can_submit' = 'false'::jsonb)
+    constraint solana_paper_events_never_signs check (result_json ? 'can_sign' and result_json -> 'can_sign' = 'false'::jsonb),
+    constraint solana_paper_events_never_submits check (result_json ? 'can_submit' and result_json -> 'can_submit' = 'false'::jsonb)
 );
 create index if not exists idx_solana_paper_events_owner_version
     on public.solana_paper_journal_events (owner_id, config_fingerprint, journal_version);
@@ -94,7 +94,7 @@ create table if not exists public.bybit_paper_risk_decisions (
     constraint bybit_paper_decisions_owner_event_unique unique (owner_id, event_key),
     constraint bybit_paper_decisions_owner_id_unique unique (owner_id, risk_config_fingerprint, decision_id),
     constraint bybit_paper_decisions_result_never_executes check (
-        risk_result_json -> 'execution_enabled' = 'false'::jsonb
+        risk_result_json ? 'execution_enabled' and risk_result_json -> 'execution_enabled' = 'false'::jsonb
     ),
     constraint bybit_paper_decisions_result_intent_matches check (
         risk_result_json ->> 'decision_id' = decision_id
@@ -121,7 +121,7 @@ create table if not exists public.bybit_paper_state_snapshots (
     received_at timestamptz not null default now(),
     constraint bybit_paper_state_owner_event_unique unique (owner_id, event_key),
     constraint bybit_paper_state_never_executes check (
-        state_json -> 'execution_enabled' = 'false'::jsonb
+        state_json ? 'execution_enabled' and state_json -> 'execution_enabled' = 'false'::jsonb
     ),
     constraint bybit_paper_state_kill_switch_reason check (
         (kill_switch_active and length(trim(kill_switch_reason)) > 0)
