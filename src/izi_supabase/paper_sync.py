@@ -311,9 +311,11 @@ def build_bybit_paper_records(snapshot: dict, snapshot_at_ms: int) -> dict[str, 
         "execution_enabled": False,
         "state_json": {
             "execution_enabled": False,
+            "account_state_observed": bool(snapshot.get("account_state_observed", False)),
             "journal_version": version,
             "decision_count": len(decision_rows),
             "mode": "PAPER_RISK_DECISIONS_ONLY",
+            "scope_note": "Risk decisions only; no order or fill simulation exists.",
         },
     }
     return {
