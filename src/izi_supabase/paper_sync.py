@@ -42,6 +42,24 @@ def _fingerprint(value: str) -> str:
     return value
 
 
+_SENSITIVE_JSON_KEYS = frozenset({
+    "privatekey", "secret", "secretkey", "seed", "seedphrase", "mnemonic",
+    "password", "passwd", "apikey", "accesstoken", "refreshtoken",
+    "authorization", "servicerolekey", "credential", "credentials", "clientsecret",
+})
+
+
+def _reject_sensitive_json_keys(value: Any, field: str) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if isinstance(key, str) and re.sub(r"[^a-z0-9]", "", key.lower()) in _SENSITIVE_JSON_KEYS:
+                raise PaperSyncError(f"PAPER {field} contains a credential-like field name.")
+            _reject_sensitive_json_keys(nested, field)
+    elif isinstance(value, list):
+        for nested in value:
+            _reject_sensitive_json_keys(nested, field)
+
+
 def _json_object(raw: Any, field: str) -> dict:
     if isinstance(raw, str):
         try:
@@ -51,6 +69,7 @@ def _json_object(raw: Any, field: str) -> dict:
     if not isinstance(raw, dict):
         raise PaperSyncError(f"PAPER journal {field} must be an object.")
     _canonical(raw)
+    _reject_sensitive_json_keys(raw, field)
     return raw
 
 
