@@ -57,6 +57,7 @@ create table if not exists public.solana_paper_state_snapshots (
     snapshot_at_ms bigint not null check (snapshot_at_ms >= 0),
     received_at timestamptz not null default now(),
     constraint solana_paper_state_owner_event_unique unique (owner_id, event_key),
+    constraint solana_paper_state_owner_version_unique unique (owner_id, config_fingerprint, journal_version),
     constraint solana_paper_state_kill_switch_reason check (
         (kill_switch_active and length(trim(kill_switch_reason)) > 0)
         or (not kill_switch_active and kill_switch_reason = '')
@@ -126,6 +127,7 @@ create table if not exists public.bybit_paper_state_snapshots (
     state_json jsonb not null check (jsonb_typeof(state_json) = 'object'),
     received_at timestamptz not null default now(),
     constraint bybit_paper_state_owner_event_unique unique (owner_id, event_key),
+    constraint bybit_paper_state_owner_version_unique unique (owner_id, risk_config_fingerprint, snapshot_version),
     constraint bybit_paper_state_never_executes check (
         state_json ? 'execution_enabled' and state_json -> 'execution_enabled' = 'false'::jsonb
     ),
