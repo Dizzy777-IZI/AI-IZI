@@ -78,6 +78,7 @@ class SupabasePaperMigrationTests(unittest.TestCase):
         self.assertIn("delete from public.%i", sql)
         self.assertIn("missing can_sign/can_submit flags", sql)
         self.assertIn("missing risk_result_json execution_enabled flag", sql)
+        self.assertIn("missing risk_result_json reason", sql)
         self.assertIn("cross-owner bybit paper insert", sql)
 
 
