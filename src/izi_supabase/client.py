@@ -51,6 +51,24 @@ class SupabaseRequestError(SupabaseError):
     pass
 
 
+_SENSITIVE_JSON_KEYS = frozenset({
+    "privatekey", "secret", "secretkey", "seed", "seedphrase", "mnemonic",
+    "password", "passwd", "apikey", "accesstoken", "refreshtoken",
+    "authorization", "servicerolekey", "credential", "credentials", "clientsecret",
+})
+
+
+def _reject_sensitive_json_fields(value, context: str) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if isinstance(key, str) and re.sub(r"[^a-z0-9]", "", key.lower()) in _SENSITIVE_JSON_KEYS:
+                raise SupabaseRequestError(f"{context} contains a credential-like field name.")
+            _reject_sensitive_json_fields(nested, context)
+    elif isinstance(value, list):
+        for nested in value:
+            _reject_sensitive_json_fields(nested, context)
+
+
 def _decode_jwt_claims(token: str) -> dict:
     if not isinstance(token, str) or len(token) > 16384:
         raise SupabaseConfigurationError("Supabase access token is missing or malformed.")
@@ -219,6 +237,64 @@ class SupabaseRestClient:
             "token_amount", "cost_usd", "buy_cost_usd", "gas_usd", "price_usd",
         }),
     }
+    PAPER_COLUMNS = {
+        "solana_paper_journal_events": frozenset({
+            "event_key", "config_fingerprint", "journal_version", "source_sequence",
+            "intent_id", "intent_json", "result_json", "created_at_ms",
+        }),
+        "solana_paper_source_events": frozenset({
+            "event_key", "config_fingerprint", "source_wallet", "source_signature",
+            "first_intent_id",
+        }),
+        "solana_paper_state_snapshots": frozenset({
+            "event_key", "config_fingerprint", "journal_version", "event_count",
+            "source_event_count", "initial_token_balances", "current_token_balances",
+            "initial_sol_balance_lamports", "current_sol_balance_lamports",
+            "kill_switch_active", "kill_switch_reason", "snapshot_at_ms",
+        }),
+        "bybit_paper_risk_decisions": frozenset({
+            "event_key", "risk_config_fingerprint", "decision_id", "symbol", "direction",
+            "entry_price", "stop_price", "take_profit_price", "leverage", "margin_mode",
+            "equity", "daily_loss_fraction", "market_data_age_seconds", "open_positions",
+            "pending_entry_orders", "allowed", "reason", "risk_budget", "quantity",
+            "notional", "execution_enabled", "decision_at_ms", "risk_input_json",
+            "risk_result_json",
+        }),
+        "bybit_paper_state_snapshots": frozenset({
+            "event_key", "risk_config_fingerprint", "snapshot_version", "snapshot_at_ms",
+            "equity", "daily_loss_fraction", "open_positions", "pending_entry_orders",
+            "kill_switch_active", "kill_switch_reason", "execution_enabled", "state_json",
+        }),
+    }
+    PAPER_FINGERPRINT_FIELD = {
+        "solana_paper_journal_events": "config_fingerprint",
+        "solana_paper_source_events": "config_fingerprint",
+        "solana_paper_state_snapshots": "config_fingerprint",
+        "bybit_paper_risk_decisions": "risk_config_fingerprint",
+        "bybit_paper_state_snapshots": "risk_config_fingerprint",
+    }
+    PAPER_NUMERIC_COLUMNS = {
+        "bybit_paper_risk_decisions": frozenset({
+            "entry_price", "stop_price", "take_profit_price", "leverage", "equity",
+            "daily_loss_fraction", "risk_budget", "quantity", "notional",
+        }),
+        "bybit_paper_state_snapshots": frozenset({"equity", "daily_loss_fraction"}),
+    }
+    PAPER_INTEGER_COLUMNS = {
+        "solana_paper_journal_events": frozenset({
+            "journal_version", "source_sequence", "created_at_ms",
+        }),
+        "solana_paper_state_snapshots": frozenset({
+            "journal_version", "event_count", "source_event_count",
+            "initial_sol_balance_lamports", "current_sol_balance_lamports", "snapshot_at_ms",
+        }),
+        "bybit_paper_risk_decisions": frozenset({
+            "market_data_age_seconds", "open_positions", "pending_entry_orders", "decision_at_ms",
+        }),
+        "bybit_paper_state_snapshots": frozenset({
+            "snapshot_version", "snapshot_at_ms", "open_positions", "pending_entry_orders",
+        }),
+    }
     SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
     BIGINT_MAX = (1 << 63) - 1
     RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
@@ -318,6 +394,7 @@ class SupabaseRestClient:
         for field in ("record_json", "coverage_json"):
             if field in record and not isinstance(record[field], dict):
                 raise SupabaseRequestError(f"GMGN {field} must be a JSON object.")
+        _reject_sensitive_json_fields(record, f"GMGN row for {table}")
         return dict(record)
 
     @staticmethod
@@ -397,7 +474,7 @@ class SupabaseRestClient:
     def _fetch_batch(self, table: str, event_keys: list[str]) -> list[dict]:
         if not event_keys:
             return []
-        if table != "market_ticker_snapshots" and table not in self.GMGN_COLUMNS:
+        if table != "market_ticker_snapshots" and table not in self.GMGN_COLUMNS and table not in self.PAPER_COLUMNS:
             raise SupabaseRequestError("Table is not in the approved Supabase read allowlist.")
         if len(event_keys) > 100 or any(
             not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key)
@@ -541,6 +618,272 @@ class SupabaseRestClient:
         for offset in range(0, len(validated), 100):
             verified += self._verify_rows(table, validated[offset:offset + 100])
         return verified
+
+    @classmethod
+    def _validate_paper_record(cls, table: str, record: dict) -> dict:
+        allowed = cls.PAPER_COLUMNS.get(table)
+        if allowed is None:
+            raise SupabaseRequestError("Paper journal table is not in the approved allowlist.")
+        if not isinstance(record, dict) or set(record) != allowed:
+            raise SupabaseRequestError(f"Paper journal row does not match the approved {table} schema.")
+        if "owner_id" in record:
+            raise SupabaseRequestError("Paper journal rows must not supply owner_id.")
+        event_key = record.get("event_key")
+        if not isinstance(event_key, str) or not cls.EVENT_KEY_PATTERN.fullmatch(event_key):
+            raise SupabaseRequestError(f"Paper journal event key is invalid for {table}.")
+        fingerprint_field = cls.PAPER_FINGERPRINT_FIELD[table]
+        fingerprint = record.get(fingerprint_field)
+        if not isinstance(fingerprint, str) or not cls.EVENT_KEY_PATTERN.fullmatch(fingerprint):
+            raise SupabaseRequestError(f"Paper journal configuration fingerprint is invalid for {table}.")
+
+        normalized = dict(record)
+        for field in cls.PAPER_INTEGER_COLUMNS.get(table, frozenset()):
+            value = normalized.get(field)
+            if type(value) is not int or value < 0 or value > cls.BIGINT_MAX:
+                raise SupabaseRequestError(f"Paper journal integer field {field} is invalid.")
+
+        for field in cls.PAPER_NUMERIC_COLUMNS.get(table, frozenset()):
+            value = normalized.get(field)
+            if value is None:
+                continue
+            try:
+                number = Decimal(str(value))
+            except (InvalidOperation, ValueError, TypeError):
+                raise SupabaseRequestError(f"Paper journal numeric field {field} is invalid.") from None
+            if not number.is_finite():
+                raise SupabaseRequestError(f"Paper journal numeric field {field} must be finite.")
+            if field in {"entry_price", "stop_price", "take_profit_price", "leverage", "equity"} and number <= 0:
+                raise SupabaseRequestError(f"Paper journal numeric field {field} must be positive.")
+            if field == "daily_loss_fraction" and not Decimal("0") <= number <= Decimal("0.0075"):
+                raise SupabaseRequestError("Paper journal daily_loss_fraction exceeds the approved hard cap.")
+            normalized[field] = format(number.normalize(), "f")
+        record = normalized
+
+        if table.startswith("solana_paper_"):
+            if table == "solana_paper_journal_events":
+                if record["journal_version"] < 1 or record["source_sequence"] < 1:
+                    raise SupabaseRequestError("Solana paper event sequence/version must be positive.")
+                if not isinstance(record.get("intent_id"), str) or not record["intent_id"].strip() or len(record["intent_id"]) > 128:
+                    raise SupabaseRequestError("Solana paper intent_id is invalid.")
+                intent = record["intent_json"]
+                result = record["result_json"]
+                if not isinstance(intent, dict) or not isinstance(result, dict):
+                    raise SupabaseRequestError("Solana paper intent/result JSON must be objects.")
+                if intent.get("intent_id") != record["intent_id"] or result.get("intent_id") != record["intent_id"]:
+                    raise SupabaseRequestError("Solana paper intent ID does not match its journal JSON.")
+                if (
+                    result.get("status") not in {"FILLED", "REJECTED"}
+                    or type(result.get("accepted")) is not bool
+                    or (result.get("status") == "FILLED") is not result.get("accepted")
+                ):
+                    raise SupabaseRequestError("Solana paper result status/accepted flag is inconsistent.")
+                if result.get("can_sign") is not False or result.get("can_submit") is not False:
+                    raise SupabaseRequestError("Solana paper record must prove can_sign=false and can_submit=false.")
+            elif table == "solana_paper_source_events":
+                if not all(isinstance(record.get(field), str) and record[field].strip()
+                           for field in ("source_wallet", "source_signature", "first_intent_id")):
+                    raise SupabaseRequestError("Solana paper source event identity is incomplete.")
+                if len(record["first_intent_id"]) > 128:
+                    raise SupabaseRequestError("Solana paper first_intent_id is invalid.")
+            else:
+                if type(record["kill_switch_active"]) is not bool:
+                    raise SupabaseRequestError("Solana paper kill-switch state must be boolean.")
+                if not isinstance(record["kill_switch_reason"], str):
+                    raise SupabaseRequestError("Solana paper kill-switch reason must be text.")
+                for field in ("initial_token_balances", "current_token_balances"):
+                    balances = record[field]
+                    if not isinstance(balances, dict):
+                        raise SupabaseRequestError("Solana paper token balances must be JSON objects.")
+                    for mint, amount in balances.items():
+                        if not isinstance(mint, str) or not re.fullmatch(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$", mint):
+                            raise SupabaseRequestError("Solana paper state contains an invalid token mint.")
+                        if type(amount) is not int or amount < 0 or amount > cls.BIGINT_MAX:
+                            raise SupabaseRequestError("Solana paper state contains an invalid token balance.")
+                if record["kill_switch_active"] != bool(record["kill_switch_reason"].strip()):
+                    raise SupabaseRequestError("Solana paper kill-switch reason/state is inconsistent.")
+                if record["event_count"] > record["journal_version"] or record["source_event_count"] > record["event_count"]:
+                    raise SupabaseRequestError("Solana paper state event counts are inconsistent.")
+                if record["current_sol_balance_lamports"] > record["initial_sol_balance_lamports"]:
+                    # The simulator only pays synthetic network fees; it cannot create SOL.
+                    raise SupabaseRequestError("Solana paper current SOL balance cannot exceed its initial synthetic balance.")
+
+        if table.startswith("bybit_paper_"):
+            if record.get("execution_enabled") is not False:
+                raise SupabaseRequestError("Bybit PAPER rows must set execution_enabled=false.")
+            if table == "bybit_paper_risk_decisions":
+                if record.get("direction") not in {"LONG", "SHORT"}:
+                    raise SupabaseRequestError("Bybit PAPER decision direction is invalid.")
+                if record.get("margin_mode") != "ISOLATED":
+                    raise SupabaseRequestError("Bybit PAPER decisions must use ISOLATED margin.")
+                if not isinstance(record.get("symbol"), str) or not re.fullmatch(r"^[A-Z0-9]{2,20}USDT$", record["symbol"]):
+                    raise SupabaseRequestError("Bybit PAPER decision symbol is invalid.")
+                if any(type(record.get(field)) is not int or record[field] < 0 for field in ("market_data_age_seconds", "open_positions", "pending_entry_orders")):
+                    raise SupabaseRequestError("Bybit PAPER integer risk inputs are invalid.")
+                if type(record.get("allowed")) is not bool or not isinstance(record.get("reason"), str) or not record["reason"].strip():
+                    raise SupabaseRequestError("Bybit PAPER decision outcome is invalid.")
+                if record["direction"] == "LONG" and not Decimal(str(record["stop_price"])) < Decimal(str(record["entry_price"])) < Decimal(str(record["take_profit_price"])):
+                    raise SupabaseRequestError("Bybit LONG price levels are inconsistent.")
+                if record["direction"] == "SHORT" and not Decimal(str(record["take_profit_price"])) < Decimal(str(record["entry_price"])) < Decimal(str(record["stop_price"])):
+                    raise SupabaseRequestError("Bybit SHORT price levels are inconsistent.")
+                if record.get("leverage") is None or Decimal(str(record["leverage"])) > Decimal("2"):
+                    raise SupabaseRequestError("Bybit PAPER decision leverage exceeds the hard cap.")
+                if record.get("market_data_age_seconds") > 15:
+                    raise SupabaseRequestError("Bybit PAPER decision market data is stale.")
+                if Decimal(str(record.get("daily_loss_fraction"))) > Decimal("0.0075"):
+                    raise SupabaseRequestError("Bybit PAPER decision exceeds the daily loss cap.")
+                if record["risk_input_json"] is None or not isinstance(record["risk_input_json"], dict):
+                    raise SupabaseRequestError("Bybit PAPER risk_input_json must be an object.")
+                if not isinstance(record["risk_result_json"], dict):
+                    raise SupabaseRequestError("Bybit PAPER risk_result_json must be an object.")
+                if type(record["risk_result_json"].get("allowed")) is not bool:
+                    raise SupabaseRequestError("Bybit PAPER risk result must contain a boolean allowed flag.")
+                if record["risk_result_json"].get("execution_enabled") is not False:
+                    raise SupabaseRequestError("Bybit PAPER risk result must prove execution_enabled=false.")
+                if record["risk_result_json"].get("decision_id") != record["decision_id"]:
+                    raise SupabaseRequestError("Bybit PAPER decision ID mismatch.")
+                if record["risk_result_json"].get("allowed") is not record["allowed"] or record["risk_result_json"].get("reason") != record["reason"]:
+                    raise SupabaseRequestError("Bybit PAPER result fields do not match the decision columns.")
+                mirrored_fields = (
+                    ("symbol", "symbol"), ("direction", "direction"),
+                    ("margin_mode", "margin_mode"), ("leverage", "leverage"),
+                    ("entry_price", "entry_price"), ("stop_price", "stop_price"),
+                    ("take_profit_price", "take_profit_price"), ("equity", "equity"),
+                    ("daily_loss_fraction", "daily_loss_fraction"),
+                    ("market_data_age_seconds", "market_data_age_seconds"),
+                    ("open_positions", "open_positions"),
+                    ("pending_entry_orders", "pending_entry_orders"),
+                )
+                for input_field, column in mirrored_fields:
+                    if input_field not in record["risk_input_json"] or not cls._equivalent(
+                        record[column], record["risk_input_json"][input_field]
+                    ):
+                        raise SupabaseRequestError(f"Bybit PAPER risk input differs from its {column} column.")
+            else:
+                if type(record["kill_switch_active"]) is not bool:
+                    raise SupabaseRequestError("Bybit PAPER kill-switch state must be boolean.")
+                if Decimal(str(record.get("daily_loss_fraction"))) > Decimal("0.0075"):
+                    raise SupabaseRequestError("Bybit PAPER state exceeds the daily loss cap.")
+                if any(type(record.get(field)) is not int or record[field] < 0 for field in ("open_positions", "pending_entry_orders")):
+                    raise SupabaseRequestError("Bybit PAPER state counts are invalid.")
+                if not isinstance(record["kill_switch_reason"], str):
+                    raise SupabaseRequestError("Bybit PAPER kill-switch reason must be text.")
+                if record["kill_switch_active"] != bool(record["kill_switch_reason"].strip()):
+                    raise SupabaseRequestError("Bybit PAPER kill-switch reason/state is inconsistent.")
+                if not isinstance(record["state_json"], dict) or record["state_json"].get("execution_enabled") is not False:
+                    raise SupabaseRequestError("Bybit PAPER state JSON must prove execution_enabled=false.")
+                if record["state_json"].get("journal_version") != record["snapshot_version"]:
+                    raise SupabaseRequestError("Bybit PAPER state JSON version does not match its snapshot column.")
+                if record["state_json"].get("decision_count") != record["snapshot_version"] - int(record["kill_switch_active"]):
+                    raise SupabaseRequestError("Bybit PAPER decision count does not reconcile with journal version.")
+                if type(record["state_json"].get("risk_context_observed")) is not bool:
+                    raise SupabaseRequestError("Bybit PAPER state must label risk-context observation explicitly.")
+                if record["state_json"].get("mode") != "PAPER_RISK_DECISIONS_ONLY":
+                    raise SupabaseRequestError("Bybit PAPER state must be labelled as risk decisions only.")
+
+        try:
+            json.dumps(record, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise SupabaseRequestError(f"Paper journal row contains non-JSON or non-finite values for {table}.") from None
+        _reject_sensitive_json_fields(record, f"Paper journal row for {table}")
+        return dict(record)
+
+    def insert_paper_records(self, table: str, records: list[dict]) -> int:
+        if table not in self.PAPER_COLUMNS:
+            raise SupabaseRequestError("Paper journal table is not in the approved allowlist.")
+        if not isinstance(records, list) or len(records) > 500:
+            raise SupabaseRequestError("A paper journal batch must contain 0–500 rows.")
+        validated = [self._validate_paper_record(table, row) for row in records]
+        keys = [row["event_key"] for row in validated]
+        if len(set(keys)) != len(keys):
+            raise SupabaseRequestError(f"Duplicate source event keys exist in {table}.")
+        for offset in range(0, len(validated), 100):
+            self._insert_batch(table, validated[offset:offset + 100])
+        return len(validated)
+
+    def fetch_paper_records(self, table: str, event_keys: list[str]) -> list[dict]:
+        if table not in self.PAPER_COLUMNS:
+            raise SupabaseRequestError("Paper journal table is not in the approved allowlist.")
+        if not isinstance(event_keys, list) or len(event_keys) > 500:
+            raise SupabaseRequestError("Paper journal read-back is limited to 500 event keys.")
+        rows = []
+        for offset in range(0, len(event_keys), 100):
+            rows.extend(self._fetch_batch(table, event_keys[offset:offset + 100]))
+        return rows
+
+    def verify_paper_records(self, table: str, records: list[dict]) -> int:
+        if table not in self.PAPER_COLUMNS:
+            raise SupabaseRequestError("Paper journal table is not in the approved allowlist.")
+        validated = [self._validate_paper_record(table, row) for row in records]
+        verified = 0
+        for offset in range(0, len(validated), 100):
+            verified += self._verify_rows(table, validated[offset:offset + 100])
+        return verified
+
+    def _fetch_paper_audit_page(
+        self, table: str, config_fingerprint: str, after_event_key: str | None
+    ) -> list[dict]:
+        if table not in self.PAPER_COLUMNS or not self.EVENT_KEY_PATTERN.fullmatch(config_fingerprint):
+            raise SupabaseRequestError("Paper audit scope is invalid.")
+        if after_event_key is not None and not self.EVENT_KEY_PATTERN.fullmatch(after_event_key):
+            raise SupabaseRequestError("Paper audit cursor is invalid.")
+        fingerprint_field = self.PAPER_FINGERPRINT_FIELD[table]
+        params = {
+            "select": "*",
+            "owner_id": "eq." + self.config.owner_id,
+            fingerprint_field: "eq." + config_fingerprint,
+            "order": "event_key.asc",
+            "limit": "100",
+        }
+        if after_event_key is not None:
+            params["event_key"] = "gt." + after_event_key
+        url = f"{self.config.base_url}/rest/v1/{table}?{urllib.parse.urlencode(params)}"
+        rows = self._parse_json_rows(self._request("GET", url), table)
+        previous = after_event_key or ""
+        output = []
+        numeric_fields = self.PAPER_NUMERIC_COLUMNS.get(table, frozenset())
+        for row in rows:
+            if row.get("owner_id") != self.config.owner_id:
+                raise SupabasePolicyError(f"Supabase returned a paper row outside the authenticated owner scope for {table}.")
+            if row.get(fingerprint_field) != config_fingerprint:
+                raise SupabasePolicyError(f"Supabase returned a paper row outside the selected config partition for {table}.")
+            key = row.get("event_key")
+            if not isinstance(key, str) or not self.EVENT_KEY_PATTERN.fullmatch(key) or key <= previous:
+                raise SupabaseRequestError(f"Paper audit pagination returned a non-increasing event key for {table}.")
+            previous = key
+            projected = {field: row.get(field) for field in self.PAPER_COLUMNS[table]}
+            for field in numeric_fields:
+                value = projected[field]
+                if value is None:
+                    continue
+                try:
+                    numeric = Decimal(str(value))
+                except (InvalidOperation, ValueError, TypeError):
+                    raise SupabaseRequestError(f"Paper audit numeric data is invalid for {table}.{field}.") from None
+                if not numeric.is_finite():
+                    raise SupabaseRequestError(f"Paper audit numeric data is non-finite for {table}.{field}.")
+                projected[field] = format(numeric.normalize(), "f")
+            output.append(self._validate_paper_record(table, projected))
+        return output
+
+    def audit_paper_table(self, table: str, config_fingerprint: str) -> dict:
+        if table not in self.PAPER_COLUMNS or not self.EVENT_KEY_PATTERN.fullmatch(config_fingerprint):
+            raise SupabaseRequestError("Paper audit scope is invalid.")
+        fingerprint_field = self.PAPER_FINGERPRINT_FIELD[table]
+        digest = RecordDigest()
+        row_count = 0
+        after_key = None
+        while True:
+            page = self._fetch_paper_audit_page(table, config_fingerprint, after_key)
+            if not page:
+                break
+            for record in page:
+                digest.update(record)
+                row_count += 1
+            after_key = page[-1]["event_key"]
+            if len(page) < 100:
+                break
+        return {"row_count": row_count, "sha256": digest.hexdigest(), "fingerprint_field": fingerprint_field}
+
 
     def _fetch_gmgn_audit_page(self, table: str, after_event_key: str | None) -> list[dict]:
         if table not in self.GMGN_COLUMNS:

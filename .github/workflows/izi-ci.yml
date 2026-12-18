@@ -27,6 +27,13 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v7
+      # Pin PR #3's encrypted journal revision; this tests the cross-PR adapter
+      # without merging either draft branch or changing either PR's base.
+      - name: Check out pinned Solana PAPER journal for integration
+        uses: actions/checkout@v7
+        with:
+          ref: 5cb201667fa23b850f96d0a8f202a0a308c828d8
+          path: .ci/solana-journal
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -69,6 +76,9 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_izi_backend.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_izi_backend.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000200_izi_paper_ledgers.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000200_izi_paper_ledgers.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/paper_rls_smoke.sql
       - name: Compile source and tests
         run: python -m compileall -q src tests
       - name: Compile GMGN screener and run offline aggregation tests
@@ -81,12 +91,22 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Verify restored Solana SQLCipher journal syncs the full history idempotently
+        env:
+          PYTHONPATH: .ci/solana-journal/src:src
+        run: python tests/integration_solana_paper_bridge.py
 
   windows-gmgn-encryption:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Pin PR #3's encrypted journal revision for the cross-PR integration test.
+      - name: Check out pinned Solana PAPER journal for integration
+        uses: actions/checkout@v7
+        with:
+          ref: 5cb201667fa23b850f96d0a8f202a0a308c828d8
+          path: .ci/solana-journal
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -107,3 +127,7 @@ jobs:
         run: |
           python -m compileall -q src tests
           python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Verify restored Solana SQLCipher journal syncs full history idempotently on Windows
+        env:
+          PYTHONPATH: .ci/solana-journal/src;src
+        run: python tests/integration_solana_paper_bridge.py

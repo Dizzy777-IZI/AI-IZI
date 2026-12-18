@@ -4,7 +4,7 @@ Status: implementation foundation in a separate Draft PR. No Supabase project ha
 
 ## Scope and separation
 
-Supabase is the intended authenticated cloud data backend for PROJECT IZI. It does not replace the local GMGN CLI, the public Bybit collector, or a continuously running execution worker. It provides the authenticated PostgreSQL data plane and REST access. Runtime workers remain separate and must explicitly authenticate.
+This Draft branch adds the second PAPER-ledger layer, but no Supabase project has been linked and no data has been uploaded. Supabase is the intended authenticated cloud data backend for PROJECT IZI. It does not replace the local GMGN CLI, the public Bybit collector, or a continuously running execution worker. It provides the authenticated PostgreSQL data plane and REST access. Runtime workers remain separate and must explicitly authenticate.
 
 This work is kept in a branch based on the GMGN read-only PR. It does not modify or merge the existing GMGN PR or the Solana paper-execution PR. The Solana paper engine remains separate from Bybit futures risk and execution.
 
@@ -60,6 +60,39 @@ This is an export implementation, not proof that a real cloud archive has been r
 ## GMGN migration boundary
 
 The table-by-table exporter and dry-run manifest are implemented in this branch, but no historical archive has been uploaded to a real Supabase project. Actual migration remains blocked until an authenticated Supabase project is configured locally and the operator explicitly invokes `--upload`. The exporter must then complete batch read-back and full-table owner-scoped count/digest reconciliation for all seven tables. Any missing, extra, or altered remote row stops the run. The local SQLCipher source remains read-only and intact; the local GMGN HTTP server remains loopback-only.
+
+## Solana PAPER and Bybit PAPER journals
+
+The second cloud migration is `supabase/migrations/20261218000200_izi_paper_ledgers.sql`. It creates five separate owner-scoped append-only tables:
+
+- Solana: `solana_paper_journal_events`, `solana_paper_source_events`, and `solana_paper_state_snapshots`.
+- Bybit: `bybit_paper_risk_decisions` and `bybit_paper_state_snapshots`.
+
+The cloud schema requires explicit `can_sign=false` and `can_submit=false` in every Solana PAPER event result. Bybit rows require `execution_enabled=false` at both the column and JSON result/state level, isolated margin, leverage no higher than 2x, daily-loss fraction no higher than 0.75%, and market-data age no higher than 15 seconds. The database grants only authenticated SELECT/INSERT with owner RLS; it does not grant UPDATE/DELETE. Unique event keys, intent/decision IDs, source signatures, configuration fingerprints, and journal versions prevent cross-run mixing and duplicate replay.
+
+### Local Bybit journal boundary
+
+`src/izi_bybit_paper/journal.py` is an encrypted SQLCipher journal for **risk decisions only**. The caller supplies the already-evaluated risk input/result; the journal validates the data, stores it append-only, deduplicates decision IDs, persists a kill switch, and protects its local file/sidecars. It has no order, fill, exchange execution, wallet, signing, or authenticated Bybit API method. It does not fabricate fills or claim to model realized P&L. It stores observed risk context (equity, daily-loss fraction, position/order counts and market-data age) from the most recently recorded decision; when no decision exists, `risk_context_observed=false` makes the lack of an observation explicit.
+
+The risk configuration fingerprint can be calculated using `fingerprint_risk_config(config_dict)`; changing the risk configuration requires a separate fingerprint/journal. Reusing an existing journal with a different fingerprint or initial equity fails closed.
+
+### Explicit PAPER synchronization API
+
+No automatic sync is scheduled. The local caller must explicitly request a snapshot and invoke the adapter after a valid authenticated Supabase user session is available. Example API shape:
+
+    from izi_supabase.paper_sync import sync_bybit_paper_snapshot
+    snapshot = journal.snapshot()
+    result = sync_bybit_paper_snapshot(snapshot, client)
+
+For Solana, pass a read-only snapshot from the existing encrypted `EncryptedPaperJournal` plus the same configuration fingerprint used by the local PAPER engine:
+
+    from izi_supabase.paper_sync import sync_solana_paper_snapshot
+    snapshot = engine.journal.snapshot()
+    result = sync_solana_paper_snapshot(snapshot, config_fingerprint, client)
+
+Both adapters reconstruct the complete append-only history before upload: a deterministic version-0 baseline, each event/decision version, and an additional version when a kill switch is activated. State event keys are derived from the immutable configuration fingerprint and journal version, not from the wall-clock time of the sync. This means repeated syncs do not create new state rows and a later version never overwrites an earlier one. The adapter appends idempotently, reads every submitted event key back, then compares the full owner-and-fingerprint partition count/digest. A missing or unexpected row stops the operation. No transaction, wallet signature, exchange order, or fill is produced. These are explicit library calls; the current dashboard/server startup does not auto-connect or upload.
+
+The Bybit journal is not an executor and the risk result is not a simulated exchange fill. Its equity/position/order fields are the latest caller-supplied risk context, not a live Bybit account reconciliation. A separate, thoroughly tested fill simulator would be required before claiming Bybit PAPER position/fill tracking. Live trading remains disabled.
 
 ## Trading boundary
 
