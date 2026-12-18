@@ -468,3 +468,37 @@ def sync_bybit_paper_snapshot(
         fingerprint,
         client,
     )
+
+def _read_journal_snapshot(journal, label: str) -> dict:
+    """Read an immutable full-history snapshot from a local PAPER journal."""
+    snapshot_method = getattr(journal, "snapshot", None)
+    if not callable(snapshot_method):
+        raise PaperSyncError(f"{label} PAPER journal does not expose snapshot().")
+    snapshot = snapshot_method()
+    if not isinstance(snapshot, dict):
+        raise PaperSyncError(f"{label} PAPER journal snapshot must be an object.")
+    return snapshot
+
+
+def sync_solana_paper_journal(
+    journal,
+    config_fingerprint: str,
+    client: SupabaseRestClient,
+) -> dict:
+    """Synchronize a restored Solana PAPER journal through its snapshot contract."""
+    return sync_solana_paper_snapshot(
+        _read_journal_snapshot(journal, "Solana"),
+        config_fingerprint,
+        client,
+    )
+
+
+def sync_bybit_paper_journal(
+    journal,
+    client: SupabaseRestClient,
+) -> dict:
+    """Synchronize a restored Bybit PAPER decision journal through its snapshot contract."""
+    return sync_bybit_paper_snapshot(
+        _read_journal_snapshot(journal, "Bybit"),
+        client,
+    )
