@@ -44,7 +44,7 @@ insert into public.bybit_paper_risk_decisions (
     1000, 0, 1, 0, 0, true, 'risk policy approved paper proposal',
     2.5, 2.5, 250, false, 1700000000000,
     '{"equity":"1000","market_data_age_seconds":1}'::jsonb,
-    '{"decision_id":"bybit-paper-smoke-1","allowed":true,"execution_enabled":false}'::jsonb
+    '{"decision_id":"bybit-paper-smoke-1","allowed":true,"reason":"risk policy approved paper proposal","execution_enabled":false}'::jsonb
 );
 
 insert into public.bybit_paper_state_snapshots (
