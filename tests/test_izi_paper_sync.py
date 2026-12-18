@@ -2,18 +2,23 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import tempfile
 import time
 import unittest
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
 from izi_supabase.client import SupabaseConfig, SupabaseRestClient, SupabaseRequestError, SupabasePolicyError
+from izi_bybit_paper.journal import BybitPaperDecisionJournal
 from izi_supabase.integrity import RecordDigest
 from izi_supabase.paper_sync import (
     PaperSyncError,
     build_bybit_paper_records,
     build_solana_paper_records,
+    sync_bybit_paper_journal,
     sync_bybit_paper_snapshot,
+    sync_solana_paper_journal,
     sync_solana_paper_snapshot,
 )
 
@@ -338,6 +343,81 @@ class PaperSyncTests(unittest.TestCase):
         self.assertEqual(result["total_submitted"], 3)
         self.assertEqual(result["total_batch_read_back_verified"], 3)
         self.assertEqual(result["total_remote_rows_reconciled"], 3)
+
+    def test_solana_journal_snapshot_provider_sync_is_idempotent(self):
+        class SnapshotProvider:
+            def snapshot(self):
+                return solana_snapshot()
+
+        client = FakePaperClient()
+        provider = SnapshotProvider()
+        first = sync_solana_paper_journal(provider, CONFIG, client)
+        second = sync_solana_paper_journal(provider, CONFIG, client)
+        self.assertEqual(first, second)
+        self.assertEqual(len(client.rows["solana_paper_journal_events"]), 1)
+        self.assertEqual(len(client.rows["solana_paper_source_events"]), 1)
+        self.assertEqual(len(client.rows["solana_paper_state_snapshots"]), 2)
+
+    def test_bybit_encrypted_journal_restart_and_resync_preserve_complete_history(self):
+        snapshot = bybit_snapshot()
+        first_row = snapshot["decisions"][0]
+        second_input = dict(first_row["risk_input_json"])
+        second_input["decision_id"] = "bybit-decision-2"
+        second_input["equity"] = "950"
+        second_result = dict(first_row["risk_result_json"])
+        second_result["decision_id"] = "bybit-decision-2"
+        second_row = {
+            "seq": 2,
+            "decision_id": "bybit-decision-2",
+            "risk_input_json": second_input,
+            "risk_result_json": second_result,
+            "decision_at_ms": first_row["decision_at_ms"] + 1000,
+        }
+        passphrase = "izi-paper-journal-recovery-test-passphrase"
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "bybit-paper.db")
+            journal = BybitPaperDecisionJournal(
+                database,
+                passphrase,
+                risk_config_fingerprint=CONFIG,
+                initial_equity=snapshot["initial_equity"],
+            )
+            journal.record_decision(
+                first_row["risk_input_json"],
+                first_row["risk_result_json"],
+                decision_at_ms=first_row["decision_at_ms"],
+            )
+            journal.record_decision(
+                second_row["risk_input_json"],
+                second_row["risk_result_json"],
+                decision_at_ms=second_row["decision_at_ms"],
+            )
+            del journal
+
+            reopened = BybitPaperDecisionJournal(
+                database,
+                passphrase,
+                risk_config_fingerprint=CONFIG,
+                initial_equity=snapshot["initial_equity"],
+            )
+            restored = reopened.snapshot()
+            self.assertEqual(restored["version"], 2)
+            self.assertEqual(
+                [row["decision_id"] for row in restored["decisions"]],
+                ["bybit-decision-1", "bybit-decision-2"],
+            )
+
+            client = FakePaperClient()
+            first_sync = sync_bybit_paper_journal(reopened, client)
+            repeated_sync = sync_bybit_paper_journal(reopened, client)
+            self.assertEqual(first_sync, repeated_sync)
+            self.assertEqual(first_sync["total_submitted"], 5)
+            self.assertEqual(
+                [row["snapshot_version"] for row in client.rows["bybit_paper_state_snapshots"].values()],
+                [0, 1, 2],
+            )
+            self.assertEqual(len(client.rows["bybit_paper_risk_decisions"]), 2)
 
     def test_repeated_solana_sync_is_idempotent_for_every_state_version(self):
         client = FakePaperClient()
