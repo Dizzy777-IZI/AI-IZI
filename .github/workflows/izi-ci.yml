@@ -101,6 +101,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Pin PR #3's encrypted journal revision for the cross-PR integration test.
+      - name: Check out pinned Solana PAPER journal for integration
+        uses: actions/checkout@v7
+        with:
+          ref: 5cb201667fa23b850f96d0a8f202a0a308c828d8
+          path: .ci/solana-journal
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
