@@ -162,6 +162,25 @@ begin
         null;
     end;
 
+    -- Required decision reason must be present in both the row and result JSON.
+    begin
+        insert into public.bybit_paper_risk_decisions (
+            owner_id, event_key, risk_config_fingerprint, decision_id, symbol, direction,
+            entry_price, stop_price, take_profit_price, leverage, margin_mode, equity,
+            daily_loss_fraction, market_data_age_seconds, open_positions, pending_entry_orders,
+            allowed, reason, execution_enabled, decision_at_ms, risk_input_json, risk_result_json
+        ) values (
+            '11111111-1111-4111-8111-111111111111', repeat('6', 64), repeat('f', 64),
+            'bybit-paper-missing-result-reason', 'BTCUSDT', 'LONG', 100, 99, 102, 2, 'ISOLATED',
+            1000, 0, 1, 0, 0, false, 'test missing result reason', false, 1700000000002,
+            '{}'::jsonb,
+            '{"decision_id":"bybit-paper-missing-result-reason","allowed":false,"execution_enabled":false}'::jsonb
+        );
+        raise exception 'Bybit journal accepted missing risk_result_json reason';
+    exception when check_violation then
+        null;
+    end;
+
     begin
         insert into public.bybit_paper_state_snapshots (
             owner_id, event_key, risk_config_fingerprint, snapshot_version, snapshot_at_ms,
