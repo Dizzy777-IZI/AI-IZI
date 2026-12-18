@@ -20,11 +20,13 @@ class SupabasePaperMigrationTests(unittest.TestCase):
         self.assertIn("auth.users(id) on delete cascade", sql)
         self.assertIn("(select auth.uid()) = owner_id", sql)
         self.assertIn("enable row level security", sql)
+        self.assertIn("v_policy_name := v_table_name || '_select_own';", sql)
+        self.assertIn("v_policy_name := v_table_name || '_insert_own';", sql)
+        policy_tables = sql.split("v_table_names text[] := array[", 1)[1].split("];", 1)[0]
         for table in tables:
             with self.subTest(table=table):
                 self.assertIn("create table if not exists public." + table, sql)
-                self.assertIn(table + "_select_own", sql)
-                self.assertIn(table + "_insert_own", sql)
+                self.assertIn("'" + table + "'", policy_tables)
         self.assertIn("references public.solana_paper_journal_events(owner_id, config_fingerprint, intent_id)", sql)
         self.assertIn("unique (owner_id, config_fingerprint, source_wallet, source_signature)", sql)
         self.assertIn("unique (owner_id, risk_config_fingerprint, decision_id)", sql)
