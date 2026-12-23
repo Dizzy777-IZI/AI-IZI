@@ -25,6 +25,11 @@ function toNumber(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 }
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
 function getServiceKey(): string | null {
   const secretSet = Deno.env.get("SUPABASE_SECRET_KEYS");
   if (secretSet) {
