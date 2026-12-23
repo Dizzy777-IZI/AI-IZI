@@ -64,6 +64,10 @@ class IziFreeIngestionContractTests(unittest.TestCase):
 
     def test_wallet_analysis_uses_documented_read_only_methods(self):
         self.assertIn("getTokenLargestAccounts", FN)
+        self.assertIn("aggregateLargestOwners", FN)
+        self.assertIn("HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH", FN)
+        self.assertIn("largestWithAddress", FN)
+        self.assertIn("transactionTokenDelta", FN)
         self.assertIn("getMultipleAccounts", FN)
         self.assertIn("getTokenSupply", FN)
         self.assertIn("getTransactionsForAddress", FN)
