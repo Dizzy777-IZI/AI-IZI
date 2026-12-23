@@ -22,7 +22,7 @@ export function normalizeGeckoNewPoolCandidates(payload: unknown, limit: number)
   const included = Array.isArray(root.included) ? root.included : [];
   for (const value of included) {
     const item = asObject(value);
-    if (!item || item.type !== "token" || typeof item.id !== "string") continue;
+    if (!item || item.type !== "token" || typeof item.id !== "string" || !item.id.startsWith("solana_")) continue;
     const attributes = asObject(item.attributes) ?? {};
     includedTokens.set(item.id, {
       address: attributes.address,
@@ -49,9 +49,9 @@ export function normalizeGeckoNewPoolCandidates(payload: unknown, limit: number)
     const quoteToken = typeof quoteData.id === "string" ? includedTokens.get(quoteData.id) : null;
     const selected = [baseToken, quoteToken].find((item) => {
       if (!item) return false;
-      const symbol = typeof item.symbol === "string" ? item.symbol.toUpperCase() : "";
+      const symbol = typeof item.symbol === "string" ? item.symbol.trim().toUpperCase() : "";
       const address = typeof item.address === "string" ? item.address : "";
-      return !QUOTE_SYMBOLS.has(symbol) && SOLANA_MINT_PATTERN.test(address);
+      return Boolean(symbol) && !QUOTE_SYMBOLS.has(symbol) && SOLANA_MINT_PATTERN.test(address);
     });
     if (!selected || typeof selected.address !== "string" || seen.has(selected.address)) continue;
 
