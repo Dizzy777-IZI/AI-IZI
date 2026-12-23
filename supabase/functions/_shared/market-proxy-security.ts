@@ -63,3 +63,7 @@ export async function readBoundedRequestText(request: Request, maxBytes: number)
     throw new Error("REQUEST_BODY_INVALID_UTF8");
   }
 }
+
+export function hasWellFormedBearerAuthorization(value: string): boolean {
+  return /^Bearer\s+[A-Za-z0-9._-]+$/i.test(value);
+}
