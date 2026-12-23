@@ -119,6 +119,7 @@ jobs:
           deno check supabase/functions/izi-free-ingest/index.ts
           deno check supabase/functions/izi-provider-credentials/index.ts
           deno test supabase/functions/_shared/dexpaprika_test.ts
+          deno test supabase/functions/_shared/geckoterminal_test.ts
 
   windows-gmgn-encryption:
     runs-on: windows-latest
