@@ -13,7 +13,8 @@ values
  ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',repeat('a',64),'solana','dexscreener','market_candidates',0,1798000000,'{"record":{"token_address":"mint-a"}}'::jsonb),
  ('22222222-2222-4222-8222-222222222222','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',repeat('b',64),'solana','helius','wallet_activity',0,1798000000,'{"record":{"wallet":"wallet-b"}}'::jsonb),
  ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',repeat('c',64),'solana','dexpaprika','market_validation',0,1798000000,'{"record":{"provider":"dexpaprika"}}'::jsonb),
- ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',repeat('d',64),'solana','geckoterminal','market_validation',2,1798000000,'{"record":{"provider":"geckoterminal"}}'::jsonb);
+ ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',repeat('d',64),'solana','geckoterminal','market_validation',2,1798000000,'{"record":{"provider":"geckoterminal"}}'::jsonb),
+ ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',repeat('e',64),'solana','geckoterminal','market_candidates',100,1798000000,'{"record":{"provider":"geckoterminal","source":"new_pools"}}'::jsonb);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
@@ -30,6 +31,9 @@ begin
   end if;
   if (select count(*) from public.izi_onchain_snapshots where dataset = 'market_validation') <> 2 then
     raise exception 'DexPaprika + GeckoTerminal validation rows did not coexist in one run';
+  end if;
+  if (select count(*) from public.izi_onchain_snapshots where dataset = 'market_candidates' and provider = 'geckoterminal' and record_index >= 100) <> 1 then
+    raise exception 'GeckoTerminal new-pool discovery evidence did not coexist separately from DexScreener market rows';
   end if;
   if (select count(distinct record_index) from public.izi_onchain_snapshots where dataset = 'market_validation') <> 2 then
     raise exception 'Independent provider record indexes collided';
