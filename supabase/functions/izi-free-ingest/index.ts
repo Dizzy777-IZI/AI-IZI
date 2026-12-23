@@ -4,7 +4,7 @@ import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexsc
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
-import { providerErrorCode } from "../_shared/provider-errors.ts";
+import { heliusErrorCode, providerErrorCode } from "../_shared/provider-errors.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -165,18 +165,36 @@ async function postJson(url: string, body: JsonObject, maxBytes = MAX_RESPONSE_B
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    const raw = await readBoundedText(response, maxBytes);
-    const payload = asObject(JSON.parse(raw)) ?? {};
+    let raw: string;
+    try {
+      raw = await readBoundedText(response, maxBytes);
+    } catch (error) {
+      if (error instanceof Error && error.message === "UPSTREAM_RESPONSE_TOO_LARGE") {
+        throw new Error("HELIUS_RESPONSE_TOO_LARGE");
+      }
+      throw new Error("HELIUS_REQUEST_FAILED");
+    }
+    let payload: JsonObject;
+    try {
+      payload = asObject(JSON.parse(raw)) ?? {};
+    } catch {
+      throw new Error("HELIUS_INVALID_JSON");
+    }
     if (!response.ok || payload.error) {
       const rpcError = asObject(payload.error) ?? {};
-      throw new Error("HELIUS_HTTP_" + response.status + "_RPC_" + String(rpcError.code ?? "unknown"));
+      const rawCode = rpcError.code;
+      const safeCode = (typeof rawCode === "number" && Number.isInteger(rawCode) && Math.abs(rawCode) <= 99_999_999)
+        ? String(rawCode)
+        : "unknown";
+      throw new Error("HELIUS_HTTP_" + response.status + "_RPC_" + safeCode);
     }
     const result = asObject(payload.result);
     if (!result) throw new Error("HELIUS_RESULT_MISSING");
     return result;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("HELIUS_TIMEOUT");
-    throw error;
+    if (error instanceof Error && /^(HELIUS_|UPSTREAM_RESPONSE_TOO_LARGE)/.test(error.message)) throw error;
+    throw new Error("HELIUS_REQUEST_FAILED");
   } finally { clearTimeout(timer); }
 }
 function profileCandidates(payload: unknown): JsonObject[] {
@@ -783,7 +801,7 @@ Deno.serve(async (req: Request) => {
           provider: "helius",
           token_address: candidate.token_address,
           ok: false,
-          error_code: message.slice(0, 100),
+          error_code: heliusErrorCode(error),
         });
         if (/HELIUS_HTTP_(401|403|429)/.test(message)) {
           heliusAccessBlocked = true;
