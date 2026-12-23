@@ -4,6 +4,7 @@ import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexsc
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
+import { providerErrorCode } from "../_shared/provider-errors.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -202,13 +203,6 @@ function pairAddressForMint(pair: JsonObject, mint: string): boolean {
 interface CandidateDiscoveryResult {
   candidates: JsonObject[];
   errors: string[];
-}
-
-function providerErrorCode(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  if (/^UPSTREAM_HTTP_\\d{3}$/.test(message)) return message;
-  if (message === "UPSTREAM_TIMEOUT" || message === "UPSTREAM_RESPONSE_TOO_LARGE") return message;
-  return "UPSTREAM_REQUEST_FAILED";
 }
 
 async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
