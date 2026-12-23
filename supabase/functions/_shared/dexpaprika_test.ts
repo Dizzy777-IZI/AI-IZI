@@ -58,3 +58,12 @@ Deno.test("compares independent provider prices without averaging them", () => {
   assertEquals(compareDexPaprikaPrice(100, 103).dexscreener_price_usd, 100);
   assertEquals(compareDexPaprikaPrice(100, 103).dexpaprika_price_usd, 103);
 });
+
+import { canUseDexPaprikaPriceForCrossCheck } from "./dexpaprika.ts";
+
+Deno.test("requires an actual positive DexPaprika price before treating keyless cross-check as usable", () => {
+  assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: 0.125 }), true);
+  assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: null }), false);
+  assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: 0 }), false);
+  assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: Number.NaN }), false);
+});
