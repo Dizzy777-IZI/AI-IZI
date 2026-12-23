@@ -26,8 +26,12 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn('/v1/user/smartmoney', FN)
         self.assertIn('/v1/user/kol', FN)
         self.assertIn('/v1/market/rank', FN)
+        self.assertIn('/v1/market/token_top_holders', FN)
+        for tag in ("smart_degen", "renowned", "sniper", "rat_trader", "bundler"):
+            self.assertIn(tag, FN)
         for route in ("/v1/trade/swap", "/v1/trade/strategy/create", "/v1/trade/strategy/cancel"):
             self.assertNotIn(route, FN)
+        self.assertIn("GMGN_HTTP_429", FN)
 
     def test_api_key_is_sent_only_as_header(self):
         self.assertIn('"X-APIKEY": apiKey', FN)
@@ -54,12 +58,16 @@ class GmgnCronContractTests(unittest.TestCase):
 
     def test_ingestion_volume_and_retention_are_bounded(self):
         self.assertIn("const MAX_RECORDS = 12;", FN)
+        self.assertIn("const MAX_HOLDER_CANDIDATES = 2;", FN)
+        self.assertIn("const TAGGED_HOLDER_LIMIT = 3;", FN)
+        self.assertIn("const MIN_REQUEST_GAP_MS = 1_250;", FN)
         self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
         self.assertIn("const RUN_RETENTION_DAYS = 90;", FN)
-        self.assertIn("const MAX_RECORD_BYTES = 8_192;", FN)
+        self.assertIn("const MAX_RECORD_BYTES = 4_096;", FN)
         self.assertIn("idx_gmgn_source_snapshots_received_at", DDL)
         self.assertIn("idx_gmgn_ingestion_runs_finished_at", DDL)
         self.assertIn("await cleanupExpiredData();", FN)
+        self.assertIn("dataset: \"tagged_holders\"", FN)
         self.assertNotIn("gmgn_token_intelligence_snapshots", FN)
 
 
