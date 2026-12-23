@@ -46,11 +46,19 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("grant select on public.gmgn_source_snapshots to authenticated", DDL.lower())
         self.assertNotIn("grant insert on public.gmgn_source_snapshots to authenticated", DDL.lower())
 
-    def test_scheduler_uses_vault_and_15_minute_cron(self):
+    def test_scheduler_uses_vault_and_30_minute_cron(self):
         self.assertIn("vault.create_secret", CRON_DDL)
         self.assertIn("vault.decrypted_secrets", CRON_DDL)
-        self.assertIn("'*/15 * * * *'", CRON_DDL)
+        self.assertIn("'*/30 * * * *'", CRON_DDL)
         self.assertIn("gmgn-ingest-cron", CRON_DDL)
+
+    def test_ingestion_volume_and_retention_are_bounded(self):
+        self.assertIn("const MAX_RECORDS = 12;", FN)
+        self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
+        self.assertIn("const RUN_RETENTION_DAYS = 90;", FN)
+        self.assertIn("const MAX_RECORD_BYTES = 8_192;", FN)
+        self.assertIn("await cleanupExpiredData();", FN)
+        self.assertNotIn("gmgn_token_intelligence_snapshots", FN)
 
 
 if __name__ == "__main__":
