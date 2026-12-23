@@ -84,6 +84,15 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertLess(cleanup, discover)
         self.assertIn('owner_id: "eq." + ownerId', FN)
 
+    def test_scheduler_sql_is_exercised_by_ci_smoke_test(self):
+        smoke = (ROOT / "supabase/tests/izi_free_scheduler_smoke.sql").read_text(encoding="utf-8")
+        mock = (ROOT / "supabase/tests/cron_ci_mock.sql").read_text(encoding="utf-8")
+        self.assertIn("izi-free-ingest-30m", smoke)
+        self.assertIn("izi_helius_ingest_cron_token", smoke)
+        self.assertIn("application roles can access the internal scheduler schemas", smoke)
+        self.assertIn("create schema cron", mock)
+        self.assertIn("create schema net", mock)
+
     def test_scheduler_is_vault_backed_and_30_minutes(self):
         self.assertIn("vault.create_secret", CRON_DDL)
         self.assertIn("vault.decrypted_secrets", CRON_DDL)
