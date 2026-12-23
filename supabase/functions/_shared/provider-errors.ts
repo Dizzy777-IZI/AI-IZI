@@ -4,3 +4,26 @@ export function providerErrorCode(error: unknown): string {
   if (message === "UPSTREAM_TIMEOUT" || message === "UPSTREAM_RESPONSE_TOO_LARGE") return message;
   return "UPSTREAM_REQUEST_FAILED";
 }
+
+export function heliusErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/^HELIUS_HTTP_[1-5]\\d{2}_RPC_(?:-?\\d{1,8}|unknown)$/.test(message)) return message;
+  const known = new Set([
+    "HELIUS_TIMEOUT",
+    "HELIUS_RESPONSE_TOO_LARGE",
+    "HELIUS_RESULT_MISSING",
+    "HELIUS_INVALID_JSON",
+    "HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH",
+  ]);
+  if (known.has(message)) return message;
+  return "HELIUS_REQUEST_FAILED";
+}
+
+export function heliusCredentialErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/^HELIUS_KEY_VERIFICATION_FAILED_HTTP_[1-5]\\d{2}_CODE_(?:-?\\d{1,8}|unknown)$/.test(message)) {
+    return message;
+  }
+  if (message === "HELIUS_VERIFY_TIMEOUT") return message;
+  return "HELIUS_VERIFY_FAILED";
+}
