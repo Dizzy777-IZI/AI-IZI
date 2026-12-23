@@ -51,6 +51,10 @@ Snapshot retention is 14 days; run summaries are retained for 90 days. Cleanup i
 
 ## Security
 
+- The Helius API key is supplied as a query parameter to Helius RPC. Provider errors are sanitized before they are stored or returned: HTTP/RPC codes and bounded transport categories are retained, while raw fetch exceptions (which may include the request URL) are never propagated. Credential verification applies the same rule.
+- DexPaprika/GeckoTerminal fallback reasons are reduced to safe provider codes; raw exception messages are not stored.
+
+
 - Helius API key is validated with a read-only getHealth call before being saved to Supabase Vault.
 - Vault RPC functions can be called only by service_role. The browser receives only a boolean key-configured status.
 - Worker access requires either the internal high-entropy cron token from Vault or a verified PROJECT IZI owner session. Owner identity is resolved server-side; a browser-supplied owner ID is never trusted.
