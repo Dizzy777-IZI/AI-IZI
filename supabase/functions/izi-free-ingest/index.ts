@@ -283,6 +283,7 @@ async function discoverCandidates(): Promise<JsonObject[]> {
       result.push({
         token_address: mint,
         discovery_sources: candidate.discovery_sources,
+        contract_security: "NOT_CHECKED",
         screening: { status: "INCOMPLETE", score: 0, reasons: ["NO_PAIR_DATA"] },
       });
       continue;
@@ -292,8 +293,9 @@ async function discoverCandidates(): Promise<JsonObject[]> {
     result.push({
       token_address: mint,
       discovery_sources: candidate.discovery_sources,
-      market,
+      contract_security: "NOT_CHECKED",
       screening,
+    market,
     });
   }
   result.sort((a, b) => toNumber(asObject(b.screening)?.score) - toNumber(asObject(a.screening)?.score));
@@ -657,6 +659,7 @@ Deno.serve(async (req: Request) => {
       results.push({ dataset: "wallet_analysis", provider: "helius", ok: true, status: "no_eligible_watch_candidates" });
     }
     let lastHeliusAt = 0;
+    let heliusAccessBlocked = false;
     const throttle = async () => {
       const delay = PROVIDER_GAP_MS - (Date.now() - lastHeliusAt);
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -687,14 +690,22 @@ Deno.serve(async (req: Request) => {
           summaries: summaryCount,
         });
       } catch (error) {
+        const message = error instanceof Error ? error.message : "WALLET_ANALYSIS_FAILED";
         results.push({
           dataset: "wallet_analysis",
           provider: "helius",
           token_address: candidate.token_address,
           ok: false,
-          error_code: error instanceof Error ? error.message.slice(0, 100) : "WALLET_ANALYSIS_FAILED",
+          error_code: message.slice(0, 100),
         });
+        if (/HELIUS_HTTP_(401|403|429)/.test(message)) {
+          heliusAccessBlocked = true;
+          break;
+        }
       }
+    }
+    if (heliusAccessBlocked) {
+      results.push({ dataset: "wallet_analysis", provider: "helius", ok: false, status: "STOPPED_AFTER_PROVIDER_REJECTION" });
     }
   } else {
     results.push({ dataset: "wallet_analysis", provider: "helius", ok: true, status: "no_eligible_market_candidates" });
