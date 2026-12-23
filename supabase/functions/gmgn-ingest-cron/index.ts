@@ -191,6 +191,7 @@ async function storeDataset(
   const records = rowsFromData(data);
   const snapshots: JsonObject[] = [];
   const tokenRows: JsonObject[] = [];
+  const seenTokenAddresses = new Set<string>();
 
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
@@ -210,7 +211,8 @@ async function storeDataset(
 
     if (dataset === "market_rank") {
       const address = tokenAddress(record);
-      if (address) {
+      if (address && !seenTokenAddresses.has(address)) {
+        seenTokenAddresses.add(address);
         tokenRows.push({
           owner_id: ownerId,
           event_key: key,
