@@ -324,24 +324,30 @@ Deno.serve(async (req: Request) => {
   }
 
   let ownerId: string;
-  let apiKey: string;
   try {
     ownerId = String(await callServiceRpc("izi_get_project_izi_owner_id") ?? "");
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerId)) {
-      return json({ ok: false, code: "PROJECT_OWNER_NOT_UNIQUE" }, 503);
-    }
-    apiKey = String(await callServiceRpc("izi_get_gmgn_api_key", { p_owner_id: ownerId }) ?? "");
   } catch {
-    return json({ ok: false, code: "OWNER_OR_VAULT_LOOKUP_FAILED" }, 503);
+    return json({ ok: false, code: "PROJECT_OWNER_LOOKUP_FAILED" }, 503);
   }
-  if (apiKey.length < 16 || apiKey.length > 512) {
-    return json({ ok: false, code: "GMGN_API_KEY_NOT_CONFIGURED" }, 503);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerId)) {
+    return json({ ok: false, code: "PROJECT_OWNER_NOT_UNIQUE" }, 503);
   }
 
+  // Retention runs even while the GMGN key is absent or temporarily rejected.
   try {
     await cleanupExpiredData(ownerId);
   } catch {
     return json({ ok: false, code: "RETENTION_CLEANUP_FAILED" }, 503);
+  }
+
+  let apiKey: string;
+  try {
+    apiKey = String(await callServiceRpc("izi_get_gmgn_api_key", { p_owner_id: ownerId }) ?? "");
+  } catch {
+    return json({ ok: false, code: "GMGN_VAULT_READ_FAILED" }, 503);
+  }
+  if (apiKey.length < 16 || apiKey.length > 512) {
+    return json({ ok: false, code: "GMGN_API_KEY_NOT_CONFIGURED" }, 503);
   }
 
   const runId = crypto.randomUUID();
