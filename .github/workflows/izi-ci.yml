@@ -131,6 +131,7 @@ jobs:
           deno test supabase/functions/_shared/helius_test.ts
           deno test supabase/functions/_shared/geckoterminal_test.ts
           deno test supabase/functions/_shared/provider-errors_test.ts
+          deno test supabase/functions/_shared/ingestion-status_test.ts
 
   windows-gmgn-encryption:
     runs-on: windows-latest
