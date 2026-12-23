@@ -6,6 +6,7 @@ import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_sh
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 import { heliusErrorCode, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
+import { mergeDiscoveryCandidates } from "../_shared/discovery-candidates.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -212,7 +213,7 @@ function profileCandidates(payload: unknown): JsonObject[] {
     if (!sources.includes(source)) sources.push(source);
     unique.set(address, { token_address: address, discovery_sources: sources });
   }
-  return Array.from(unique.values()).slice(0, MAX_CANDIDATES);
+  return Array.from(unique.values()).slice(0, MAX_CANDIDATES * 10);
 }
 function pairAddressForMint(pair: JsonObject, mint: string): boolean {
   const base = asObject(pair.baseToken) ?? {};
@@ -243,18 +244,9 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
   const boostRows = profileCandidates(
     Array.isArray(boostPayload) ? boostPayload.map((x) => ({ ...(asObject(x) ?? {}), __source: "boost" })) : [],
   );
-  const merged = new Map<string, JsonObject>();
-  for (const candidate of [...profileRows, ...boostRows]) {
-    const address = String(candidate.token_address);
-    const current = merged.get(address) ?? { token_address: address, discovery_sources: [] };
-    const sources = Array.isArray(current.discovery_sources) ? current.discovery_sources as string[] : [];
-    for (const source of (candidate.discovery_sources as string[] ?? [])) {
-      if (!sources.includes(source)) sources.push(source);
-    }
-    merged.set(address, { token_address: address, discovery_sources: sources });
-  }
-
-  const candidates = Array.from(merged.values()).slice(0, MAX_CANDIDATES);
+  // Interleave the independently ranked profile and boost feeds so a full
+  // profile list cannot starve every boosted-token candidate.
+  const candidates = mergeDiscoveryCandidates(profileRows, boostRows, MAX_CANDIDATES);
   if (!candidates.length) return { candidates: [], errors };
 
   const addresses = candidates.map((x) => String(x.token_address));
