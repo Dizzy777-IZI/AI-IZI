@@ -80,3 +80,13 @@ Deno.test("bounds results and rejects invalid response envelopes", () => {
   assertThrows(() => normalizeGeckoNewPoolCandidates([], 12), Error, "GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID");
   assertThrows(() => normalizeGeckoNewPoolCandidates({ data: [] }, -1), RangeError);
 });
+
+Deno.test("rejects new-pool responses that omit requested included token resources", () => {
+  assertThrows(
+    () => normalizeGeckoNewPoolCandidates({
+      data: [{ id: "solana_pool", type: "pool", relationships: {} }],
+    }, 12),
+    Error,
+    "GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING",
+  );
+});
