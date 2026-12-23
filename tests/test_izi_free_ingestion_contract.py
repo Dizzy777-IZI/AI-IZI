@@ -13,6 +13,8 @@ CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").
 class IziFreeIngestionContractTests(unittest.TestCase):
     def test_market_ingestion_has_no_gmgn_key_dependency(self):
         self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
+        self.assertIn("normalizeDexScreenerPair", FN)
+        self.assertIn("scoreDexScreenerPair", FN)
         self.assertIn('const PAPRIKA_BASE = "https://api.dexpaprika.com";', FN)
         self.assertIn("crossCheckWithDexPaprika", FN)
         self.assertIn("normalizeGeckoTerminalToken", FN)
