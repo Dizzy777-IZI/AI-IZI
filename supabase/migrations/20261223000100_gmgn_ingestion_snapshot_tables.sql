@@ -43,6 +43,11 @@ create index if not exists idx_gmgn_source_snapshots_owner_dataset_time
     on public.gmgn_source_snapshots(owner_id, dataset, chain, observed_at_epoch_s desc);
 create index if not exists idx_gmgn_source_snapshots_owner_run
     on public.gmgn_source_snapshots(owner_id, run_id);
+create index if not exists idx_gmgn_source_snapshots_received_at
+    on public.gmgn_source_snapshots(received_at);
+create index if not exists idx_gmgn_ingestion_runs_finished_at
+    on public.gmgn_ingestion_runs(finished_at)
+    where finished_at is not null;
 
 alter table public.gmgn_ingestion_runs enable row level security;
 alter table public.gmgn_source_snapshots enable row level security;
