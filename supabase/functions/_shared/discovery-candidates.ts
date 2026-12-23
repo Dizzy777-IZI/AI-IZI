@@ -7,8 +7,7 @@ function asStringArray(value: unknown): string[] {
 }
 
 export function mergeDiscoveryCandidates(
-  profiles: JsonObject[],
-  boosts: JsonObject[],
+  sources: JsonObject[][],
   limit: number,
 ): JsonObject[] {
   if (!Number.isSafeInteger(limit) || limit < 0) {
@@ -17,9 +16,10 @@ export function mergeDiscoveryCandidates(
   if (limit === 0) return [];
 
   const merged = new Map<string, JsonObject>();
-  const maxLength = Math.max(profiles.length, boosts.length);
+  const maxLength = Math.max(0, ...sources.map((source) => source.length));
   for (let index = 0; index < maxLength && merged.size < limit; index += 1) {
-    for (const candidate of [profiles[index], boosts[index]]) {
+    for (const source of sources) {
+      const candidate = source[index];
       if (!candidate || merged.size >= limit) continue;
       const address = typeof candidate.token_address === "string"
         ? candidate.token_address.trim()
