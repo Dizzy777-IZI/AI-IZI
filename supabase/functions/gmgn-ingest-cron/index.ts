@@ -40,19 +40,27 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
+function serviceHeaders(): Record<string, string> {
+  const serviceKey = getServiceKey();
+  if (!serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    "Content-Type": "application/json",
+  };
+  // Modern sb_secret keys are opaque and must be sent on apikey only.
+  // Legacy service_role JWTs additionally support the Bearer header.
+  if (serviceKey.startsWith("eyJ")) headers.Authorization = "Bearer " + serviceKey;
+  return headers;
+}
+
 async function callServiceRpc(
   name: "izi_get_gmgn_ingest_cron_token" | "izi_get_project_izi_owner_id" | "izi_get_gmgn_api_key",
   body: JsonObject = {},
 ): Promise<unknown> {
-  const serviceKey = getServiceKey();
-  if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  if (!PROJECT_URL || !getServiceKey()) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
   const response = await fetch(PROJECT_URL + "/rest/v1/rpc/" + name, {
     method: "POST",
-    headers: {
-      apikey: serviceKey,
-      Authorization: "Bearer " + serviceKey,
-      "Content-Type": "application/json",
-    },
+    headers: serviceHeaders(),
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error("INTERNAL_VAULT_RPC_FAILED_" + response.status);
@@ -72,12 +80,7 @@ async function restWrite(
     PROJECT_URL + "/rest/v1/" + table + "?on_conflict=" + encodeURIComponent(onConflict),
     {
       method: "POST",
-      headers: {
-        apikey: serviceKey,
-        Authorization: "Bearer " + serviceKey,
-        "Content-Type": "application/json",
-        Prefer: "resolution=ignore-duplicates,return=minimal",
-      },
+      headers: { ...serviceHeaders(), Prefer: "resolution=ignore-duplicates,return=minimal" },
       body: JSON.stringify(rows),
     },
   );
@@ -97,12 +100,7 @@ async function updateRun(
   });
   const response = await fetch(PROJECT_URL + "/rest/v1/gmgn_ingestion_runs?" + query, {
     method: "PATCH",
-    headers: {
-      apikey: serviceKey,
-      Authorization: "Bearer " + serviceKey,
-      "Content-Type": "application/json",
-      Prefer: "return=minimal",
-    },
+    headers: { ...serviceHeaders(), Prefer: "return=minimal" },
     body: JSON.stringify(patch),
   });
   if (!response.ok) throw new Error("DATABASE_RUN_UPDATE_FAILED_" + response.status);
