@@ -1,0 +1,61 @@
+-- Optional owner-scoped Helius Free-plan API key; no GMGN key dependency.
+begin;
+
+create or replace function public.izi_set_helius_api_key(p_owner_id uuid, p_api_key text)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, vault
+as $function$
+declare
+  v_name text;
+  v_secret_id uuid;
+begin
+  if p_owner_id is null or p_api_key is null or length(p_api_key) < 16 or length(p_api_key) > 256 then
+    raise exception 'invalid Helius API key input';
+  end if;
+  v_name := 'izi_helius_api_key_' || p_owner_id::text;
+  select id into v_secret_id from vault.secrets where name = v_name limit 1;
+  if v_secret_id is null then
+    perform vault.create_secret(p_api_key, v_name, 'PROJECT IZI owner-scoped Helius Free-plan API key');
+  else
+    perform vault.update_secret(
+      secret_id := v_secret_id,
+      new_secret := p_api_key,
+      new_name := v_name,
+      new_description := 'PROJECT IZI owner-scoped Helius Free-plan API key',
+      new_key_id := null
+    );
+  end if;
+end
+$function$;
+
+create or replace function public.izi_get_helius_api_key(p_owner_id uuid)
+returns text
+language sql
+security definer
+set search_path = pg_catalog, vault
+as $function$
+  select decrypted_secret
+  from vault.decrypted_secrets
+  where name = 'izi_helius_api_key_' || p_owner_id::text
+  limit 1;
+$function$;
+
+create or replace function public.izi_delete_helius_api_key(p_owner_id uuid)
+returns void
+language sql
+security definer
+set search_path = pg_catalog, vault
+as $function$
+  delete from vault.secrets where name = 'izi_helius_api_key_' || p_owner_id::text;
+$function$;
+
+revoke all on function public.izi_set_helius_api_key(uuid,text) from public, anon, authenticated;
+revoke all on function public.izi_get_helius_api_key(uuid) from public, anon, authenticated;
+revoke all on function public.izi_delete_helius_api_key(uuid) from public, anon, authenticated;
+grant execute on function public.izi_set_helius_api_key(uuid,text) to service_role;
+grant execute on function public.izi_get_helius_api_key(uuid) to service_role;
+grant execute on function public.izi_delete_helius_api_key(uuid) to service_role;
+
+commit;
