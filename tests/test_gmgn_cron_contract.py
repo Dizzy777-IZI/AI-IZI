@@ -27,6 +27,7 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn('/v1/user/kol', FN)
         self.assertIn('/v1/market/rank', FN)
         self.assertIn('/v1/market/token_top_holders', FN)
+        self.assertIn("nestedToken.address", FN)
         for tag in ("smart_degen", "renowned", "sniper", "rat_trader", "bundler"):
             self.assertIn(tag, FN)
         for route in ("/v1/trade/swap", "/v1/trade/strategy/create", "/v1/trade/strategy/cancel"):
