@@ -8,6 +8,7 @@ FN = (ROOT / "supabase/functions/izi-free-ingest/index.ts").read_text(encoding="
 CREDENTIALS = (ROOT / "supabase/functions/izi-provider-credentials/index.ts").read_text(encoding="utf-8")
 DDL = (ROOT / "supabase/migrations/20261223000300_izi_free_pipeline.sql").read_text(encoding="utf-8")
 VAULT_DDL = (ROOT / "supabase/migrations/20261223000050_helius_free_vault.sql").read_text(encoding="utf-8")
+PROVIDER_ERRORS = (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8")
 CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").read_text(encoding="utf-8")
 
 class IziFreeIngestionContractTests(unittest.TestCase):
@@ -103,7 +104,11 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("getTokenSupply", FN)
         self.assertIn("getTransactionsForAddress", FN)
         self.assertIn("tokenTransfer: { mint }", FN)
-        self.assertIn("/HELIUS_HTTP_(401|403|429)/", FN)
+        self.assertIn("isHeliusAccessBlocked(error)", FN)
+        self.assertIn('^HELIUS_HTTP_(401|403|429)_RPC_', PROVIDER_ERRORS)
+        self.assertIn("HELIUS_HTTP_401_RPC_-32001", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
+        self.assertIn("HELIUS_HTTP_403_RPC_-32001", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
+        self.assertIn("HELIUS_HTTP_429_RPC_-32005", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
 
     def test_izi_heuristics_are_not_misrepresented_as_gmgn_labels(self):
         self.assertIn("early_entry_candidate", FN)
