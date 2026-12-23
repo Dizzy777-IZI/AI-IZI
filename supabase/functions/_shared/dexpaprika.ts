@@ -1,5 +1,26 @@
 export type JsonObject = Record<string, unknown>;
 
+export interface DexPaprikaSnapshot extends JsonObject {
+  token_address: string;
+  provider: "dexpaprika";
+  verification_status: "INDEPENDENT_MARKET_DATA";
+  name: string | null;
+  symbol: string | null;
+  price_usd: number | null;
+  liquidity_usd: number | null;
+  fdv_usd: number | null;
+  volume_1h_usd: number | null;
+  buys_1h: number | null;
+  sells_1h: number | null;
+  volume_24h_usd: number | null;
+  buys_24h: number | null;
+  sells_24h: number | null;
+  last_updated: string | null;
+  data_completeness: "complete" | "partial";
+  missing_fields: string[];
+  evidence_policy: string;
+}
+
 function asObject(value: unknown): JsonObject | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as JsonObject;
@@ -14,7 +35,7 @@ function numberOrNull(value: unknown): number | null {
 export function normalizeDexPaprikaToken(
   payload: unknown,
   requestedAddress: string,
-): JsonObject {
+): DexPaprikaSnapshot {
   const root = asObject(payload);
   if (!root) throw new Error("DEXPAPRIKA_RESPONSE_NOT_OBJECT");
 
