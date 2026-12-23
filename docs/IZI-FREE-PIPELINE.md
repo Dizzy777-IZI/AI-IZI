@@ -63,6 +63,7 @@ This implementation is staged in Draft PR #8 and has not been deployed to produc
 - DexPaprika quickstart and token response schema: https://docs.dexpaprika.com/introduction
 - DexPaprika pricing, keyless limits and per-request credits: https://dexpaprika.com/api/pricing
 - DexPaprika keyless search/API behavior: https://docs.dexpaprika.com/tutorials/search
+- GeckoTerminal API documentation (new pools, token data, beta/version and public rate limits): https://api.geckoterminal.com/docs/index.html
 - Helius pricing: https://www.helius.dev/pricing
 - Helius getTransactionsForAddress availability: https://www.helius.dev/docs/changelog
 - Supabase Cron and pg_net: https://supabase.com/docs/guides/functions/schedule-functions
