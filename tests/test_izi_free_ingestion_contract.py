@@ -65,6 +65,13 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("awaiting_free_helius_key", FN)
         self.assertIn('contract_security: "NOT_CHECKED"', FN)
 
+    def test_discovery_interleaves_profiles_and_boosts_without_starvation(self):
+        self.assertIn("mergeDiscoveryCandidates(profileRows, boostRows, MAX_CANDIDATES)", FN)
+        self.assertIn("MAX_CANDIDATES * 10", FN)
+        discovery_tests = (ROOT / "supabase/functions/_shared/discovery-candidates_test.ts").read_text(encoding="utf-8")
+        self.assertIn("interleaves", discovery_tests)
+        self.assertIn("merges source labels", discovery_tests)
+
     def test_vault_migration_is_covered_by_ci_round_trip_and_permissions(self):
         smoke = (ROOT / "supabase/tests/helius_vault_smoke.sql").read_text(encoding="utf-8")
         self.assertIn("izi_set_helius_api_key", smoke)
