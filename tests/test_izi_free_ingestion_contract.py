@@ -37,6 +37,8 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("normalizeDexScreenerPair", FN)
         self.assertIn("scoreDexScreenerPair", FN)
         self.assertIn("readBoundedText(response, maxBytes)", FN)
+        self.assertIn("if (!response.ok)", FN)
+        self.assertIn("UPSTREAM_INVALID_JSON", FN)
         self.assertNotIn("await response.text()", FN)
         self.assertIn('const PAPRIKA_BASE = "https://api.dexpaprika.com";', FN)
         self.assertIn("crossCheckWithDexPaprika", FN)
