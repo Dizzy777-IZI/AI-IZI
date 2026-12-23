@@ -3,6 +3,7 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
+import { assertHeliusHttpOk } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
 import { normalizeGeckoNewPoolCandidates } from "../_shared/geckoterminal-discovery.ts";
@@ -178,6 +179,9 @@ async function postJson(url: string, body: JsonObject, maxBytes = MAX_RESPONSE_B
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    // HTTP failures are classified before reading untrusted or potentially
+    // non-JSON bodies. This guarantees 401/403/429 stop optional wallet calls.
+    await assertHeliusHttpOk(response);
     let raw: string;
     try {
       raw = await readBoundedText(response, maxBytes);
@@ -193,7 +197,7 @@ async function postJson(url: string, body: JsonObject, maxBytes = MAX_RESPONSE_B
     } catch {
       throw new Error("HELIUS_INVALID_JSON");
     }
-    if (!response.ok || payload.error) {
+    if (payload.error) {
       const rpcError = asObject(payload.error) ?? {};
       const rawCode = rpcError.code;
       const safeCode = (typeof rawCode === "number" && Number.isInteger(rawCode) && Math.abs(rawCode) <= 99_999_999)
