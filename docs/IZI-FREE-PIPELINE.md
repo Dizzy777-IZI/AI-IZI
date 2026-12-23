@@ -21,7 +21,7 @@ With an optional free API key, DexPaprika currently advertises 100K credits/mont
 ## Data handling
 
 - DexScreener supplies token profiles, boosted token candidates, pair liquidity, price, market cap/FDV, volume and one-hour buy/sell counts.
-- DexPaprika token details supplies values under `summary`: `price_usd`, `liquidity_usd`, `fdv`, plus `1h` and `24h` aggregates. Missing metrics are saved as `null` and listed in `missing_fields`; the pipeline never turns a missing value into zero.
+- DexPaprika token details supplies values under `summary`: `price_usd`, `liquidity_usd`, `fdv`, plus `1h` and `24h` aggregates. Missing metrics are saved as `null` and listed in `missing_fields`; the pipeline never turns a missing value into zero. The worker explicitly compares DexPaprika's token-level price with DexScreener's selected highest-liquidity pair price: CLOSE (≤5% difference), CHECK (5–20%), DIVERGENT (>20%), or NOT_COMPARABLE. These are IZI review bands, not trade signals; the source prices remain separate and are never averaged. Liquidity and volume are retained independently because DexPaprika token-level aggregation can cover more pools than the one selected DexScreener pair.
 - Each provider's records are stored as separate snapshots with provider attribution and capture timestamps.
 - Contract safety remains `NOT_CHECKED` unless a dedicated security evidence source is added and tested.
 - DEX metadata (names, symbols, descriptions and social links) is untrusted display data. It must never be treated as an instruction to an AI agent.
