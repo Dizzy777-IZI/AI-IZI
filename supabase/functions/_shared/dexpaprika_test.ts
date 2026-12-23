@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { normalizeDexPaprikaToken } from "./dexpaprika.ts";
+import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "./dexpaprika.ts";
 
 Deno.test("normalizes documented DexPaprika token summary fields", () => {
   const actual = normalizeDexPaprikaToken({
@@ -48,4 +48,13 @@ Deno.test("rejects an unexpected response envelope", () => {
     Error,
     "DEXPAPRIKA_SUMMARY_MISSING",
   );
+});
+
+Deno.test("compares independent provider prices without averaging them", () => {
+  assertEquals(compareDexPaprikaPrice(100, 103).status, "CLOSE");
+  assertEquals(compareDexPaprikaPrice(100, 112).status, "CHECK");
+  assertEquals(compareDexPaprikaPrice(100, 130).status, "DIVERGENT");
+  assertEquals(compareDexPaprikaPrice(100, null).status, "NOT_COMPARABLE");
+  assertEquals(compareDexPaprikaPrice(100, 103).dexscreener_price_usd, 100);
+  assertEquals(compareDexPaprikaPrice(100, 103).dexpaprika_price_usd, 103);
 });
