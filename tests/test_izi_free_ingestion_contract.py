@@ -74,6 +74,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
 
     def test_helius_errors_never_leak_request_urls_or_credentials(self):
         self.assertIn("heliusErrorCode(error)", FN)
+        self.assertIn("isHeliusAccessBlocked(error)", FN)
         self.assertIn("providerErrorCode(paprikaError)", FN)
         self.assertIn("providerErrorCode(geckoError)", FN)
         self.assertIn("skipped_no_candidates", FN)
