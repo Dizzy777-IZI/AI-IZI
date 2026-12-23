@@ -1,4 +1,4 @@
-import { assertEquals, assertThrows } from "jsr:@std/assert";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { normalizeDexPaprikaToken } from "./dexpaprika.ts";
 
 Deno.test("normalizes documented DexPaprika token summary fields", () => {
