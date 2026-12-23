@@ -90,3 +90,24 @@ Deno.test("rejects new-pool responses that omit requested included token resourc
     "GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING",
   );
 });
+
+Deno.test("does not guess a mint from a non-Solana id or missing token symbol", () => {
+  const mint = "9xQeWvG816bUx9EPjHmaT23yvVM4bP8w4X8JY4gW8J9x";
+  const actual = normalizeGeckoNewPoolCandidates({
+    data: [
+      {
+        id: "solana_pool-non-solana-token",
+        type: "pool",
+        relationships: {
+          base_token: { data: { id: "ethereum_"+mint } },
+          quote_token: { data: { id: "solana_"+mint } },
+        },
+      },
+    ],
+    included: [
+      { id: "ethereum_"+mint, type: "token", attributes: { address: mint, symbol: "ETHMINT" } },
+      { id: "solana_"+mint, type: "token", attributes: { address: mint } },
+    ],
+  }, 12);
+  assertEquals(actual, []);
+});
