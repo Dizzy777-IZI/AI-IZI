@@ -8,7 +8,7 @@ begin;
 
 create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 -- The queued HTTP headers include a short-lived high-entropy Vault token.
 -- Ensure application roles cannot inspect pg_net/pg_cron schemas or invoke them.
