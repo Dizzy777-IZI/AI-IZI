@@ -1,11 +1,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
+import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const PUBLISHABLE_KEY = "sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP";
 const DEX_BASE = "https://api.dexscreener.com";
 const PAPRIKA_BASE = "https://api.dexpaprika.com";
+const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
 const MAX_CROSSCHECK_CANDIDATES = 2;
 const HELIUS_BASE = "https://mainnet.helius-rpc.com/";
 const MAX_CANDIDATES = 12;
@@ -319,24 +321,49 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
     const waitMs = 1_250 - (Date.now() - lastRequestAt);
     if (lastRequestAt > 0 && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
     lastRequestAt = Date.now();
-    const payload = await fetchJson(
-      PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
-      256_000,
-    );
-    const normalized = normalizeDexPaprikaToken(payload, mint);
     const market = asObject(candidate.market) ?? {};
     const dexscreenerPrice = numberOrNull(market.price_usd);
-    output.push({
-      ...normalized,
-      dexscreener_reference: {
-        dex_id: market.dex_id ?? null,
-        pair_address: market.pair_address ?? null,
-        price_usd: dexscreenerPrice,
-        price_scope: "selected_highest_liquidity_pair",
-      },
-      price_comparison: compareDexPaprikaPrice(dexscreenerPrice, normalized.price_usd),
-      scope_note: "DexPaprika token metrics aggregate token coverage; DexScreener reference is the selected highest-liquidity pair. Only price is compared numerically; liquidity and volume scopes may differ.",
-    });
+    try {
+      const payload = await fetchJson(
+        PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
+        256_000,
+      );
+      const normalized = normalizeDexPaprikaToken(payload, mint);
+      output.push({
+        ...normalized,
+        dexscreener_reference: {
+          dex_id: market.dex_id ?? null,
+          pair_address: market.pair_address ?? null,
+          price_usd: dexscreenerPrice,
+          price_scope: "selected_highest_liquidity_pair",
+        },
+        price_comparison: compareDexPaprikaPrice(dexscreenerPrice, normalized.price_usd),
+        scope_note: "DexPaprika token metrics aggregate token coverage; DexScreener reference is the selected highest-liquidity pair. Only price is compared numerically; liquidity and volume scopes may differ.",
+      });
+    } catch (paprikaError) {
+      // Free GeckoTerminal is the independent keyless fallback when the shared-IP
+      // DexPaprika quota or provider is unavailable. Limit is 2 fallback calls/run.
+      const waitGecko = 1_250 - (Date.now() - lastRequestAt);
+      if (lastRequestAt > 0 && waitGecko > 0) await new Promise((resolve) => setTimeout(resolve, waitGecko));
+      lastRequestAt = Date.now();
+      const payload = await fetchJson(
+        GECKO_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
+        256_000,
+      );
+      const normalized = normalizeGeckoTerminalToken(payload, mint);
+      output.push({
+        ...normalized,
+        dexscreener_reference: {
+          dex_id: market.dex_id ?? null,
+          pair_address: market.pair_address ?? null,
+          price_usd: dexscreenerPrice,
+          price_scope: "selected_highest_liquidity_pair",
+        },
+        price_comparison: compareGeckoTerminalPrice(dexscreenerPrice, normalized.price_usd),
+        fallback_reason: paprikaError instanceof Error ? paprikaError.message.slice(0, 80) : "DEXPAPRIKA_FAILED",
+        scope_note: "GeckoTerminal token-level reserve/volume may cover multiple pools; DexScreener reference is one selected pair. Only price is compared numerically.",
+      });
+    }
   }
   return output;
 }
@@ -412,7 +439,7 @@ function transactionTime(tx: JsonObject): number | null {
 async function insertSnapshots(
   ownerId: string,
   runId: string,
-  provider: "dexscreener" | "dexpaprika" | "helius" | "izi",
+  provider: "dexscreener" | "dexpaprika" | "geckoterminal" | "helius" | "izi",
   dataset: "market_candidates" | "market_validation" | "largest_holders" | "wallet_activity" | "wallet_signals",
   records: JsonObject[],
   observedAt: number,
@@ -681,15 +708,27 @@ Deno.serve(async (req: Request) => {
     .slice(0, MAX_CROSSCHECK_CANDIDATES);
   try {
     const validations = await crossCheckWithDexPaprika(crossCheckCandidates);
-    const stored = await insertSnapshots(
-      ownerId, runId, "dexpaprika", "market_validation", validations, observedAt,
+    const paprikaRows = validations.filter((row) => row.provider === "dexpaprika");
+    const geckoRows = validations.filter((row) => row.provider === "geckoterminal");
+    const paprikaCount = await insertSnapshots(
+      ownerId, runId, "dexpaprika", "market_validation", paprikaRows, observedAt,
+    );
+    const geckoCount = await insertSnapshots(
+      ownerId, runId, "geckoterminal", "market_validation", geckoRows, observedAt,
     );
     results.push({
       dataset: "market_validation",
       provider: "dexpaprika",
       ok: true,
-      rows: stored,
+      rows: paprikaCount,
       note: "Keyless independent market-data cross-check; not a GMGN smart-wallet label source",
+    });
+    if (geckoCount > 0) results.push({
+      dataset: "market_validation_fallback",
+      provider: "geckoterminal",
+      ok: true,
+      rows: geckoCount,
+      note: "Public keyless fallback used for candidates whose DexPaprika lookup failed",
     });
   } catch (error) {
     results.push({
