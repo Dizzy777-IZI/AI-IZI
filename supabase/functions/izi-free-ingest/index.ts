@@ -5,6 +5,7 @@ import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 import { heliusErrorCode, providerErrorCode } from "../_shared/provider-errors.ts";
+import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -827,7 +828,13 @@ Deno.serve(async (req: Request) => {
 
   const failures = results.filter((result) => result.ok === false).length;
   const successes = results.filter((result) => result.ok === true).length;
-  const status = failures === 0 && successes > 0 ? "succeeded" : successes > 0 ? "partial" : "failed";
+  const marketDiscovery = results.find((result) => result.dataset === "market_candidates");
+  const status = deriveIngestionRunStatus({
+    marketDiscoveryOk: marketDiscovery?.ok === true,
+    candidatesFound: candidates.length,
+    failedDatasets: failures,
+    successfulDatasets: successes,
+  });
   try {
     await updateRun(ownerId, runId, {
       finished_at: new Date().toISOString(),
