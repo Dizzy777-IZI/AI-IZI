@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
+import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
@@ -331,8 +331,17 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
         256_000,
       );
       const normalized = normalizeDexPaprikaToken(payload, mint);
+      if (!canUseDexPaprikaPriceForCrossCheck(normalized)) {
+        output.push({
+          ...normalized,
+          crosscheck_status: "PARTIAL_NO_KEYLESS_PRICE",
+          fallback_reason: "DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS",
+        });
+        throw new Error("DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS");
+      }
       output.push({
         ...normalized,
+        crosscheck_status: "PRICE_AVAILABLE",
         dexscreener_reference: {
           dex_id: market.dex_id ?? null,
           pair_address: market.pair_address ?? null,
@@ -708,6 +717,9 @@ Deno.serve(async (req: Request) => {
     const paprikaCount = await insertSnapshots(
       ownerId, runId, "dexpaprika", "market_validation", paprikaRows, observedAt,
     );
+    const comparablePaprikaRows = paprikaRows.filter((row) =>
+      typeof row.price_usd === "number" && Number.isFinite(row.price_usd) && row.price_usd > 0
+    );
     // The schema's unique key is (owner_id, run_id, dataset, record_index).
     // Reserve indices 0-1 for DexPaprika and 2-3 for GeckoTerminal so mixed
     // primary/fallback results cannot collide inside one ingestion run.
@@ -718,14 +730,14 @@ Deno.serve(async (req: Request) => {
     results.push({
       dataset: "market_validation",
       provider: "dexpaprika",
-      ok: paprikaRows.length === crossCheckCandidates.length,
+      ok: comparablePaprikaRows.length === crossCheckCandidates.length,
       status: geckoRows.length > 0
         ? (paprikaRows.length > 0 ? "partial_fallback_used" : "fallback_used")
         : "succeeded",
       attempted: crossCheckCandidates.length,
       rows: paprikaCount,
       fallback_rows: geckoCount,
-      failed_primary: Math.max(0, crossCheckCandidates.length - paprikaRows.length),
+      failed_primary: Math.max(0, crossCheckCandidates.length - comparablePaprikaRows.length),
       note: "Primary keyless cross-check only; fallback results are separately attributed to GeckoTerminal.",
     });
     if (geckoCount > 0) results.push({
