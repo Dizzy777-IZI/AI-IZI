@@ -131,3 +131,9 @@ export function compareDexPaprikaPrice(
     interpretation: "Provider prices differ by more than 20%; do not rely on a single displayed price without investigation.",
   };
 }
+
+export function canUseDexPaprikaPriceForCrossCheck(snapshot: Pick<DexPaprikaSnapshot, "price_usd">): boolean {
+  return typeof snapshot.price_usd === "number" &&
+    Number.isFinite(snapshot.price_usd) &&
+    snapshot.price_usd > 0;
+}
