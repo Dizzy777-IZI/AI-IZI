@@ -51,6 +51,7 @@ Deno.test("sanitizes Helius credential verification failures", () => {
 
 Deno.test("stops Helius enrichment after authentication and quota rejections", () => {
   assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_401_RPC_-32001")), true);
+  assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_402_RPC_unknown")), true);
   assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_403_RPC_-32001")), true);
   assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_429_RPC_-32005")), true);
   assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_503_RPC_unknown")), false);
