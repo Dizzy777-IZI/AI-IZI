@@ -232,7 +232,6 @@ function extractPairData(pair: JsonObject, mint: string): JsonObject {
     token_symbol: String(token.symbol ?? "").slice(0, 24),
     dex_id: String(pair.dexId ?? "").slice(0, 40),
     pair_address: String(pair.pairAddress ?? "").slice(0, 80),
-    pair_url: typeof pair.url === "string" ? pair.url.slice(0, 300) : null,
     price_usd: pair.priceUsd ?? null,
     liquidity_usd: toNumber(liquidity.usd),
     volume_h1_usd: toNumber(volume.h1),
@@ -241,7 +240,8 @@ function extractPairData(pair: JsonObject, mint: string): JsonObject {
     sells_h1: toNumber(hour.sells),
     price_change_h1_pct: toNumber(change.h1),
     pair_created_at_ms: toNumber(pair.pairCreatedAt),
-    market_cap_usd: toNumber(pair.marketCap ?? pair.fdv),
+    market_cap_usd: toNumber(pair.marketCap),
+    fdv_usd: toNumber(pair.fdv),
   };
 }
 async function discoverCandidates(): Promise<JsonObject[]> {
@@ -412,9 +412,8 @@ async function analyzeCandidate(
 
   await throttle();
   const largestResult = await heliusRpcArray(apiKey, "getTokenLargestAccounts", [mint, { commitment: "finalized" }]);
-  const largestValue = asObject(largestResult.value) ?? {};
-  const largest = Array.isArray(largestValue.value)
-    ? largestValue.value.map(asObject).filter((x): x is JsonObject => !!x)
+  const largest = Array.isArray(largestResult.value)
+    ? largestResult.value.map(asObject).filter((x): x is JsonObject => !!x)
     : [];
   if (!largest.length) {
     return { holders: [], wallets: [], summary: { token_address: mint, status: "NO_HOLDER_ACCOUNTS" } };
@@ -426,17 +425,16 @@ async function analyzeCandidate(
     accountAddresses,
     { encoding: "jsonParsed", commitment: "finalized" },
   ]);
-  const multipleValue = asObject(multipleResult.value) ?? {};
-  const accountValues = Array.isArray(multipleValue.value) ? multipleValue.value : [];
+  const accountValues = Array.isArray(multipleResult.value) ? multipleResult.value : [];
 
   const owners = aggregateLargestOwners(largest, accountValues);
   await throttle();
   const supplyResult = await heliusRpcArray(apiKey, "getTokenSupply", [mint, { commitment: "finalized" }]);
-  const supplyValue = asObject(asObject(supplyResult.value)?.value) ?? {};
+  const supplyValue = asObject(supplyResult.value) ?? {};
   const supplyRaw = rawAmount(supplyValue.amount);
   const decimals = toNumber(supplyValue.decimals);
 
-  const holderRows: JsonObject[] = owners.slice(0, 20).map((holder, index) => {
+  const holderRows: JsonObject[] = owners.slice(0, 10).map((holder, index) => {
     const amount = rawAmount(holder.raw_amount);
     const percentage = supplyRaw > 0n
       ? Number(amount * 1_000_000n / supplyRaw) / 10_000
