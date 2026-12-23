@@ -3,3 +3,6 @@
 verify_jwt = false
 [functions.izi-provider-credentials]
 verify_jwt = true
+
+[functions.izi-market-free]
+verify_jwt = true
