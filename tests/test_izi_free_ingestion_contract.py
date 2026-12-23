@@ -31,6 +31,8 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("/token-boosts/latest/v1", FN)
         self.assertIn("Promise.allSettled", FN)
         self.assertIn("PAIR_DATA_UNAVAILABLE", FN)
+        self.assertIn("INVALID_RESPONSE_SCHEMA", FN)
+        self.assertIn("PAIR_DATA_SCHEMA_INVALID", FN)
         self.assertIn("discovery.errors.length === 0", FN)
         self.assertIn("failed_primary", FN)
         self.assertIn("partial_fallback_used", FN)
