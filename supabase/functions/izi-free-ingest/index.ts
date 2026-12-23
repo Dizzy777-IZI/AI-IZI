@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -317,28 +318,7 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
       PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
       256_000,
     );
-    const root = asObject(payload) ?? {};
-    const summary = asObject(root.summary) ?? {};
-    const oneHour = asObject(summary["1h"]) ?? {};
-    const oneDay = asObject(summary["24h"]) ?? {};
-    output.push({
-      token_address: mint,
-      provider: "dexpaprika",
-      verification_status: "INDEPENDENT_MARKET_DATA",
-      name: String(root.name ?? "").slice(0, 80),
-      symbol: String(root.symbol ?? "").slice(0, 24),
-      price_usd: toNumber(summary.price_usd),
-      liquidity_usd: toNumber(summary.liquidity_usd),
-      fdv_usd: toNumber(summary.fdv),
-      volume_1h_usd: toNumber(oneHour.volume_usd),
-      buys_1h: toNumber(oneHour.buys),
-      sells_1h: toNumber(oneHour.sells),
-      volume_24h_usd: toNumber(oneDay.volume_usd),
-      buys_24h: toNumber(oneDay.buys),
-      sells_24h: toNumber(oneDay.sells),
-      last_updated: root.last_updated ?? null,
-      evidence_policy: "Independent DexPaprika market metrics; not wallet labels, holder identities, or contract audit",
-    });
+    output.push(normalizeDexPaprikaToken(payload, mint));;
   }
   return output;
 }
