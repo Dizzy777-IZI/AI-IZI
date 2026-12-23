@@ -1,0 +1,90 @@
+# PROJECT IZI — Deployed GMGN runtime source and reconciliation
+
+**Audit date:** 23 December 2026 (Asia/Makassar)
+**Supabase project:** `uwbcujjekbxtieockjyd` (Singapore, Free plan)
+**Repository base:** `feat/supabase-paper-ledgers` at `0b7e5b26c2df1efe64293ef0b11d6a3f43457865`
+**Deployed Edge Function:** `gmgn-readonly` v13
+**Deployed source SHA-256:** `81dc34204861aa7521ee54dc86223ead4541d9fa111916513d95d81da566cd22`
+
+## Why this branch exists
+
+The deployed Supabase Edge Function had advanced to v13, but the GitHub repository did not contain the runtime source under `supabase/functions/gmgn-readonly/`. This branch records the exact source fetched from Supabase so that future reviews, diffs, tests, and restores can be based on the code that is actually deployed rather than remembered snippets.
+
+The source snapshot is not a new deployment and does not change production.
+
+## Verified runtime contract
+
+- Supabase Edge Function state: ACTIVE, version 13, `verify_jwt=true`.
+- Gateway base URL in code: `https://openapi.gmgn.ai`.
+- User identity is derived from a Bearer JWT after the Edge gateway verifies JWTs (`verify_jwt=true`).
+- GMGN API Key is retrieved per user only through `izi_get_gmgn_api_key` in Supabase Vault.
+- No `Deno.env.get("GMGN_API_KEY")` fallback exists in this deployed source.
+- `configure_key` calls GMGN `GET /v1/user/info` before storing the submitted API Key with `izi_set_gmgn_api_key`.
+- The GMGN API Key is never returned to the browser; `key_status` exposes only whether a key is configured.
+- Vault RPC execution is restricted in PostgreSQL to `service_role`; `anon` and `authenticated` cannot execute the key RPCs.
+- The gateway contains no swap/order/strategy-write implementation. Only the explicitly listed read/query actions are accepted.
+- `token_top_holders` maps to `GET /v1/market/token_top_holders`; `token_top_traders` maps to `GET /v1/market/token_top_traders`.
+
+## Live data status at audit time
+
+Database checks returned:
+- Auth users: 1
+- GMGN Vault secret names matching `izi_gmgn_api_key_%`: 0
+- `gmgn_refresh_runs`: 0 rows
+- `gmgn_trade_observations`: 0 rows
+- `gmgn_token_intelligence_snapshots`: 0 rows
+
+Therefore, this source being deployed is not evidence of a successful GMGN Query or live ingestion. Live status remains blocked until a valid owner-created Query API Key is accepted by GMGN and a response is persisted.
+
+## Applied migration vs repository source drift
+
+Supabase reports these 12 applied migration records:
+
+| Applied version | Applied name | Source file currently present on base branch |
+|---|---|---|
+| 20261218033022 | izi_backend_foundation | Related schema file exists, but filename timestamp differs |
+| 20261218033030 | izi_paper_ledgers | Related schema file exists, but filename timestamp differs |
+| 20261219015932 | enable_pg_net_for_gmgn_readonly | Missing |
+| 20261219020149 | restrict_pg_net_to_database_admin | Missing |
+| 20261219023352 | remove_temporary_pg_net_diagnostic_extension | Missing |
+| 20261219050227 | index_solana_paper_source_intent_fk | Missing |
+| 20261219154603 | secure_per_user_gmgn_vault_keys | Missing |
+| 20261219155017 | restrict_gmgn_vault_rpc_to_service_role | Missing |
+| 20261219180933 | one_time_project_owner_console_bootstrap | Missing |
+| 20261219181202 | harden_service_only_gmgn_vault_access | Missing |
+| 20261221023404 | create_public_static_console_bucket | Missing |
+| 20261221023435 | rotate_expired_owner_bootstrap_link | Missing |
+
+The base branch contains only two SQL migration source files:
+- `20261218000100_izi_backend.sql`
+- `20261218000200_izi_paper_ledgers.sql`
+
+The first two applied migration records have equivalent names but different timestamps from the repository filenames. This is migration-history drift. The remaining ten migration definitions are not present as files on the audited branch.
+
+**Do not recreate missing migrations from names alone or reapply them.** Before database rebuild/restore automation, recover the exact DDL from version control/backup where possible, then compare it to live catalog definitions and write forward-only, idempotent reconciliation migrations. The current production database is the reference state until that process is reviewed.
+
+## Server-side scheduler readiness
+
+At audit time:
+- `pg_cron` is not installed.
+- `pg_net` is not installed.
+- `cron.job` and `net.http_request_queue` are absent.
+- Supabase Vault is installed.
+
+The recommended future architecture is Supabase Cron (`pg_cron`) + `pg_net` + a dedicated, narrowly authenticated Edge Function. The function must read the owner's GMGN API Key from Vault, query only official GMGN read-only endpoints, and persist records with explicit owner scope. The scheduled caller's privileged Supabase credential must remain in Vault and never be placed in source, browser code, logs, or a public GitHub repository.
+
+Do not schedule ingestion until a valid GMGN Query API Key has been verified and the scheduler function has passed review. Do not pass a service-role JWT to the current user-scoped `gmgn-readonly` handler: it requires a verified `authenticated` user JWT and derives the owner from that JWT. A separate service-to-service entry point is required.
+
+## Security and operational limitations
+
+- Query API Key creation is an authenticated action on the owner's GMGN account; there is no safe backend-only way to mint or retrieve an account credential without that authorization.
+- No GMGN key, Supabase secret, password, JWT, wallet secret, or owner bootstrap token is included in this branch.
+- Query-only permission is required. Do not configure Trading permission or a GMGN signing private key.
+- This branch is documentation/source reconciliation only. It does not change Supabase schema, Edge Functions, Vault, scheduled jobs, production configuration, or data.
+
+## Official references
+
+- GMGN Agent API guide: https://docs.gmgn.ai/index/gmgn-agent-api
+- GMGN Skills client implementation: https://github.com/GMGNAI/gmgn-skills/blob/main/src/client/OpenApiClient.ts
+- Supabase function scheduling: https://supabase.com/docs/guides/functions/schedule-functions
+- Supabase pg_net: https://supabase.com/docs/guides/database/extensions/pg_net
