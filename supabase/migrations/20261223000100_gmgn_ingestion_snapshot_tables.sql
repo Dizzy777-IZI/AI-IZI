@@ -62,7 +62,7 @@ create policy gmgn_source_snapshots_owner_read
     on public.gmgn_source_snapshots for select to authenticated
     using (owner_id = auth.uid());
 
-revoke all on public.gmgn_ingestion_runs from anon, authenticated;
+revoke all on public.gmgn_ingestion_runs from public, anon, authenticated;
 revoke all on public.gmgn_source_snapshots from anon, authenticated;
 grant select on public.gmgn_ingestion_runs to authenticated;
 grant select on public.gmgn_source_snapshots to authenticated;
