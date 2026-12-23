@@ -4,7 +4,7 @@ import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexsc
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
-import { heliusErrorCode, providerErrorCode } from "../_shared/provider-errors.ts";
+import { heliusErrorCode, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -813,7 +813,7 @@ Deno.serve(async (req: Request) => {
           ok: false,
           error_code: heliusErrorCode(error),
         });
-        if (/HELIUS_HTTP_(401|403|429)/.test(message)) {
+        if (isHeliusAccessBlocked(error)) {
           heliusAccessBlocked = true;
           break;
         }
