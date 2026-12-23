@@ -198,9 +198,15 @@ async function gmgnGet(path: string, apiKey: string, extra: JsonObject = {}): Pr
     try { envelope = asObject(JSON.parse(raw)); } catch { envelope = null; }
     const upstreamCode = String(envelope?.code ?? envelope?.error ?? "unknown");
     const reset = envelope?.reset_at ?? response.headers.get("X-RateLimit-Reset") ?? "unknown";
+    const upstreamIpBlocked = upstreamCode.includes("AUTH_IP") ||
+      upstreamCode.includes("IP_BLOCKED") || upstreamCode.includes("WHITELIST");
+    const upstreamKeyInvalid = upstreamCode === "AUTH_KEY_INVALID";
     if (!response.ok || ["401", "403", "429"].includes(upstreamCode) ||
-        upstreamCode.includes("RATE_LIMIT_") || upstreamCode === "AUTH_KEY_INVALID") {
-      const status = !response.ok ? response.status : (["401", "403", "429"].includes(upstreamCode) ? upstreamCode : "429");
+        upstreamCode.includes("RATE_LIMIT_") || upstreamIpBlocked || upstreamKeyInvalid) {
+      const status = !response.ok ? response.status :
+        upstreamIpBlocked ? "403" :
+        upstreamKeyInvalid ? "401" :
+        (["401", "403", "429"].includes(upstreamCode) ? upstreamCode : "429");
       throw new Error("GMGN_HTTP_" + status + "_CODE_" + upstreamCode + "_RESET_" + String(reset));
     }
     if (!envelope || !(envelope.code === 0 || envelope.code === "0")) {
