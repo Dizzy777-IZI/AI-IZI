@@ -1,0 +1,66 @@
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { aggregateLargestOwners, transactionTokenDelta } from "./helius.ts";
+
+function parsedAccount(owner: string, amount: string) {
+  return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
+}
+
+Deno.test("aggregates multiple largest token accounts owned by the same wallet", () => {
+  const largest = [
+    { address: "account-a1", amount: "600" },
+    { address: "account-b1", amount: "500" },
+    { address: "account-a2", amount: "250" },
+  ];
+  const values = [parsedAccount("wallet-a", "600"), parsedAccount("wallet-b", "500"), parsedAccount("wallet-a", "250")];
+  assertEquals(aggregateLargestOwners(largest, values), [
+    { owner: "wallet-a", raw_amount: "850", token_accounts: ["account-a1", "account-a2"] },
+    { owner: "wallet-b", raw_amount: "500", token_accounts: ["account-b1"] },
+  ]);
+});
+
+Deno.test("skips unavailable account results without shifting owner/account alignment", () => {
+  const largest = [
+    { address: "account-a", amount: "100" },
+    { address: "account-b", amount: "90" },
+    { address: "account-c", amount: "80" },
+  ];
+  const values = [parsedAccount("wallet-a", "100"), null, parsedAccount("wallet-c", "80")];
+  assertEquals(aggregateLargestOwners(largest, values), [
+    { owner: "wallet-a", raw_amount: "100", token_accounts: ["account-a"] },
+    { owner: "wallet-c", raw_amount: "80", token_accounts: ["account-c"] },
+  ]);
+});
+
+Deno.test("uses largest-account raw amount when parsed token amount is absent", () => {
+  const owners = aggregateLargestOwners(
+    [{ address: "account-a", amount: "12345" }],
+    [{ data: { parsed: { info: { owner: "wallet-a", tokenAmount: {} } } } }],
+  );
+  assertEquals(owners[0].raw_amount, "12345");
+});
+
+Deno.test("fails closed when getMultipleAccounts result count is misaligned", () => {
+  assertThrows(() => aggregateLargestOwners([{ address: "account-a", amount: "1" }], []), Error, "HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH");
+});
+
+Deno.test("calculates token balance delta only for the requested owner and mint", () => {
+  const delta = transactionTokenDelta({ meta: {
+    preTokenBalances: [
+      { owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "100" } },
+      { owner: "wallet-b", mint: "mint-a", uiTokenAmount: { amount: "900" } },
+      { owner: "wallet-a", mint: "mint-b", uiTokenAmount: { amount: "700" } },
+    ],
+    postTokenBalances: [
+      { owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "450" } },
+      { owner: "wallet-b", mint: "mint-a", uiTokenAmount: { amount: "1000" } },
+    ],
+  } }, "wallet-a", "mint-a");
+  assertEquals(delta, 350n);
+});
+
+Deno.test("handles a token account closing as a negative balance delta", () => {
+  assertEquals(transactionTokenDelta({ meta: {
+    preTokenBalances: [{ owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "10" } }],
+    postTokenBalances: [],
+  } }, "wallet-a", "mint-a"), -10n);
+});
