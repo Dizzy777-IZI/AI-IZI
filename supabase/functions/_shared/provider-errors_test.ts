@@ -67,3 +67,8 @@ Deno.test("keeps safe invalid JSON and provider schema diagnostics", () => {
   assertEquals(providerErrorCode(new Error("GECKOTERMINAL_ATTRIBUTES_MISSING")), "GECKOTERMINAL_ATTRIBUTES_MISSING");
   assertEquals(providerErrorCode(new Error("fetch failed url?api-key=secret-value")), "UPSTREAM_REQUEST_FAILED");
 });
+
+Deno.test("preserves safe GeckoTerminal new-pool schema diagnostics", () => {
+  assertEquals(providerErrorCode(new Error("GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID")), "GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID");
+  assertEquals(providerErrorCode(new Error("GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING")), "GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING");
+});
