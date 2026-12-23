@@ -54,6 +54,9 @@ class IziFreeIngestionContractTests(unittest.TestCase):
 
     def test_helius_errors_never_leak_request_urls_or_credentials(self):
         self.assertIn("heliusErrorCode(error)", FN)
+        self.assertIn("providerErrorCode(paprikaError)", FN)
+        self.assertIn("providerErrorCode(geckoError)", FN)
+        self.assertIn("skipped_no_candidates", FN)
         self.assertIn("heliusCredentialErrorCode(error)", CREDENTIALS)
         self.assertIn("HELIUS_REQUEST_FAILED", (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8"))
         self.assertIn("api-key=secret-value", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
