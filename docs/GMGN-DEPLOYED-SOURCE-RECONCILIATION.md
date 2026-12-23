@@ -122,3 +122,9 @@ This is a migration-history reconciliation blocker, not a failing CI test. Do no
 
 The next engineering task is to recover the exact missing historical migration definitions from trusted repository history/backups where possible, then compare their effects with the live PostgreSQL catalog. If exact historical source cannot be recovered, document the irrecoverable gap and design a reviewed, forward-only reconciliation path based on the actual live schema. No production mutation is authorized by this audit.
 
+
+## Historical migration source search (24 December 2026)
+
+A second GitHub history search was completed for all ten migration filenames missing from the production ledger. The search covered the current working branch's path history, all nine branch tips, and the changed-file lists of PRs #1–#7. Each exact missing filename returned zero commits on the working branch; no matching SQL file was found at any branch tip or in the historical PR file lists. Only the two original schema migrations are present in the prior Supabase feature chain. The newer free-pipeline migrations in PR #8 are new migrations and cannot be treated as replacements for the ten historical migration definitions.
+
+The production ledger remains authoritative. Catalog objects and current function definitions can be inspected to design a forward-only reconciliation, but they cannot reconstruct the exact original migration scripts or guarantee replay equivalence. Do not fabricate or replay those ten missing migrations.
