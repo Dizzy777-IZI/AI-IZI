@@ -34,7 +34,27 @@ export function mergeDiscoveryCandidates(
       for (const source of asStringArray(candidate.discovery_sources)) {
         if (!sources.includes(source)) sources.push(source);
       }
-      merged.set(address, { token_address: address, discovery_sources: sources });
+      const evidence = Array.isArray(current.discovery_evidence)
+        ? current.discovery_evidence as JsonObject[]
+        : [];
+      const poolAddress = typeof candidate.discovery_pool_address === "string"
+        ? candidate.discovery_pool_address
+        : null;
+      const poolCreatedAt = typeof candidate.discovery_pool_created_at === "string"
+        ? candidate.discovery_pool_created_at
+        : null;
+      if (poolAddress && !evidence.some((item) => item.pool_address === poolAddress)) {
+        evidence.push({
+          provider: "geckoterminal",
+          pool_address: poolAddress,
+          pool_created_at: poolCreatedAt,
+        });
+      }
+      merged.set(address, {
+        token_address: address,
+        discovery_sources: sources,
+        discovery_evidence: evidence,
+      });
     }
   }
   return Array.from(merged.values());
