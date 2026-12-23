@@ -4,6 +4,8 @@ type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const PUBLISHABLE_KEY = "sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP";
 const DEX_BASE = "https://api.dexscreener.com";
+const PAPRIKA_BASE = "https://api.dexpaprika.com";
+const MAX_CROSSCHECK_CANDIDATES = 2;
 const HELIUS_BASE = "https://mainnet.helius-rpc.com/";
 const MAX_CANDIDATES = 12;
 const MAX_HOLDER_WALLETS_PER_TOKEN = 3;
@@ -301,6 +303,45 @@ async function discoverCandidates(): Promise<JsonObject[]> {
   result.sort((a, b) => toNumber(asObject(b.screening)?.score) - toNumber(asObject(a.screening)?.score));
   return result;
 }
+async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonObject[]> {
+  const selected = candidates.slice(0, MAX_CROSSCHECK_CANDIDATES);
+  const output: JsonObject[] = [];
+  let lastRequestAt = 0;
+  for (const candidate of selected) {
+    const mint = String(candidate.token_address ?? "");
+    if (!mint) continue;
+    const waitMs = 1_250 - (Date.now() - lastRequestAt);
+    if (lastRequestAt > 0 && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    lastRequestAt = Date.now();
+    const payload = await fetchJson(
+      PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
+      256_000,
+    );
+    const root = asObject(payload) ?? {};
+    const summary = asObject(root.summary) ?? {};
+    const oneHour = asObject(summary["1h"]) ?? {};
+    const oneDay = asObject(summary["24h"]) ?? {};
+    output.push({
+      token_address: mint,
+      provider: "dexpaprika",
+      verification_status: "INDEPENDENT_MARKET_DATA",
+      name: String(root.name ?? "").slice(0, 80),
+      symbol: String(root.symbol ?? "").slice(0, 24),
+      price_usd: toNumber(summary.price_usd),
+      liquidity_usd: toNumber(summary.liquidity_usd),
+      fdv_usd: toNumber(summary.fdv),
+      volume_1h_usd: toNumber(oneHour.volume_usd),
+      buys_1h: toNumber(oneHour.buys),
+      sells_1h: toNumber(oneHour.sells),
+      volume_24h_usd: toNumber(oneDay.volume_usd),
+      buys_24h: toNumber(oneDay.buys),
+      sells_24h: toNumber(oneDay.sells),
+      last_updated: root.last_updated ?? null,
+      evidence_policy: "Independent DexPaprika market metrics; not wallet labels, holder identities, or contract audit",
+    });
+  }
+  return output;
+}
 async function heliusRpc(apiKey: string, method: string, params: unknown): Promise<JsonObject> {
   return await postJson(
     HELIUS_BASE + "?api-key=" + encodeURIComponent(apiKey),
@@ -373,8 +414,8 @@ function transactionTime(tx: JsonObject): number | null {
 async function insertSnapshots(
   ownerId: string,
   runId: string,
-  provider: "dexscreener" | "helius" | "izi",
-  dataset: "market_candidates" | "largest_holders" | "wallet_activity" | "wallet_signals",
+  provider: "dexscreener" | "dexpaprika" | "helius" | "izi",
+  dataset: "market_candidates" | "market_validation" | "largest_holders" | "wallet_activity" | "wallet_signals",
   records: JsonObject[],
   observedAt: number,
   indexOffset = 0,
@@ -637,6 +678,30 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const crossCheckCandidates = candidates
+    .filter((candidate) => String(candidate.token_address ?? "").length > 20)
+    .slice(0, MAX_CROSSCHECK_CANDIDATES);
+  try {
+    const validations = await crossCheckWithDexPaprika(crossCheckCandidates);
+    const stored = await insertSnapshots(
+      ownerId, runId, "dexpaprika", "market_validation", validations, observedAt,
+    );
+    results.push({
+      dataset: "market_validation",
+      provider: "dexpaprika",
+      ok: true,
+      rows: stored,
+      note: "Keyless independent market-data cross-check; not a GMGN smart-wallet label source",
+    });
+  } catch (error) {
+    results.push({
+      dataset: "market_validation",
+      provider: "dexpaprika",
+      ok: false,
+      error_code: error instanceof Error ? error.message.slice(0, 100) : "DEXPAPRIKA_FAILED",
+    });
+  }
+
   let heliusKey = "";
   try { heliusKey = String(await rpcService("izi_get_helius_api_key", { p_owner_id: ownerId }) ?? ""); }
   catch {
@@ -720,7 +785,7 @@ Deno.serve(async (req: Request) => {
       status,
       result_json: {
         source: "izi_free_pipeline",
-        providers: heliusKey ? ["dexscreener", "helius"] : ["dexscreener"],
+        providers: heliusKey ? ["dexscreener", "dexpaprika", "helius"] : ["dexscreener", "dexpaprika"],
         schedule: "30m",
         wallet_layer: heliusKey ? "enabled" : "waiting_for_free_helius_key",
         candidates_found: candidates.length,
@@ -737,7 +802,7 @@ Deno.serve(async (req: Request) => {
     ok: status !== "failed",
     status,
     run_id: runId,
-    data_mode: heliusKey ? "dexscreener_plus_helius" : "dexscreener_only",
+    data_mode: heliusKey ? "dexscreener_plus_dexpaprika_plus_helius" : "dexscreener_plus_dexpaprika",
     label_mode: "izi_derived_not_gmgn",
     candidates_found: candidates.length,
     datasets: results,
