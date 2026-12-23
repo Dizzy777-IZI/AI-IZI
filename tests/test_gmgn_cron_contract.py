@@ -1,0 +1,57 @@
+"""Offline contract tests for the staged Supabase GMGN cron ingestion design."""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).parents[1]
+FN = (ROOT / "supabase/functions/gmgn-ingest-cron/index.ts").read_text(encoding="utf-8")
+DDL = (ROOT / "supabase/migrations/20261223000100_gmgn_ingestion_snapshot_tables.sql").read_text(encoding="utf-8")
+CRON_DDL = (ROOT / "supabase/migrations/20261223000200_gmgn_ingestion_scheduler.sql").read_text(encoding="utf-8")
+
+
+class GmgnCronContractTests(unittest.TestCase):
+    def test_cron_authentication_uses_vault_token_and_constant_time_compare(self):
+        self.assertIn('req.headers.get("x-izi-cron-token")', FN)
+        self.assertIn("constantTimeEqual(suppliedToken, expectedToken)", FN)
+        self.assertIn('"izi_get_gmgn_ingest_cron_token"', FN)
+        self.assertIn("UNAUTHORIZED_CRON_CALL", FN)
+
+    def test_owner_and_api_key_are_server_derived(self):
+        self.assertIn('"izi_get_project_izi_owner_id"', FN)
+        self.assertIn('"izi_get_gmgn_api_key"', FN)
+        self.assertNotIn("input.owner_id", FN)
+        self.assertNotIn('Deno.env.get("GMGN_API_KEY")', FN)
+
+    def test_only_read_only_gmgn_datasets_are_configured(self):
+        self.assertIn('/v1/user/smartmoney', FN)
+        self.assertIn('/v1/user/kol', FN)
+        self.assertIn('/v1/market/rank', FN)
+        for route in ("/v1/trade/swap", "/v1/trade/strategy/create", "/v1/trade/strategy/cancel"):
+            self.assertNotIn(route, FN)
+
+    def test_api_key_is_sent_only_as_header(self):
+        self.assertIn('"X-APIKEY": apiKey', FN)
+        self.assertNotIn("apiKey +", FN)
+        self.assertIn('query.set("timestamp"', FN)
+        self.assertIn('query.set("client_id"', FN)
+
+    def test_raw_records_are_stored_without_relabeling_source_data(self):
+        self.assertIn("record_json: { source: \"gmgn\", dataset, record }", FN)
+        self.assertIn('dataset: "market_rank"', FN)
+        self.assertIn('"gmgn_source_snapshots"', FN)
+
+    def test_owner_tables_are_read_only_for_authenticated_clients(self):
+        self.assertIn("enable row level security", DDL.lower())
+        self.assertIn("for select to authenticated", DDL.lower())
+        self.assertIn("grant select on public.gmgn_source_snapshots to authenticated", DDL.lower())
+        self.assertNotIn("grant insert on public.gmgn_source_snapshots to authenticated", DDL.lower())
+
+    def test_scheduler_uses_vault_and_15_minute_cron(self):
+        self.assertIn("vault.create_secret", CRON_DDL)
+        self.assertIn("vault.decrypted_secrets", CRON_DDL)
+        self.assertIn("'*/15 * * * *'", CRON_DDL)
+        self.assertIn("gmgn-ingest-cron", CRON_DDL)
+
+
+if __name__ == "__main__":
+    unittest.main()
