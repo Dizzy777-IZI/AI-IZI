@@ -84,7 +84,7 @@ Deno.serve(async (req: Request) => {
 
   // Supabase gateway verify_jwt is enabled; this also requires a well-formed bearer header.
   const authorization = req.headers.get("authorization") ?? "";
-  if (!/^Bearer\\s+[A-Za-z0-9._-]+$/i.test(authorization)) {
+  if (!/^Bearer\s+[A-Za-z0-9._-]+$/i.test(authorization)) {
     return json({ ok: false, code: "AUTHENTICATION_REQUIRED" }, 401, origin);
   }
 
