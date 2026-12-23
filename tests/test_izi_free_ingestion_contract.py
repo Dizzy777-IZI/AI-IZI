@@ -21,6 +21,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         legacy_proxy = (ROOT / "supabase/functions/izi-market-free/index.ts").read_text(encoding="utf-8")
         security = (ROOT / "supabase/functions/_shared/market-proxy-security.ts").read_text(encoding="utf-8")
         self.assertIn("readBoundedRequestText(req, MAX_REQUEST_BYTES)", legacy_proxy)
+        self.assertIn("hasWellFormedBearerAuthorization(authorization)", legacy_proxy)
         self.assertIn("readBoundedText(upstream, MAX_RESPONSE_BYTES)", legacy_proxy)
         self.assertIn("REQUEST_TIMEOUT_MS", legacy_proxy)
         self.assertIn("clearTimeout(timeout)", legacy_proxy)
