@@ -1,5 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import {
+  hasWellFormedBearerAuthorization,
   isMarketProxyOriginAllowed,
   marketProxyCorsHeaders,
   readBoundedRequestText,
@@ -57,4 +58,12 @@ Deno.test("rejects invalid UTF-8 and invalid byte limits", async () => {
     RangeError,
     "MAX_REQUEST_BYTES_INVALID",
   );
+});
+
+Deno.test("recognizes a conventional bearer header without confusing literal backslashes", () => {
+  assertEquals(hasWellFormedBearerAuthorization("Bearer abc.def-123"), true);
+  assertEquals(hasWellFormedBearerAuthorization("bearer abc_def"), true);
+  assertEquals(hasWellFormedBearerAuthorization("Bearer"), false);
+  assertEquals(hasWellFormedBearerAuthorization("Bearer\\sabc"), false);
+  assertEquals(hasWellFormedBearerAuthorization("Basic abc"), false);
 });
