@@ -73,3 +73,61 @@ export function normalizeDexPaprikaToken(
     evidence_policy: "Independent DexPaprika market metrics; not wallet labels, holder identities, or contract audit",
   };
 }
+
+export interface DexPaprikaPriceComparison {
+  status: "CLOSE" | "CHECK" | "DIVERGENT" | "NOT_COMPARABLE";
+  dexscreener_price_usd: number | null;
+  dexpaprika_price_usd: number | null;
+  absolute_difference_pct: number | null;
+  interpretation: string;
+}
+
+export function compareDexPaprikaPrice(
+  dexscreenerPrice: number | null,
+  dexpaprikaPrice: number | null,
+): DexPaprikaPriceComparison {
+  if (
+    dexscreenerPrice === null ||
+    dexpaprikaPrice === null ||
+    !Number.isFinite(dexscreenerPrice) ||
+    !Number.isFinite(dexpaprikaPrice) ||
+    dexscreenerPrice <= 0 ||
+    dexpaprikaPrice <= 0
+  ) {
+    return {
+      status: "NOT_COMPARABLE",
+      dexscreener_price_usd: dexscreenerPrice,
+      dexpaprika_price_usd: dexpaprikaPrice,
+      absolute_difference_pct: null,
+      interpretation: "A valid positive price is missing from at least one provider.",
+    };
+  }
+
+  const difference = Math.abs(dexpaprikaPrice - dexscreenerPrice) / dexscreenerPrice * 100;
+  const rounded = Number(difference.toFixed(2));
+  if (rounded <= 5) {
+    return {
+      status: "CLOSE",
+      dexscreener_price_usd: dexscreenerPrice,
+      dexpaprika_price_usd: dexpaprikaPrice,
+      absolute_difference_pct: rounded,
+      interpretation: "Provider prices are within the IZI 5% review band; this is not a safety or trade signal.",
+    };
+  }
+  if (rounded <= 20) {
+    return {
+      status: "CHECK",
+      dexscreener_price_usd: dexscreenerPrice,
+      dexpaprika_price_usd: dexpaprikaPrice,
+      absolute_difference_pct: rounded,
+      interpretation: "Provider prices differ by 5–20%; inspect timestamps, pair liquidity and pool scope.",
+    };
+  }
+  return {
+    status: "DIVERGENT",
+    dexscreener_price_usd: dexscreenerPrice,
+    dexpaprika_price_usd: dexpaprikaPrice,
+    absolute_difference_pct: rounded,
+    interpretation: "Provider prices differ by more than 20%; do not rely on a single displayed price without investigation.",
+  };
+}
