@@ -78,6 +78,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn('provider: "dexscreener"', FN)
         self.assertIn('insertSnapshots(\n      ownerId, runId, "geckoterminal", "market_candidates"', FN)
         self.assertIn("discovery_pool_address", FN)
+        self.assertIn('"geckoterminal", "market_candidates", geckoEvidenceRows, observedAt, 100', FN)
         gecko_tests = (ROOT / "supabase/functions/_shared/geckoterminal-discovery_test.ts").read_text(encoding="utf-8")
         self.assertIn("non-quote Solana token", gecko_tests)
         self.assertIn("ignores invalid or quote-only", gecko_tests)
