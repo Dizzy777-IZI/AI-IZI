@@ -3,7 +3,8 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
-import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
+import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
+import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
 import { normalizeGeckoNewPoolCandidates } from "../_shared/geckoterminal-discovery.ts";
 import { heliusErrorCode, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
@@ -409,7 +410,9 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
         });
         continue;
       }
-      const normalized = normalizeGeckoTerminalToken(payload, mint);
+      // Keep malformed 200 responses isolated to this token; later candidates
+      // must still receive their bounded fallback attempt.
+      const normalized = normalizeGeckoFallback(payload, mint, providerErrorCode(paprikaError));
       output.push({
         ...normalized,
         dexscreener_reference: {
@@ -418,8 +421,10 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
           price_usd: dexscreenerPrice,
           price_scope: "selected_highest_liquidity_pair",
         },
-        price_comparison: compareGeckoTerminalPrice(dexscreenerPrice, normalized.price_usd),
-        fallback_reason: providerErrorCode(paprikaError),
+        price_comparison: compareGeckoTerminalPrice(
+          dexscreenerPrice,
+          numberOrNull(normalized.price_usd),
+        ),
         scope_note: "GeckoTerminal token-level reserve/volume may cover multiple pools; DexScreener reference is one selected pair. Only price is compared numerically.",
       });
     }
