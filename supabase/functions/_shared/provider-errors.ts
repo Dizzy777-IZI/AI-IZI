@@ -32,5 +32,5 @@ export function heliusCredentialErrorCode(error: unknown): string {
 }
 
 export function isHeliusAccessBlocked(error: unknown): boolean {
-  return /^HELIUS_HTTP_(401|403|429)_RPC_/.test(heliusErrorCode(error));
+  return /^HELIUS_HTTP_(401|402|403|429)_RPC_/.test(heliusErrorCode(error));
 }
