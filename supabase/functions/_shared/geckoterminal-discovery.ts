@@ -31,6 +31,10 @@ export function normalizeGeckoNewPoolCandidates(payload: unknown, limit: number)
     });
   }
 
+  if (root.data.length > 0 && includedTokens.size === 0) {
+    throw new Error("GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING");
+  }
+
   const output: JsonObject[] = [];
   const seen = new Set<string>();
   for (const value of root.data) {
