@@ -26,7 +26,7 @@ create table if not exists public.gmgn_source_snapshots (
     run_id uuid not null,
     event_key text not null check (event_key ~ '^[0-9a-f]{64}$'),
     chain text not null check (chain in ('sol', 'bsc', 'base', 'eth')),
-    dataset text not null check (dataset in ('smartmoney', 'kol', 'market_rank')),
+    dataset text not null check (dataset in ('smartmoney', 'kol', 'market_rank', 'tagged_holders')),
     record_index integer not null check (record_index between 0 and 1000),
     observed_at_epoch_s bigint not null check (observed_at_epoch_s >= 0),
     record_json jsonb not null check (jsonb_typeof(record_json) = 'object'),
