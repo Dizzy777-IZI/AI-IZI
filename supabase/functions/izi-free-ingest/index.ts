@@ -199,11 +199,29 @@ function pairAddressForMint(pair: JsonObject, mint: string): boolean {
   const quote = asObject(pair.quoteToken) ?? {};
   return base.address === mint || quote.address === mint;
 }
-async function discoverCandidates(): Promise<JsonObject[]> {
-  const [profilePayload, boostPayload] = await Promise.all([
+interface CandidateDiscoveryResult {
+  candidates: JsonObject[];
+  errors: string[];
+}
+
+function providerErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/^UPSTREAM_HTTP_\\d{3}$/.test(message)) return message;
+  if (message === "UPSTREAM_TIMEOUT" || message === "UPSTREAM_RESPONSE_TOO_LARGE") return message;
+  return "UPSTREAM_REQUEST_FAILED";
+}
+
+async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
+  const [profileResult, boostResult] = await Promise.allSettled([
     fetchJson(DEX_BASE + "/token-profiles/latest/v1"),
     fetchJson(DEX_BASE + "/token-boosts/latest/v1"),
   ]);
+  const errors: string[] = [];
+  const profilePayload = profileResult.status === "fulfilled" ? profileResult.value : null;
+  const boostPayload = boostResult.status === "fulfilled" ? boostResult.value : null;
+  if (profileResult.status === "rejected") errors.push("token_profiles:" + providerErrorCode(profileResult.reason));
+  if (boostResult.status === "rejected") errors.push("token_boosts:" + providerErrorCode(boostResult.reason));
+
   const profileRows = profileCandidates(
     Array.isArray(profilePayload) ? profilePayload.map((x) => ({ ...(asObject(x) ?? {}), __source: "profile" })) : [],
   );
@@ -220,13 +238,31 @@ async function discoverCandidates(): Promise<JsonObject[]> {
     }
     merged.set(address, { token_address: address, discovery_sources: sources });
   }
+
   const candidates = Array.from(merged.values()).slice(0, MAX_CANDIDATES);
-  if (!candidates.length) return [];
+  if (!candidates.length) return { candidates: [], errors };
+
   const addresses = candidates.map((x) => String(x.token_address));
-  const pairPayload = await fetchJson(
-    DEX_BASE + "/tokens/v1/solana/" + addresses.map(encodeURIComponent).join(","),
-    1_200_000,
-  );
+  let pairPayload: unknown;
+  try {
+    pairPayload = await fetchJson(
+      DEX_BASE + "/tokens/v1/solana/" + addresses.map(encodeURIComponent).join(","),
+      1_200_000,
+    );
+  } catch (error) {
+    errors.push("token_pairs:" + providerErrorCode(error));
+    return {
+      candidates: candidates.map((candidate) => ({
+        token_address: candidate.token_address,
+        discovery_sources: candidate.discovery_sources,
+        contract_security: "NOT_CHECKED",
+        screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_UNAVAILABLE"] },
+        market: null,
+      })),
+      errors,
+    };
+  }
+
   const pairs = Array.isArray(pairPayload) ? pairPayload.map(asObject).filter((x): x is JsonObject => !!x) : [];
   const result: JsonObject[] = [];
   for (const candidate of candidates) {
@@ -240,6 +276,7 @@ async function discoverCandidates(): Promise<JsonObject[]> {
         discovery_sources: candidate.discovery_sources,
         contract_security: "NOT_CHECKED",
         screening: { status: "INCOMPLETE", score: 0, reasons: ["NO_PAIR_DATA"] },
+        market: null,
       });
       continue;
     }
@@ -250,11 +287,11 @@ async function discoverCandidates(): Promise<JsonObject[]> {
       discovery_sources: candidate.discovery_sources,
       contract_security: "NOT_CHECKED",
       screening,
-    market,
+      market,
     });
   }
   result.sort((a, b) => toNumber(asObject(b.screening)?.score) - toNumber(asObject(a.screening)?.score));
-  return result;
+  return { candidates: result, errors };
 }
 async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonObject[]> {
   const selected = candidates.slice(0, MAX_CROSSCHECK_CANDIDATES);
@@ -653,17 +690,25 @@ Deno.serve(async (req: Request) => {
   const results: JsonObject[] = [];
   let candidates: JsonObject[] = [];
   try {
-    candidates = await discoverCandidates();
+    const discovery = await discoverCandidates();
+    candidates = discovery.candidates;
     const stored = await insertSnapshots(
       ownerId, runId, "dexscreener", "market_candidates", candidates, observedAt,
     );
-    results.push({ dataset: "market_candidates", provider: "dexscreener", ok: true, rows: stored });
+    results.push({
+      dataset: "market_candidates",
+      provider: "dexscreener",
+      ok: discovery.errors.length === 0,
+      status: discovery.errors.length > 0 ? "partial" : "succeeded",
+      rows: stored,
+      errors: discovery.errors,
+    });
   } catch (error) {
     results.push({
       dataset: "market_candidates",
       provider: "dexscreener",
       ok: false,
-      error_code: error instanceof Error ? error.message.slice(0, 100) : "DEXSCREENER_FAILED",
+      error_code: providerErrorCode(error),
     });
   }
 
