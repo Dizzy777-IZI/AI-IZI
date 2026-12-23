@@ -13,6 +13,10 @@ CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").
 class IziFreeIngestionContractTests(unittest.TestCase):
     def test_market_ingestion_has_no_gmgn_key_dependency(self):
         self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
+        self.assertIn('const PAPRIKA_BASE = "https://api.dexpaprika.com";', FN)
+        self.assertIn("crossCheckWithDexPaprika", FN)
+        self.assertIn('"market_validation"', FN)
+        self.assertIn("dexpaprika", DDL)
         self.assertIn("/token-profiles/latest/v1", FN)
         self.assertIn("/token-boosts/latest/v1", FN)
         self.assertIn("/tokens/v1/solana/", FN)
@@ -50,6 +54,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
 
     def test_market_and_wallet_usage_are_bounded(self):
         self.assertIn("const MAX_CANDIDATES = 12;", FN)
+        self.assertIn("const MAX_CROSSCHECK_CANDIDATES = 2;", FN)
         self.assertIn("const MAX_HOLDER_WALLETS_PER_TOKEN = 3;", FN)
         self.assertIn("const MAX_WALLET_TRANSACTIONS = 50;", FN)
         self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
