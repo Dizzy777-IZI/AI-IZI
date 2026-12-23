@@ -61,8 +61,8 @@ revoke all on public.gmgn_ingestion_runs from anon, authenticated;
 revoke all on public.gmgn_source_snapshots from anon, authenticated;
 grant select on public.gmgn_ingestion_runs to authenticated;
 grant select on public.gmgn_source_snapshots to authenticated;
-grant select, insert, update on public.gmgn_ingestion_runs to service_role;
-grant select, insert on public.gmgn_source_snapshots to service_role;
+grant select, insert, update, delete on public.gmgn_ingestion_runs to service_role;
+grant select, insert, delete on public.gmgn_source_snapshots to service_role;
 grant usage, select on sequence public.gmgn_ingestion_runs_id_seq to service_role;
 grant usage, select on sequence public.gmgn_source_snapshots_id_seq to service_role;
 
