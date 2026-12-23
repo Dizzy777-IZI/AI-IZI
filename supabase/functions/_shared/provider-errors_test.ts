@@ -60,3 +60,10 @@ Deno.test("preserves the known DexPaprika keyless coverage condition", () => {
     "DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS",
   );
 });
+
+Deno.test("keeps safe invalid JSON and provider schema diagnostics", () => {
+  assertEquals(providerErrorCode(new Error("UPSTREAM_INVALID_JSON")), "UPSTREAM_INVALID_JSON");
+  assertEquals(providerErrorCode(new Error("DEXPAPRIKA_SUMMARY_MISSING")), "DEXPAPRIKA_SUMMARY_MISSING");
+  assertEquals(providerErrorCode(new Error("GECKOTERMINAL_ATTRIBUTES_MISSING")), "GECKOTERMINAL_ATTRIBUTES_MISSING");
+  assertEquals(providerErrorCode(new Error("fetch failed url?api-key=secret-value")), "UPSTREAM_REQUEST_FAILED");
+});
