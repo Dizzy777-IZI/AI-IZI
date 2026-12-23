@@ -4,6 +4,7 @@ import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexsc
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
+import { normalizeGeckoNewPoolCandidates } from "../_shared/geckoterminal-discovery.ts";
 import { heliusErrorCode, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
 import { mergeDiscoveryCandidates } from "../_shared/discovery-candidates.ts";
@@ -235,17 +236,24 @@ interface CandidateDiscoveryResult {
 }
 
 async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
-  const [profileResult, boostResult] = await Promise.allSettled([
+  const [profileResult, boostResult, geckoNewPoolsResult] = await Promise.allSettled([
     fetchJson(DEX_BASE + "/token-profiles/latest/v1"),
     fetchJson(DEX_BASE + "/token-boosts/latest/v1"),
+    fetchJson(
+      GECKO_BASE + "/networks/solana/new_pools?include=base_token,quote_token,dex&page=1",
+      1_200_000,
+      { Accept: "application/json;version=20230203" },
+    ),
   ]);
   const errors: string[] = [];
   const profilePayload = profileResult.status === "fulfilled" ? profileResult.value : null;
   const boostPayload = boostResult.status === "fulfilled" ? boostResult.value : null;
+  const geckoNewPoolsPayload = geckoNewPoolsResult.status === "fulfilled" ? geckoNewPoolsResult.value : null;
   if (profileResult.status === "rejected") errors.push("token_profiles:" + providerErrorCode(profileResult.reason));
   else if (!Array.isArray(profilePayload)) errors.push("token_profiles:INVALID_RESPONSE_SCHEMA");
   if (boostResult.status === "rejected") errors.push("token_boosts:" + providerErrorCode(boostResult.reason));
   else if (!Array.isArray(boostPayload)) errors.push("token_boosts:INVALID_RESPONSE_SCHEMA");
+  if (geckoNewPoolsResult.status === "rejected") errors.push("gecko_new_pools:" + providerErrorCode(geckoNewPoolsResult.reason));
 
   const profileRows = profileCandidates(
     Array.isArray(profilePayload) ? profilePayload.map((x) => ({ ...(asObject(x) ?? {}), __source: "profile" })) : [],
@@ -253,9 +261,21 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
   const boostRows = profileCandidates(
     Array.isArray(boostPayload) ? boostPayload.map((x) => ({ ...(asObject(x) ?? {}), __source: "boost" })) : [],
   );
-  // Interleave the independently ranked profile and boost feeds so a full
-  // profile list cannot starve every boosted-token candidate.
-  const candidates = mergeDiscoveryCandidates(profileRows, boostRows, MAX_CANDIDATES);
+  let geckoNewPoolRows: JsonObject[] = [];
+  if (geckoNewPoolsResult.status === "fulfilled") {
+    try {
+      geckoNewPoolRows = normalizeGeckoNewPoolCandidates(geckoNewPoolsPayload, MAX_CANDIDATES * 10);
+    } catch (error) {
+      errors.push("gecko_new_pools:" + providerErrorCode(error));
+    }
+  }
+
+  // Interleave three independent discovery sources so profiles cannot starve
+  // boosts or newly indexed pools.
+  const candidates = mergeDiscoveryCandidates(
+    [profileRows, boostRows, geckoNewPoolRows],
+    MAX_CANDIDATES,
+  );
   if (!candidates.length) return { candidates: [], errors };
 
   const addresses = candidates.map((x) => String(x.token_address));
