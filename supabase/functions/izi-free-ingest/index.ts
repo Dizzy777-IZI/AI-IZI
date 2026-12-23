@@ -709,13 +709,35 @@ Deno.serve(async (req: Request) => {
     const stored = await insertSnapshots(
       ownerId, runId, "dexscreener", "market_candidates", candidates, observedAt,
     );
+    const geckoNewPoolCandidates = candidates.filter((candidate) => {
+      const sources = Array.isArray(candidate.discovery_sources) ? candidate.discovery_sources : [];
+      return sources.includes("geckoterminal_new_pool");
+    });
+    const geckoEvidenceRows = geckoNewPoolCandidates.map((candidate) => ({
+      token_address: candidate.token_address,
+      discovery_sources: ["geckoterminal_new_pool"],
+      discovery_evidence: candidate.discovery_evidence ?? [],
+    }));
+    const geckoEvidenceStored = await insertSnapshots(
+      ownerId, runId, "geckoterminal", "market_candidates", geckoEvidenceRows, observedAt, 100,
+    );
+    const dexDiscoveryErrors = discovery.errors.filter((error) => !error.startsWith("gecko_new_pools:"));
+    const geckoDiscoveryErrors = discovery.errors.filter((error) => error.startsWith("gecko_new_pools:"));
     results.push({
       dataset: "market_candidates",
       provider: "dexscreener",
-      ok: discovery.errors.length === 0,
-      status: discovery.errors.length > 0 ? "partial" : "succeeded",
+      ok: dexDiscoveryErrors.length === 0,
+      status: dexDiscoveryErrors.length > 0 ? "partial" : "succeeded",
       rows: stored,
-      errors: discovery.errors,
+      errors: dexDiscoveryErrors,
+    });
+    results.push({
+      dataset: "new_pool_discovery",
+      provider: "geckoterminal",
+      ok: geckoDiscoveryErrors.length === 0,
+      status: geckoDiscoveryErrors.length > 0 ? "partial" : "succeeded",
+      rows: geckoEvidenceStored,
+      errors: geckoDiscoveryErrors,
     });
   } catch (error) {
     results.push({
@@ -874,7 +896,7 @@ Deno.serve(async (req: Request) => {
       status,
       result_json: {
         source: "izi_free_pipeline",
-        providers: heliusKey ? ["dexscreener", "dexpaprika", "helius"] : ["dexscreener", "dexpaprika"],
+        providers: heliusKey ? ["dexscreener", "dexpaprika", "geckoterminal", "helius"] : ["dexscreener", "dexpaprika", "geckoterminal"],
         schedule: "30m",
         wallet_layer: heliusKey ? "enabled" : "waiting_for_free_helius_key",
         candidates_found: candidates.length,
@@ -891,7 +913,7 @@ Deno.serve(async (req: Request) => {
     ok: status !== "failed",
     status,
     run_id: runId,
-    data_mode: heliusKey ? "dexscreener_plus_dexpaprika_plus_helius" : "dexscreener_plus_dexpaprika",
+    data_mode: heliusKey ? "dexscreener_plus_dexpaprika_plus_geckoterminal_plus_helius" : "dexscreener_plus_dexpaprika_plus_geckoterminal",
     label_mode: "izi_derived_not_gmgn",
     candidates_found: candidates.length,
     datasets: results,
