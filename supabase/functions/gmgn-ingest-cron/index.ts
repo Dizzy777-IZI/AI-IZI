@@ -402,7 +402,8 @@ Deno.serve(async (req: Request) => {
   const candidates = new Set<string>();
   if (!upstreamBlocked && marketRows.length > 0) {
     for (const row of marketRows) {
-      const token = String(row.address ?? row.token_address ?? row.base_address ?? "");
+      const nestedToken = asObject(row.token) ?? asObject(row.base_token) ?? {};
+      const token = String(row.address ?? row.token_address ?? row.base_address ?? nestedToken.address ?? "");
       if (token) candidates.add(token);
       if (candidates.size >= MAX_HOLDER_CANDIDATES) break;
     }
