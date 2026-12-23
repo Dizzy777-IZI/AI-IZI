@@ -55,6 +55,8 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("vault.decrypted_secrets", CRON_DDL)
         self.assertIn("'*/30 * * * *'", CRON_DDL)
         self.assertIn("gmgn-ingest-cron", CRON_DDL)
+        self.assertIn("izi-gmgn-ingest-30m", CRON_DDL)
+        self.assertNotIn("izi-gmgn-ingest-15m", CRON_DDL)
 
     def test_ingestion_volume_and_retention_are_bounded(self):
         self.assertIn("const MAX_RECORDS = 12;", FN)
@@ -66,7 +68,10 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("const MAX_RECORD_BYTES = 4_096;", FN)
         self.assertIn("idx_gmgn_source_snapshots_received_at", DDL)
         self.assertIn("idx_gmgn_ingestion_runs_finished_at", DDL)
-        self.assertIn("await cleanupExpiredData();", FN)
+        self.assertIn("await cleanupExpiredData(ownerId);", FN)
+        self.assertIn('owner_id: "eq." + ownerId', FN)
+        self.assertIn('"GMGN_HTTP_429"', FN)
+        self.assertIn("GMGN_HTTP_429", FN)
         self.assertIn("dataset: \"tagged_holders\"", FN)
         self.assertNotIn("gmgn_token_intelligence_snapshots", FN)
 
