@@ -19,7 +19,7 @@ The user's GMGN account displayed: Insufficient balance. Free API Key requires >
 
 DEX Screener lists separate rate limits: profile/boost feeds at 60 requests/minute and pair/token data endpoints at 300 requests/minute. This worker makes two discovery requests and one batched token-pair request every 30 minutes. The candidate source is explicitly limited to latest profile and boost surfaces; it is not a complete new-pair feed and boost exposure can reflect paid promotion.
 
-Helius currently lists its Free tier at $0/month with 1 million credits and 10 RPC requests/second. Helius documents getTransactionsForAddress as available on every plan, including Free. The worker never invokes sendTransaction or sendBundle. A Helius 401, 403 or 429 stops the remaining wallet checks for that cycle; no retry loop is used.
+Helius currently lists its Free tier at $0/month with 1 million credits and 10 RPC requests/second. Helius documents getTransactionsForAddress as available on every plan, including Free. The worker never invokes sendTransaction or sendBundle. A Helius 401, 402, 403 or 429 stops the remaining wallet checks for that cycle; HTTP status is checked before reading the error body and no retry loop is used. A 402/credit-exhaustion response is treated as a stop condition, not permission to retry or purchase credits.
 
 ## Workflow
 
