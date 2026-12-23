@@ -220,7 +220,9 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
   const profilePayload = profileResult.status === "fulfilled" ? profileResult.value : null;
   const boostPayload = boostResult.status === "fulfilled" ? boostResult.value : null;
   if (profileResult.status === "rejected") errors.push("token_profiles:" + providerErrorCode(profileResult.reason));
+  else if (!Array.isArray(profilePayload)) errors.push("token_profiles:INVALID_RESPONSE_SCHEMA");
   if (boostResult.status === "rejected") errors.push("token_boosts:" + providerErrorCode(boostResult.reason));
+  else if (!Array.isArray(boostPayload)) errors.push("token_boosts:INVALID_RESPONSE_SCHEMA");
 
   const profileRows = profileCandidates(
     Array.isArray(profilePayload) ? profilePayload.map((x) => ({ ...(asObject(x) ?? {}), __source: "profile" })) : [],
@@ -263,7 +265,20 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
     };
   }
 
-  const pairs = Array.isArray(pairPayload) ? pairPayload.map(asObject).filter((x): x is JsonObject => !!x) : [];
+  if (!Array.isArray(pairPayload)) {
+    errors.push("token_pairs:INVALID_RESPONSE_SCHEMA");
+    return {
+      candidates: candidates.map((candidate) => ({
+        token_address: candidate.token_address,
+        discovery_sources: candidate.discovery_sources,
+        contract_security: "NOT_CHECKED",
+        screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_SCHEMA_INVALID"] },
+        market: null,
+      })),
+      errors,
+    };
+  }
+  const pairs = pairPayload.map(asObject).filter((x): x is JsonObject => !!x);
   const result: JsonObject[] = [];
   for (const candidate of candidates) {
     const mint = String(candidate.token_address);
