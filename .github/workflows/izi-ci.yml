@@ -128,6 +128,7 @@ jobs:
           deno test supabase/functions/_shared/dexpaprika_test.ts
           deno test supabase/functions/_shared/dexscreener_test.ts
           deno test supabase/functions/_shared/bounded-response_test.ts
+          deno test supabase/functions/_shared/helius_test.ts
           deno test supabase/functions/_shared/geckoterminal_test.ts
 
   windows-gmgn-encryption:
