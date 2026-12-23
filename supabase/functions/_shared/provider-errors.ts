@@ -4,7 +4,7 @@ export function providerErrorCode(error: unknown): string {
   if (message === "UPSTREAM_TIMEOUT" || message === "UPSTREAM_RESPONSE_TOO_LARGE") return message;
   if (message === "UPSTREAM_INVALID_JSON") return message;
   if (message === "DEXPAPRIKA_RESPONSE_NOT_OBJECT" || message === "DEXPAPRIKA_SUMMARY_MISSING" || message === "DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS") return message;
-  if (message === "GECKOTERMINAL_RESPONSE_NOT_OBJECT" || message === "GECKOTERMINAL_ATTRIBUTES_MISSING") return message;
+  if (message === "GECKOTERMINAL_RESPONSE_NOT_OBJECT" || message === "GECKOTERMINAL_ATTRIBUTES_MISSING" || message === "GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID" || message === "GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING") return message;
   if (message === "DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS") return message;
   return "UPSTREAM_REQUEST_FAILED";
 }
