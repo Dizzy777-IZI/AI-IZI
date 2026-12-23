@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { aggregateLargestOwners, transactionTokenDelta } from "./helius.ts";
+import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "./helius.ts";
 
 function parsedAccount(owner: string, amount: string) {
   return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
@@ -63,4 +63,10 @@ Deno.test("handles a token account closing as a negative balance delta", () => {
     preTokenBalances: [{ owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "10" } }],
     postTokenBalances: [],
   } }, "wallet-a", "mint-a"), -10n);
+});
+Deno.test("accepts only nonnegative integer raw token amounts", () => {
+  assertEquals(rawAmount("123"), 123n);
+  assertEquals(rawAmount(-1), 0n);
+  assertEquals(rawAmount("1.5"), 0n);
+  assertEquals(rawAmount(Number.MAX_SAFE_INTEGER + 1), 0n);
 });
