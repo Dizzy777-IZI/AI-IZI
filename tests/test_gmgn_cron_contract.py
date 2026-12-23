@@ -62,6 +62,11 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertNotIn("izi-gmgn-ingest-15m", CRON_DDL)
 
     def test_ingestion_volume_and_retention_are_bounded(self):
+        owner_lookup = FN.index('callServiceRpc("izi_get_project_izi_owner_id")')
+        cleanup = FN.index("await cleanupExpiredData(ownerId);")
+        key_lookup = FN.index('callServiceRpc("izi_get_gmgn_api_key"')
+        self.assertLess(owner_lookup, cleanup)
+        self.assertLess(cleanup, key_lookup)
         self.assertIn("const MAX_RECORDS = 12;", FN)
         self.assertIn("const MAX_HOLDER_CANDIDATES = 2;", FN)
         self.assertIn("const TAGGED_HOLDER_LIMIT = 3;", FN)
