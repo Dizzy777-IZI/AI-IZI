@@ -15,6 +15,8 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
         self.assertIn("normalizeDexScreenerPair", FN)
         self.assertIn("scoreDexScreenerPair", FN)
+        self.assertIn("readBoundedText(response, maxBytes)", FN)
+        self.assertNotIn("await response.text()", FN)
         self.assertIn('const PAPRIKA_BASE = "https://api.dexpaprika.com";', FN)
         self.assertIn("crossCheckWithDexPaprika", FN)
         self.assertIn("normalizeGeckoTerminalToken", FN)
