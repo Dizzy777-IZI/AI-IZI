@@ -1,0 +1,76 @@
+# PROJECT IZI — Zero-cost Solana market and wallet intelligence
+
+**Status:** implementation staged in Draft PR #8; not applied to Supabase production.
+**Cost target:** US$0/month. No GMGN balance/deposit, VPS, proxy, paid plan, or paid API is required for the market layer.
+
+## Decision
+
+The user's GMGN account displayed: Insufficient balance. Free API Key requires >=$100 balance. PROJECT IZI will not ask the owner to deposit funds. GMGN API access is removed as a prerequisite and retained only as an optional future provider.
+
+## Provider layout
+
+| Capability | Provider | Requirement |
+|---|---|---|
+| Candidate discovery | DEX Screener latest token profiles and boosted tokens | Public API; no key |
+| Pair price, liquidity, volume and trade counts | DEX Screener token-pairs endpoint | Public API; no key |
+| Largest token accounts and balances | Helius RPC | Optional Helius Free API key |
+| Wallet token-transfer history | Helius getTransactionsForAddress | Optional Helius Free API key |
+| Screening indicators | PROJECT IZI | Deterministic, evidence-backed heuristics |
+
+DEX Screener lists separate rate limits: profile/boost feeds at 60 requests/minute and pair/token data endpoints at 300 requests/minute. This worker makes two discovery requests and one batched token-pair request every 30 minutes. The candidate source is explicitly limited to latest profile and boost surfaces; it is not a complete new-pair feed and boost exposure can reflect paid promotion.
+
+Helius currently lists its Free tier at $0/month with 1 million credits and 10 RPC requests/second. Helius documents getTransactionsForAddress as available on every plan, including Free. The worker never invokes sendTransaction or sendBundle.
+
+## Workflow
+
+1. Fetch latest DEX Screener profiles and boosted-token candidates for Solana.
+2. Deduplicate addresses, cap the set at 12, and retrieve pair data in one batched request.
+3. Calculate a transparent IZI market score using liquidity, one-hour volume, buy/sell counts and pool age. Results are WATCH or INCOMPLETE, not buy/sell signals.
+4. If no Helius Free API key is configured, save the market snapshots and mark wallet analysis as awaiting the optional key. Market collection does not stop.
+5. If a key exists, inspect the two highest-scoring WATCH candidates using getTokenLargestAccounts, getMultipleAccounts and getTokenSupply.
+6. For up to three largest holder wallets per token, request up to 50 full token-filtered transactions in chronological order and measure only the returned evidence window.
+7. Store owner-scoped raw market, holder and concise wallet-activity snapshots. Keep the source and method metadata on every row.
+
+## IZI indicators and limitations
+
+The pipeline can identify IZI-derived candidates such as early_entry_candidate, repeat_accumulator_candidate and same_slot_entry_cluster_candidate. These mean:
+
+- An earliest positive token-balance change was observed within 120 seconds after the DEX pool creation timestamp in the sampled history.
+- Two or more positive token-balance changes were present in the returned sample and the net token delta was positive.
+- Two or more of the sampled wallets show a first observed positive token-balance change in the same Solana slot.
+
+These are not proof of profitability, coordinated bundling, identity, or past trading skill. The wallet history query is capped at 50 transactions and is not a complete lifetime record. Largest accounts returns at most 20 largest token accounts; the resulting owner list is a sample, not a full holder census. The pipeline does not produce GMGN's Smart Money, KOL, Sniper, Insider or Bundled classifications. IZI-derived indicators are never named or presented as official GMGN labels.
+
+## Free-tier usage budget
+
+Configured maximum with two eligible tokens: per token, three standard RPC reads (largest accounts, account details, supply) and three wallet history calls. Helius prices standard RPC calls at one credit each, while getTransactionsForAddress full responses cost 10 credits per 100 returned transactions, rounded up with a 10-credit minimum. With 50 requested transactions, the designed worst case is approximately 33 credits per token, or 66 credits per full run. At one run every 30 minutes, that is 48 runs/day or approximately 95,040 credits over 30 days, about 9.5% of the published 1-million-credit Free allowance.
+
+This is a configured usage estimate, not a guarantee. The worker is capped at two tokens, three holder wallets per token, 50 full transactions per wallet, 550 ms spacing between Helius calls, eight-second timeouts, bounded response sizes, and no automatic retry loops. No paid autoscaling or overage is enabled in the application. Actual usage remains visible in the provider dashboard and should be checked after the first live run.
+
+Snapshot retention is 14 days; run summaries are retained for 90 days. Cleanup is owner-scoped and runs before external provider calls. Each stored record is capped at 4 KiB. The Free Supabase project's database size should still be monitored because PostgreSQL indexes/row overhead are additional to the JSON payload estimate.
+
+## Security
+
+- Helius API key is validated with a read-only getHealth call before being saved to Supabase Vault.
+- Vault RPC functions can be called only by service_role. The browser receives only a boolean key-configured status.
+- Worker access requires either the internal high-entropy cron token from Vault or a verified PROJECT IZI owner session. Owner identity is resolved server-side; a browser-supplied owner ID is never trusted.
+- Public/anon/authenticated roles receive SELECT-only access to their own snapshots through RLS. Only service_role can write or perform retention cleanup.
+- The 30-minute scheduler is staged only. pg_cron/pg_net are not installed in production; no schedule is active.
+- The pg_net request queue briefly contains in-flight request headers. Schema/table/sequence/function permissions are revoked from application roles; database-owner access remains an explicit trust boundary.
+- No GMGN key, Helius key, service-role key, password, JWT, wallet secret or owner bootstrap token is included in source control.
+
+## Current implementation status
+
+- DEX Screener market layer: code staged, not deployed or live-tested from Supabase.
+- Helius wallet layer: code staged, not deployed; no Helius API key is configured.
+- GMGN API: no longer blocks market screening. There is no GMGN API key in Vault and no official GMGN data is claimed.
+- Production database and Edge Functions have not been changed by this Draft PR.
+
+## Official references
+
+- DEX Screener API reference: https://docs.dexscreener.com/api/reference
+- Helius Free pricing and usage credits: https://www.helius.dev/pricing
+- Helius getTransactionsForAddress: https://www.helius.dev/docs/rpc/gettransactionsforaddress
+- Helius token largest accounts and DAS token-account data: https://www.helius.dev/docs/das/get-tokens
+- Helius changelog confirming getTransactionsForAddress is available on Free: https://www.helius.dev/docs/changelog
+- Supabase pg_net extension and request-queue behavior: https://supabase.com/docs/guides/database/extensions/pg_net
