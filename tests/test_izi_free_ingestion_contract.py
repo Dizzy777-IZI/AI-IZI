@@ -11,6 +11,12 @@ VAULT_DDL = (ROOT / "supabase/migrations/20261223000050_helius_free_vault.sql").
 CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").read_text(encoding="utf-8")
 
 class IziFreeIngestionContractTests(unittest.TestCase):
+    def test_run_status_fails_when_all_market_discovery_fails(self):
+        self.assertIn("deriveIngestionRunStatus", FN)
+        status_tests = (ROOT / "supabase/functions/_shared/ingestion-status_test.ts").read_text(encoding="utf-8")
+        self.assertIn("market discovery failure with no candidates as failed", status_tests)
+        self.assertIn("partial discovery with usable candidates as partial", status_tests)
+
     def test_market_ingestion_has_no_gmgn_key_dependency(self):
         self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
         self.assertIn("normalizeDexScreenerPair", FN)
