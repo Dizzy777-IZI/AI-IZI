@@ -158,7 +158,7 @@ function rowsFromData(data: unknown): JsonObject[] {
   return [object];
 }
 
-async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
+async function gmgnGet(path: string, apiKey: string, extra: JsonObject = {}): Promise<unknown> {
   const timestamp = Math.floor(Date.now() / 1000);
   const query = new URLSearchParams();
   query.set("chain", CHAIN);
@@ -379,14 +379,16 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  const candidates = new Set<string>();
   if (!upstreamBlocked && marketRows.length > 0) {
-    const candidates = new Set<string>();
     for (const row of marketRows) {
       const token = String(row.address ?? row.token_address ?? row.base_address ?? "");
       if (token) candidates.add(token);
       if (candidates.size >= MAX_HOLDER_CANDIDATES) break;
     }
+  }
 
+  if (!upstreamBlocked && candidates.size > 0) {
     let holderRecordIndex = 0;
     let stopTaggedQueries = false;
     for (const token of candidates) {
@@ -419,7 +421,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const successCount = results.filter((item) => item.ok === true).length;
-  const expectedDatasets = DATASETS.length + (marketRows.length > 0 && !upstreamBlocked ? MAX_HOLDER_CANDIDATES * WALLET_TAGS.length : 0);
+  const expectedDatasets = DATASETS.length + (candidates.size * WALLET_TAGS.length);
   const successfulDatasets = results.filter((item) => item.ok === true).length;
   const status = successfulDatasets === expectedDatasets ? "succeeded" : successfulDatasets > 0 ? "partial" : "failed";
   try {
