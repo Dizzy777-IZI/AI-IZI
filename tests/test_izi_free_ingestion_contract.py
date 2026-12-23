@@ -71,7 +71,12 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn('contract_security: "NOT_CHECKED"', FN)
 
     def test_discovery_interleaves_profiles_and_boosts_without_starvation(self):
-        self.assertIn("mergeDiscoveryCandidates(profileRows, boostRows, MAX_CANDIDATES)", FN)
+        self.assertIn("mergeDiscoveryCandidates(", FN)
+        self.assertIn("geckoNewPoolRows", FN)
+        self.assertIn("/networks/solana/new_pools", FN)
+        gecko_tests = (ROOT / "supabase/functions/_shared/geckoterminal-discovery_test.ts").read_text(encoding="utf-8")
+        self.assertIn("non-quote Solana token", gecko_tests)
+        self.assertIn("ignores invalid or quote-only", gecko_tests)
         self.assertIn("MAX_CANDIDATES * 10", FN)
         discovery_tests = (ROOT / "supabase/functions/_shared/discovery-candidates_test.ts").read_text(encoding="utf-8")
         self.assertIn("interleaves", discovery_tests)
