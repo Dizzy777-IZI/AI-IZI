@@ -1,0 +1,54 @@
+export type JsonObject = Record<string, unknown>;
+
+function asObject(value: unknown): JsonObject | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as JsonObject;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+export function normalizeDexPaprikaToken(
+  payload: unknown,
+  requestedAddress: string,
+): JsonObject {
+  const root = asObject(payload);
+  if (!root) throw new Error("DEXPAPRIKA_RESPONSE_NOT_OBJECT");
+
+  const summary = asObject(root.summary);
+  if (!summary) throw new Error("DEXPAPRIKA_SUMMARY_MISSING");
+
+  const oneHour = asObject(summary["1h"]) ?? {};
+  const oneDay = asObject(summary["24h"]) ?? {};
+  const metrics = {
+    price_usd: numberOrNull(summary.price_usd),
+    liquidity_usd: numberOrNull(summary.liquidity_usd),
+    fdv_usd: numberOrNull(summary.fdv),
+    volume_1h_usd: numberOrNull(oneHour.volume_usd),
+    buys_1h: numberOrNull(oneHour.buys),
+    sells_1h: numberOrNull(oneHour.sells),
+    volume_24h_usd: numberOrNull(oneDay.volume_usd),
+    buys_24h: numberOrNull(oneDay.buys),
+    sells_24h: numberOrNull(oneDay.sells),
+  };
+
+  const missingFields = Object.entries(metrics)
+    .filter(([, value]) => value === null)
+    .map(([key]) => key);
+
+  return {
+    token_address: requestedAddress,
+    provider: "dexpaprika",
+    verification_status: "INDEPENDENT_MARKET_DATA",
+    name: typeof root.name === "string" ? root.name.slice(0, 80) : null,
+    symbol: typeof root.symbol === "string" ? root.symbol.slice(0, 24) : null,
+    ...metrics,
+    last_updated: typeof root.last_updated === "string" ? root.last_updated : null,
+    data_completeness: missingFields.length === 0 ? "complete" : "partial",
+    missing_fields: missingFields,
+    evidence_policy: "Independent DexPaprika market metrics; not wallet labels, holder identities, or contract audit",
+  };
+}
