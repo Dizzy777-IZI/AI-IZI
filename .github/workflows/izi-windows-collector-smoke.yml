@@ -1,5 +1,8 @@
 name: PROJECT IZI Windows PowerShell collector smoke test
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   pull_request:
   workflow_dispatch:
