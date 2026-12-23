@@ -1,0 +1,4 @@
+# Only the internal cron endpoint skips gateway JWT validation.
+# Its handler enforces the separate high-entropy Vault-backed cron token.
+[functions.gmgn-ingest-cron]
+verify_jwt = false
