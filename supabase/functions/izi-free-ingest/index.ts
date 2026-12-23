@@ -149,9 +149,18 @@ async function fetchJson(url: string, maxBytes = MAX_RESPONSE_BYTES, extraHeader
       headers: { Accept: "application/json", ...extraHeaders },
       signal: controller.signal,
     });
+    if (!response.ok) {
+      // Preserve HTTP status (especially 402/429/5xx) without reading or
+      // retaining an untrusted provider error body.
+      try { await response.body?.cancel(); } catch { /* best-effort cancellation */ }
+      throw new Error("UPSTREAM_HTTP_" + response.status);
+    }
     const raw = await readBoundedText(response, maxBytes);
-    if (!response.ok) throw new Error("UPSTREAM_HTTP_" + response.status);
-    return JSON.parse(raw);
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new Error("UPSTREAM_INVALID_JSON");
+    }
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("UPSTREAM_TIMEOUT");
     throw error;
