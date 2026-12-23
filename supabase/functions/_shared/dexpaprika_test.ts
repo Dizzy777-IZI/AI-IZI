@@ -1,0 +1,51 @@
+import { assertEquals, assertThrows } from "jsr:@std/assert";
+import { normalizeDexPaprikaToken } from "./dexpaprika.ts";
+
+Deno.test("normalizes documented DexPaprika token summary fields", () => {
+  const actual = normalizeDexPaprikaToken({
+    id: "So11111111111111111111111111111111111111112",
+    name: "Wrapped SOL",
+    symbol: "SOL",
+    chain: "solana",
+    summary: {
+      price_usd: 103.8,
+      fdv: 1_009_959_040,
+      liquidity_usd: 553_505_769,
+      "24h": { volume_usd: 5_148_862_944, sells: 17, buys: 10 },
+      "1h": { volume_usd: 216_030_300, sells: 7, buys: 4 },
+    },
+    last_updated: "2026-09-09T11:40:47.439Z",
+  }, "So11111111111111111111111111111111111111112");
+
+  assertEquals(actual.price_usd, 103.8);
+  assertEquals(actual.liquidity_usd, 553_505_769);
+  assertEquals(actual.fdv_usd, 1_009_959_040);
+  assertEquals(actual.volume_1h_usd, 216_030_300);
+  assertEquals(actual.buys_1h, 4);
+  assertEquals(actual.sells_24h, 17);
+  assertEquals(actual.data_completeness, "complete");
+  assertEquals(actual.missing_fields, []);
+});
+
+Deno.test("preserves absent market metrics as null instead of false zero", () => {
+  const actual = normalizeDexPaprikaToken({
+    name: "Partial",
+    symbol: "PART",
+    summary: { price_usd: 0.25, "1h": { volume_usd: 100 } },
+  }, "ExampleMint");
+
+  assertEquals(actual.price_usd, 0.25);
+  assertEquals(actual.liquidity_usd, null);
+  assertEquals(actual.fdv_usd, null);
+  assertEquals(actual.buys_1h, null);
+  assertEquals(actual.data_completeness, "partial");
+  assertEquals(actual.missing_fields.includes("liquidity_usd"), true);
+});
+
+Deno.test("rejects an unexpected response envelope", () => {
+  assertThrows(
+    () => normalizeDexPaprikaToken({ id: "Mint", price_usd: 1 }, "Mint"),
+    Error,
+    "DEXPAPRIKA_SUMMARY_MISSING",
+  );
+});
