@@ -53,3 +53,10 @@ Deno.test("stops Helius enrichment after authentication and quota rejections", (
   assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_503_RPC_unknown")), false);
   assertEquals(isHeliusAccessBlocked(new TypeError("fetch failed api-key=secret")), false);
 });
+
+Deno.test("preserves the known DexPaprika keyless coverage condition", () => {
+  assertEquals(
+    providerErrorCode(new Error("DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS")),
+    "DEXPAPRIKA_PRICE_NOT_AVAILABLE_KEYLESS",
+  );
+});
