@@ -466,7 +466,7 @@ async function analyzeCandidate(
         limit: MAX_WALLET_TRANSACTIONS,
         filters: {
           status: "succeeded",
-          tokenAccounts: "all",
+          tokenAccounts: "balanceChanged",
           tokenTransfer: { mint },
         },
       },
@@ -653,6 +653,9 @@ Deno.serve(async (req: Request) => {
     const eligible = candidates
       .filter((candidate) => asObject(candidate.screening)?.status === "WATCH")
       .slice(0, 2);
+    if (eligible.length === 0) {
+      results.push({ dataset: "wallet_analysis", provider: "helius", ok: true, status: "no_eligible_watch_candidates" });
+    }
     let lastHeliusAt = 0;
     const throttle = async () => {
       const delay = PROVIDER_GAP_MS - (Date.now() - lastHeliusAt);
