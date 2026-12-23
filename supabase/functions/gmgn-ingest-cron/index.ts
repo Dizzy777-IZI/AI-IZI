@@ -95,11 +95,16 @@ async function restWrite(
 
 async function restDelete(
   table: "gmgn_ingestion_runs" | "gmgn_source_snapshots",
-  filters: Record<string, string>,
+  ownerId: string,
+  cutoff: string,
+  cutoffColumn: "received_at" | "finished_at",
 ): Promise<void> {
   const serviceKey = getServiceKey();
   if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
-  const query = new URLSearchParams(filters);
+  const query = new URLSearchParams({
+    owner_id: "eq." + ownerId,
+    [cutoffColumn]: "lt." + cutoff,
+  });
   const response = await fetch(PROJECT_URL + "/rest/v1/" + table + "?" + query.toString(), {
     method: "DELETE",
     headers: { ...serviceHeaders(), Prefer: "return=minimal" },
@@ -107,11 +112,11 @@ async function restDelete(
   if (!response.ok) throw new Error("DATABASE_RETENTION_DELETE_FAILED_" + table + "_" + response.status);
 }
 
-async function cleanupExpiredData(): Promise<void> {
+async function cleanupExpiredData(ownerId: string): Promise<void> {
   const sourceCutoff = new Date(Date.now() - SOURCE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const runCutoff = new Date(Date.now() - RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  await restDelete("gmgn_source_snapshots", { received_at: "lt." + sourceCutoff });
-  await restDelete("gmgn_ingestion_runs", { finished_at: "lt." + runCutoff });
+  await restDelete("gmgn_source_snapshots", ownerId, sourceCutoff, "received_at");
+  await restDelete("gmgn_ingestion_runs", ownerId, runCutoff, "finished_at");
 }
 
 async function updateRun(
@@ -325,7 +330,7 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    await cleanupExpiredData();
+    await cleanupExpiredData(ownerId);
   } catch {
     return json({ ok: false, code: "RETENTION_CLEANUP_FAILED" }, 503);
   }
