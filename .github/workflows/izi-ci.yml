@@ -133,6 +133,7 @@ jobs:
           deno test supabase/functions/_shared/geckoterminal_test.ts
           deno test supabase/functions/_shared/provider-errors_test.ts
           deno test supabase/functions/_shared/ingestion-status_test.ts
+          deno test supabase/functions/_shared/discovery-candidates_test.ts
           deno test supabase/functions/_shared/market-proxy-security_test.ts
 
   windows-gmgn-encryption:
