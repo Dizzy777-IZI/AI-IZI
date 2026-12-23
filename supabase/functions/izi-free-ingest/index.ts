@@ -388,7 +388,7 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
           price_scope: "selected_highest_liquidity_pair",
         },
         price_comparison: compareGeckoTerminalPrice(dexscreenerPrice, normalized.price_usd),
-        fallback_reason: paprikaError instanceof Error ? paprikaError.message.slice(0, 80) : "DEXPAPRIKA_FAILED",
+        fallback_reason: providerErrorCode(paprikaError),
         scope_note: "GeckoTerminal token-level reserve/volume may cover multiple pools; DexScreener reference is one selected pair. Only price is compared numerically.",
       });
     }
