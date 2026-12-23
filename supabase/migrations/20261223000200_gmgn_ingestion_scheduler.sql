@@ -55,9 +55,9 @@ grant execute on function public.izi_get_project_izi_owner_id() to service_role;
 
 do $$
 begin
-    if not exists (select 1 from cron.job where jobname = 'izi-gmgn-ingest-15m') then
+    if not exists (select 1 from cron.job where jobname = 'izi-gmgn-ingest-30m') then
         perform cron.schedule(
-            'izi-gmgn-ingest-15m',
+            'izi-gmgn-ingest-30m',
             '*/30 * * * *',
             $job$
                 select net.http_post(
