@@ -19,13 +19,13 @@ The user's GMGN account displayed: Insufficient balance. Free API Key requires >
 
 DEX Screener lists separate rate limits: profile/boost feeds at 60 requests/minute and pair/token data endpoints at 300 requests/minute. This worker makes two discovery requests and one batched token-pair request every 30 minutes. The candidate source is explicitly limited to latest profile and boost surfaces; it is not a complete new-pair feed and boost exposure can reflect paid promotion.
 
-Helius currently lists its Free tier at $0/month with 1 million credits and 10 RPC requests/second. Helius documents getTransactionsForAddress as available on every plan, including Free. The worker never invokes sendTransaction or sendBundle.
+Helius currently lists its Free tier at $0/month with 1 million credits and 10 RPC requests/second. Helius documents getTransactionsForAddress as available on every plan, including Free. The worker never invokes sendTransaction or sendBundle. A Helius 401, 403 or 429 stops the remaining wallet checks for that cycle; no retry loop is used.
 
 ## Workflow
 
 1. Fetch latest DEX Screener profiles and boosted-token candidates for Solana.
 2. Deduplicate addresses, cap the set at 12, and retrieve pair data in one batched request.
-3. Calculate a transparent IZI market score using liquidity, one-hour volume, buy/sell counts and pool age. Results are WATCH or INCOMPLETE, not buy/sell signals.
+3. Calculate a transparent IZI market score using liquidity, one-hour volume, buy/sell counts and pool age. Results are WATCH or INCOMPLETE, not buy/sell signals. Every result also states contract_security = NOT_CHECKED; this worker does not conduct honeypot, mint/freeze authority, tax or rug-pull security checks.
 4. If no Helius Free API key is configured, save the market snapshots and mark wallet analysis as awaiting the optional key. Market collection does not stop.
 5. If a key exists, inspect the two highest-scoring WATCH candidates using getTokenLargestAccounts, getMultipleAccounts and getTokenSupply.
 6. For up to three largest holder wallets per token, request up to 50 full token-filtered transactions in chronological order and measure only the returned evidence window.
