@@ -15,7 +15,7 @@ Remove dependence on an always-open browser console after the owner has configur
 | Runtime source snapshot | supabase/functions/gmgn-readonly/index.ts | Exact active v13 code, for reproducible review |
 | Cron ingestion worker | supabase/functions/gmgn-ingest-cron/index.ts | Validates a separate Vault-backed scheduler token, resolves the single PROJECT IZI owner server-side, reads that owner's GMGN key from Vault, and makes read-only requests |
 | Snapshot schema | supabase/migrations/20261223000100_gmgn_ingestion_snapshot_tables.sql | Owner-scoped run status + raw source snapshots |
-| Scheduler schema | supabase/migrations/20261223000200_gmgn_ingestion_scheduler.sql | Supabase-only setup of pg_cron/pg_net, random Vault token and 15-minute job |
+| Scheduler schema | supabase/migrations/20261223000200_gmgn_ingestion_scheduler.sql | Supabase-only setup of pg_cron/pg_net, random Vault token and 30-minute job |
 | RLS test | supabase/tests/gmgn_ingestion_rls_smoke.sql | Confirms one authenticated owner sees only their own records and cannot insert |
 | Offline contract tests | tests/test_gmgn_cron_contract.py | Checks source auth, routes, and policy contracts |
 
@@ -26,9 +26,9 @@ The staged job queries three endpoints, sequentially:
 - GET /v1/user/kol
 - GET /v1/market/rank with Solana 1h volume-descending and not_wash_trading filter.
 
-The worker waits at least 750 ms between calls. This is a conservative throttle, not a claim about GMGN's published account quota. API responses are validated for success envelopes, bounded to 2 MB, and limited to 100 raw rows per feed. Source JSON is retained so labels and original upstream fields are not replaced by DEX Screener labels or inferred classifications.
+The worker waits at least 750 ms between calls. This is a conservative throttle, not a claim about GMGN's published account quota. API responses are validated for success envelopes, bounded to 2 MB, and limited to 12 raw rows per feed. Each serialized record is capped at 8 KiB; an oversized record fails that dataset rather than silently truncating source evidence. The schedule runs every 30 minutes. Source snapshots are retained for 14 days and run summaries for 90 days; expired data is removed at the start of each successful worker invocation. If cleanup fails, ingestion stops rather than growing the database without a retention guarantee. Source JSON is retained so labels and original upstream fields are not replaced by DEX Screener labels or inferred classifications.
 
-The worker writes one owner-scoped run row with success / partial / failed status; each original source row with its dataset name; and token intelligence snapshots for unique token addresses in market-rank results.
+The worker writes one owner-scoped run row with success / partial / failed status; each original source row with its dataset name; and raw source records only. Scheduled collection deliberately avoids duplicating market-rank records into the existing token-intelligence table; this keeps the Free database footprint smaller while preserving all fetched GMGN labels and fields in the source-snapshot table.
 
 It does not rewrite Smart Money/KOL wallet lists into trade records. Existing trade observation tables are reserved for records that actually describe trades. No private signing key, swap, order, strategy write or trading route is used.
 
