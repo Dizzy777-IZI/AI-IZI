@@ -10,8 +10,11 @@ const DATASETS = [
   { name: "market_rank", path: "/v1/market/rank" },
 ] as const;
 const CHAIN = "sol";
-const MAX_RECORDS = 100;
+const MAX_RECORDS = 12;
 const MIN_REQUEST_GAP_MS = 750;
+const SOURCE_RETENTION_DAYS = 14;
+const RUN_RETENTION_DAYS = 90;
+const MAX_RECORD_BYTES = 8_192;
 
 function asObject(value: unknown): JsonObject | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -69,7 +72,7 @@ async function callServiceRpc(
 }
 
 async function restWrite(
-  table: "gmgn_ingestion_runs" | "gmgn_source_snapshots" | "gmgn_token_intelligence_snapshots",
+  table: "gmgn_ingestion_runs" | "gmgn_source_snapshots",
   rows: JsonObject[],
   onConflict = "owner_id,event_key",
 ): Promise<void> {
@@ -85,6 +88,27 @@ async function restWrite(
     },
   );
   if (!response.ok) throw new Error("DATABASE_WRITE_FAILED_" + table + "_" + response.status);
+}
+
+async function restDelete(
+  table: "gmgn_ingestion_runs" | "gmgn_source_snapshots",
+  filters: Record<string, string>,
+): Promise<void> {
+  const serviceKey = getServiceKey();
+  if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  const query = new URLSearchParams(filters);
+  const response = await fetch(PROJECT_URL + "/rest/v1/" + table + "?" + query.toString(), {
+    method: "DELETE",
+    headers: { ...serviceHeaders(), Prefer: "return=minimal" },
+  });
+  if (!response.ok) throw new Error("DATABASE_RETENTION_DELETE_FAILED_" + table + "_" + response.status);
+}
+
+async function cleanupExpiredData(): Promise<void> {
+  const sourceCutoff = new Date(Date.now() - SOURCE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const runCutoff = new Date(Date.now() - RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await restDelete("gmgn_source_snapshots", { received_at: "lt." + sourceCutoff });
+  await restDelete("gmgn_ingestion_runs", { finished_at: "lt." + runCutoff });
 }
 
 async function updateRun(
@@ -129,11 +153,6 @@ function rowsFromData(data: unknown): JsonObject[] {
     }
   }
   return [object];
-}
-
-function tokenAddress(record: JsonObject): string {
-  const token = asObject(record.token) ?? asObject(record.base_token) ?? {};
-  return String(record.address ?? record.token_address ?? record.base_address ?? token.address ?? "");
 }
 
 async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
@@ -188,13 +207,13 @@ async function storeDataset(
 ): Promise<number> {
   const records = rowsFromData(data);
   const snapshots: JsonObject[] = [];
-  const tokenRows: JsonObject[] = [];
-  const seenTokenAddresses = new Set<string>();
 
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
     const serialized = JSON.stringify(record);
-    if (serialized.length > 128_000) throw new Error("GMGN_RECORD_TOO_LARGE_" + dataset);
+    if (new TextEncoder().encode(serialized).length > MAX_RECORD_BYTES) {
+      throw new Error("GMGN_RECORD_TOO_LARGE_" + dataset);
+    }
     const key = await sha256Hex([ownerId, runId, dataset, String(index), serialized].join("|"));
     snapshots.push({
       owner_id: ownerId,
@@ -207,24 +226,9 @@ async function storeDataset(
       record_json: { source: "gmgn", dataset, record },
     });
 
-    if (dataset === "market_rank") {
-      const address = tokenAddress(record);
-      if (address && !seenTokenAddresses.has(address)) {
-        seenTokenAddresses.add(address);
-        tokenRows.push({
-          owner_id: ownerId,
-          event_key: key,
-          chain: CHAIN,
-          token_address: address,
-          observed_at_epoch_s: observedAt,
-          record_json: { source: "gmgn", action: "scheduled_market_rank", record },
-        });
-      }
-    }
   }
 
   await restWrite("gmgn_source_snapshots", snapshots);
-  await restWrite("gmgn_token_intelligence_snapshots", tokenRows);
   return snapshots.length;
 }
 
@@ -268,6 +272,12 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, code: "GMGN_API_KEY_NOT_CONFIGURED" }, 503);
   }
 
+  try {
+    await cleanupExpiredData();
+  } catch {
+    return json({ ok: false, code: "RETENTION_CLEANUP_FAILED" }, 503);
+  }
+
   const runId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const observedAt = Math.floor(Date.now() / 1000);
@@ -278,7 +288,7 @@ Deno.serve(async (req: Request) => {
       run_id: runId,
       started_at: startedAt,
       status: "running",
-      result_json: { source: "supabase_cron", chain: CHAIN, scheduled_interval: "15m" },
+      result_json: { source: "supabase_cron", chain: CHAIN, scheduled_interval: "30m" },
     }], "owner_id,run_id");
   } catch {
     return json({ ok: false, code: "INGESTION_RUN_CREATE_FAILED" }, 502);
