@@ -18,6 +18,12 @@ begin
   if has_function_privilege('authenticated', 'public.izi_get_helius_api_key(uuid)', 'EXECUTE') then
     raise exception 'authenticated can execute Helius key getter';
   end if;
+  if has_function_privilege('anon', 'public.izi_delete_helius_api_key(uuid)', 'EXECUTE') then
+    raise exception 'anon can execute Helius key deleter';
+  end if;
+  if has_function_privilege('authenticated', 'public.izi_delete_helius_api_key(uuid)', 'EXECUTE') then
+    raise exception 'authenticated can execute Helius key deleter';
+  end if;
 end
 $$;
 
