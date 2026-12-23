@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
+import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -318,7 +318,20 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
       PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
       256_000,
     );
-    output.push(normalizeDexPaprikaToken(payload, mint));
+    const normalized = normalizeDexPaprikaToken(payload, mint);
+    const market = asObject(candidate.market) ?? {};
+    const dexscreenerPrice = numberOrNull(market.price_usd);
+    output.push({
+      ...normalized,
+      dexscreener_reference: {
+        dex_id: market.dex_id ?? null,
+        pair_address: market.pair_address ?? null,
+        price_usd: dexscreenerPrice,
+        price_scope: "selected_highest_liquidity_pair",
+      },
+      price_comparison: compareDexPaprikaPrice(dexscreenerPrice, normalized.price_usd),
+      scope_note: "DexPaprika token metrics aggregate token coverage; DexScreener reference is the selected highest-liquidity pair. Only price is compared numerically; liquidity and volume scopes may differ.",
+    });
   }
   return output;
 }
