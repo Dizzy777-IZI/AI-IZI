@@ -1,0 +1,85 @@
+"""Offline source contracts for the free, provider-separated PROJECT IZI pipeline."""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).parents[1]
+FN = (ROOT / "supabase/functions/izi-free-ingest/index.ts").read_text(encoding="utf-8")
+CREDENTIALS = (ROOT / "supabase/functions/izi-provider-credentials/index.ts").read_text(encoding="utf-8")
+DDL = (ROOT / "supabase/migrations/20261223000300_izi_free_pipeline.sql").read_text(encoding="utf-8")
+VAULT_DDL = (ROOT / "supabase/migrations/20261223000050_helius_free_vault.sql").read_text(encoding="utf-8")
+CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").read_text(encoding="utf-8")
+
+class IziFreeIngestionContractTests(unittest.TestCase):
+    def test_market_ingestion_has_no_gmgn_key_dependency(self):
+        self.assertIn("api.dexscreener.com/token-profiles/latest/v1", FN)
+        self.assertIn("api.dexscreener.com/token-boosts/latest/v1", FN)
+        self.assertIn("api.dexscreener.com/tokens/v1/solana/", FN)
+        self.assertNotIn("GMGN_API_KEY", FN)
+        self.assertNotIn("openapi.gmgn.ai", FN)
+        self.assertIn("awaiting_free_helius_key", FN)
+
+    def test_helius_key_is_optional_verified_and_vault_scoped(self):
+        self.assertIn("izi_get_helius_api_key", FN)
+        self.assertIn("izi_get_helius_api_key", CREDENTIALS)
+        self.assertIn("izi_set_helius_api_key", CREDENTIALS)
+        self.assertIn("izi_set_helius_api_key", VAULT_DDL)
+        self.assertIn("izi_delete_helius_api_key", VAULT_DDL)
+        self.assertIn("await verifyHeliusKey(apiKey)", CREDENTIALS)
+        self.assertIn("getHealth", CREDENTIALS)
+        self.assertNotIn("return json({ ok: true, api_key:", CREDENTIALS)
+
+    def test_wallet_analysis_uses_documented_read_only_methods(self):
+        self.assertIn("getTokenLargestAccounts", FN)
+        self.assertIn("getMultipleAccounts", FN)
+        self.assertIn("getTokenSupply", FN)
+        self.assertIn("getTransactionsForAddress", FN)
+        self.assertIn("tokenTransfer: { mint }", FN)
+
+    def test_izi_heuristics_are_not_misrepresented_as_gmgn_labels(self):
+        self.assertIn("early_entry_candidate", FN)
+        self.assertIn("repeat_accumulator_candidate", FN)
+        self.assertIn("same_slot_entry_cluster_candidate", FN)
+        self.assertIn("IZI-derived indicators only; not GMGN labels", FN)
+        self.assertNotIn('"smart_degen"', FN)
+        self.assertNotIn('"renowned"', FN)
+        self.assertNotIn('"bundler"', FN)
+
+    def test_market_and_wallet_usage_are_bounded(self):
+        self.assertIn("const MAX_CANDIDATES = 12;", FN)
+        self.assertIn("const MAX_HOLDER_WALLETS_PER_TOKEN = 3;", FN)
+        self.assertIn("const MAX_WALLET_TRANSACTIONS = 50;", FN)
+        self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
+        self.assertIn("const RUN_RETENTION_DAYS = 90;", FN)
+        self.assertIn("const MAX_RECORD_BYTES = 4_096;", FN)
+        self.assertIn("await cleanupExpired(ownerId);", FN)
+
+    def test_retention_is_owner_scoped_and_runs_before_providers(self):
+        cleanup = FN.index("await cleanupExpired(ownerId);")
+        discover = FN.index("candidates = await discoverCandidates();")
+        self.assertLess(cleanup, discover)
+        self.assertIn('owner_id: "eq." + ownerId', FN)
+
+    def test_scheduler_is_vault_backed_and_30_minutes(self):
+        self.assertIn("vault.create_secret", CRON_DDL)
+        self.assertIn("vault.decrypted_secrets", CRON_DDL)
+        self.assertIn("'*/30 * * * *'", CRON_DDL)
+        self.assertIn("izi-free-ingest", CRON_DDL)
+        self.assertIn("izi_helius_ingest_cron_token", CRON_DDL)
+        self.assertIn("revoke all on schema cron, net from public, anon, authenticated", CRON_DDL.lower())
+
+    def test_rls_and_owner_scope(self):
+        self.assertIn("enable row level security", DDL.lower())
+        self.assertIn("owner_id = auth.uid()", DDL)
+        self.assertIn("grant select on public.izi_onchain_snapshots to authenticated", DDL)
+        self.assertNotIn("grant insert on public.izi_onchain_snapshots to authenticated", DDL)
+        self.assertIn("from public, anon, authenticated", DDL)
+
+    def test_pipeline_has_no_transaction_execution_routes(self):
+        forbidden = ("/v1/trade/swap", "/v1/trade/strategy/create", "sendTransaction", "sendBundle")
+        for item in forbidden:
+            self.assertNotIn(item, FN)
+
+
+if __name__ == "__main__":
+    unittest.main()
