@@ -6,7 +6,7 @@ function asObject(value: unknown): JsonObject {
     : {};
 }
 
-function rawAmount(value: unknown): bigint {
+export function rawAmount(value: unknown): bigint {
   if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);
   return 0n;
