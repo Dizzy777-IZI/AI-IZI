@@ -72,7 +72,8 @@ begin
              from vault.decrypted_secrets
              where name = 'izi_helius_ingest_cron_token')
           ),
-          body := jsonb_build_object('requested_at', now())
+          body := jsonb_build_object('requested_at', now()),
+          timeout_milliseconds := 120000
         ) as request_id;
       $job$
     );
