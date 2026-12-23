@@ -57,7 +57,7 @@ class GmgnCronContractTests(unittest.TestCase):
     def test_scheduler_uses_vault_and_30_minute_cron(self):
         self.assertIn("vault.create_secret", CRON_DDL)
         self.assertIn("vault.decrypted_secrets", CRON_DDL)
-        self.assertIn("create extension if not exists pg_net;", CRON_DDL)
+        self.assertIn("create extension if not exists pg_net with schema extensions;", CRON_DDL)
         self.assertIn("'*/30 * * * *'", CRON_DDL)
         self.assertIn("gmgn-ingest-cron", CRON_DDL)
         self.assertIn("izi-gmgn-ingest-30m", CRON_DDL)
