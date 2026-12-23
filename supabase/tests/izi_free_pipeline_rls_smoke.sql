@@ -26,11 +26,17 @@ declare
 begin
   select count(*) into v_runs from public.izi_ingestion_runs;
   select count(*) into v_snapshots from public.izi_onchain_snapshots;
-  if v_runs <> 1 or v_snapshots <> 3 then
+  if v_runs <> 1 or v_snapshots <> 4 then
     raise exception 'IZI on-chain RLS isolation failed: runs %, snapshots %', v_runs, v_snapshots;
   end if;
   if (select count(*) from public.izi_onchain_snapshots where dataset = 'market_validation') <> 2 then
     raise exception 'DexPaprika + GeckoTerminal validation rows did not coexist in one run';
+  end if;
+  if (select count(*) from public.izi_onchain_snapshots where dataset = 'market_candidates') <> 2 then
+    raise exception 'DexScreener market and GeckoTerminal discovery rows did not coexist';
+  end if;
+  if (select count(distinct record_index) from public.izi_onchain_snapshots where dataset = 'market_candidates') <> 2 then
+    raise exception 'DexScreener and GeckoTerminal discovery record indexes collided';
   end if;
   if (select count(*) from public.izi_onchain_snapshots where dataset = 'market_candidates' and provider = 'geckoterminal' and record_index >= 100) <> 1 then
     raise exception 'GeckoTerminal new-pool discovery evidence did not coexist separately from DexScreener market rows';
