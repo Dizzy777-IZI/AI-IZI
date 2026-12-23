@@ -64,6 +64,7 @@ begin
                     url := 'https://uwbcujjekbxtieockjyd.supabase.co/functions/v1/gmgn-ingest-cron',
                     headers := jsonb_build_object(
                         'Content-Type', 'application/json',
+                        'apikey', 'sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP',
                         'x-izi-cron-token',
                         (select decrypted_secret from vault.decrypted_secrets where name = 'izi_gmgn_ingest_cron_token')
                     ),
