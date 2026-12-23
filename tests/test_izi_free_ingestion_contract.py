@@ -32,6 +32,8 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("Promise.allSettled", FN)
         self.assertIn("PAIR_DATA_UNAVAILABLE", FN)
         self.assertIn("discovery.errors.length === 0", FN)
+        self.assertIn("failed_primary", FN)
+        self.assertIn("partial_fallback_used", FN)
         self.assertIn("/tokens/v1/solana/", FN)
         self.assertNotIn("GMGN_API_KEY", FN)
         self.assertNotIn("openapi.gmgn.ai", FN)
