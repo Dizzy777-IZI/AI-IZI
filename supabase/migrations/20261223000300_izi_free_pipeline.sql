@@ -19,7 +19,7 @@ create table if not exists public.izi_onchain_snapshots (
   run_id uuid not null,
   event_key text not null check (event_key ~ '^[0-9a-f]{64}$'),
   chain text not null check (chain = 'solana'),
-  provider text not null check (provider in ('dexscreener', 'dexpaprika', 'helius', 'izi')),
+  provider text not null check (provider in ('dexscreener', 'dexpaprika', 'geckoterminal', 'helius', 'izi')),
   dataset text not null check (dataset in ('market_candidates', 'market_validation', 'largest_holders', 'wallet_activity', 'wallet_signals')),
   record_index integer not null check (record_index between 0 and 1000),
   observed_at_epoch_s bigint not null check (observed_at_epoch_s >= 0),
