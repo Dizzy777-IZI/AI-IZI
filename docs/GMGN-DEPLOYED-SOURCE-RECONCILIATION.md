@@ -88,3 +88,37 @@ Do not schedule ingestion until a valid GMGN Query API Key has been verified and
 - GMGN Skills client implementation: https://github.com/GMGNAI/gmgn-skills/blob/main/src/client/OpenApiClient.ts
 - Supabase function scheduling: https://supabase.com/docs/guides/functions/schedule-functions
 - Supabase pg_net: https://supabase.com/docs/guides/database/extensions/pg_net
+
+## Re-verification on current PR head — 23 December 2026
+
+This section supersedes any assumption that the earlier audit is still current. Read-only checks were repeated against the current PR head `e1655ff501d5352ae2421a4e080cd04ca37ebce8` and the live Supabase project.
+
+### GitHub evidence
+
+- PR #8 remains Open, Draft, and unmerged.
+- Current head: `e1655ff501d5352ae2421a4e080cd04ca37ebce8`.
+- Exact-head CI: `AI-IZI repository checks` passed all three jobs (`python-tests`, `deno-edge-function-check`, `windows-gmgn-encryption`).
+- Exact-head CI: `PROJECT IZI Windows PowerShell collector smoke test` passed `windows-powershell-smoke`.
+- The exact-head checks validate repository/CI behavior only; they do not prove the free ingestion pipeline is deployed or live.
+
+### Live Supabase inventory
+
+Read-only Supabase management and catalog queries returned:
+
+- Project `uwbcujjekbxtieockjyd` is `ACTIVE_HEALTHY`, region `ap-southeast-1`, PostgreSQL 17.
+- Applied migration ledger still contains the same 12 records listed in the table above.
+- Public schema contains 13 base tables. All 13 report RLS enabled.
+- Neither `izi_ingestion_runs` nor `izi_onchain_snapshots` exists in `public`.
+- Active Edge Functions are `izi-gmgn-console` v7, `gmgn-readonly` v13, `izi-market-free` v1, and `izi-owner-bootstrap` v2.
+- Neither `izi-free-ingest` nor `izi-provider-credentials` is deployed.
+- `supabase_vault` is installed. `pg_cron` and `pg_net` are not installed; the `cron` schema is absent.
+- No live scheduler job can therefore be considered active from this project state.
+
+### Current blocker and safe next step
+
+The free ingestion implementation remains repository-staged and CI-tested, but is not deployed. The production migration ledger contains 12 historical entries while the current PR branch contains only five SQL migration files; the first two have different timestamps from the corresponding applied records, and the ten remaining historical definitions are not present as source files on this branch.
+
+This is a migration-history reconciliation blocker, not a failing CI test. Do not apply the three new free-pipeline migrations to production, install extensions, deploy functions, create a cron job, reset the database, or fabricate historical migration files to make the ledger appear aligned.
+
+The next engineering task is to recover the exact missing historical migration definitions from trusted repository history/backups where possible, then compare their effects with the live PostgreSQL catalog. If exact historical source cannot be recovered, document the irrecoverable gap and design a reviewed, forward-only reconciliation path based on the actual live schema. No production mutation is authorized by this audit.
+
