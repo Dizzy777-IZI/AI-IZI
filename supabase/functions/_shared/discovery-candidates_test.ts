@@ -11,7 +11,7 @@ function candidates(prefix: string, count: number, source: string) {
 Deno.test("interleaves profile and boost feeds so neither source is starved", () => {
   const profiles = candidates("profile-", 8, "profile");
   const boosts = candidates("boost-", 8, "boost");
-  const actual = mergeDiscoveryCandidates(profiles, boosts, 6);
+  const actual = mergeDiscoveryCandidates([profiles, boosts], 6);
   assertEquals(actual.map((item) => item.token_address), [
     "profile-1", "boost-1", "profile-2", "boost-2", "profile-3", "boost-3",
   ]);
@@ -20,13 +20,13 @@ Deno.test("interleaves profile and boost feeds so neither source is starved", ()
 });
 
 Deno.test("merges source labels for duplicate tokens without consuming two candidate slots", () => {
-  const actual = mergeDiscoveryCandidates([
+  const actual = mergeDiscoveryCandidates([[
     { token_address: "shared", discovery_sources: ["profile"] },
     { token_address: "profile-2", discovery_sources: ["profile"] },
   ], [
     { token_address: "shared", discovery_sources: ["boost"] },
     { token_address: "boost-2", discovery_sources: ["boost"] },
-  ], 3);
+  ]], 3);
   assertEquals(actual.length, 3);
   assertEquals(actual[0], {
     token_address: "shared",
@@ -37,8 +37,8 @@ Deno.test("merges source labels for duplicate tokens without consuming two candi
 });
 
 Deno.test("handles empty feeds, duplicates, invalid addresses, and hard limits", () => {
-  assertEquals(mergeDiscoveryCandidates([], [], 12), []);
-  assertEquals(mergeDiscoveryCandidates([{ token_address: "" }], [], 12), []);
-  assertEquals(mergeDiscoveryCandidates(candidates("p", 20, "profile"), [], 4).length, 4);
-  assertThrows(() => mergeDiscoveryCandidates([], [], -1), RangeError, "DISCOVERY_CANDIDATE_LIMIT_INVALID");
+  assertEquals(mergeDiscoveryCandidates([], 12), []);
+  assertEquals(mergeDiscoveryCandidates([[{ token_address: "" }]], 12), []);
+  assertEquals(mergeDiscoveryCandidates([candidates("p", 20, "profile"), []], 4).length, 4);
+  assertThrows(() => mergeDiscoveryCandidates([], -1), RangeError, "DISCOVERY_CANDIDATE_LIMIT_INVALID");
 });
