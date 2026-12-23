@@ -34,6 +34,10 @@ begin
   if has_table_privilege('authenticated', 'public.gmgn_source_snapshots', 'INSERT') then
     raise exception 'authenticated role unexpectedly has INSERT on gmgn_source_snapshots';
   end if;
+  if has_table_privilege('anon', 'public.gmgn_ingestion_runs', 'SELECT') or
+     has_table_privilege('anon', 'public.gmgn_source_snapshots', 'SELECT') then
+    raise exception 'anon role unexpectedly has SELECT on GMGN ingestion tables';
+  end if;
   if not has_table_privilege('service_role', 'public.gmgn_source_snapshots', 'DELETE') then
     raise exception 'service_role lacks DELETE required for retention cleanup';
   end if;
