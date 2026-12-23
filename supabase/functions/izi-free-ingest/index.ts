@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
+import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -198,62 +199,6 @@ function pairAddressForMint(pair: JsonObject, mint: string): boolean {
   const quote = asObject(pair.quoteToken) ?? {};
   return base.address === mint || quote.address === mint;
 }
-function pairScore(pair: JsonObject): JsonObject {
-  const liquidity = toNumber(asObject(pair.liquidity)?.usd);
-  const volume = asObject(pair.volume) ?? {};
-  const transactions = asObject(pair.txns) ?? {};
-  const hour = asObject(transactions.h1) ?? {};
-  const buys = toNumber(hour.buys);
-  const sells = toNumber(hour.sells);
-  const volume1h = toNumber(volume.h1);
-  const volume24h = toNumber(volume.h24);
-  const created = toNumber(pair.pairCreatedAt);
-  const ageMinutes = created > 0 ? Math.max(0, (Date.now() - created) / 60_000) : null;
-  const buyRatio = buys + sells > 0 ? buys / (buys + sells) : 0.5;
-  const liquidityScore = Math.max(0, Math.min(30, Math.log10(liquidity + 1) * 5));
-  const volumeScore = Math.max(0, Math.min(25, Math.log10(volume1h + 1) * 6));
-  const flowScore = Math.max(0, Math.min(20, buyRatio * 20));
-  const ageScore = ageMinutes === null ? 0 : Math.max(0, 15 - Math.abs(ageMinutes - 60) / 60);
-  const score = Math.round(Math.min(100, liquidityScore + volumeScore + flowScore + ageScore));
-  const reasons: string[] = [];
-  if (liquidity < 10_000) reasons.push("liquidity_below_10k");
-  if (volume1h < 1_000) reasons.push("hourly_volume_below_1k");
-  if (buys + sells < 5) reasons.push("limited_hourly_trade_sample");
-  if (ageMinutes !== null && ageMinutes < 5) reasons.push("very_new_pool_high_uncertainty");
-  return {
-    score,
-    status: liquidity >= 10_000 && volume1h >= 1_000 && buys + sells >= 5 ? "WATCH" : "INCOMPLETE",
-    reasons,
-    formula_version: "izi_market_v1",
-  };
-}
-function extractPairData(pair: JsonObject, mint: string): JsonObject {
-  const base = asObject(pair.baseToken) ?? {};
-  const quote = asObject(pair.quoteToken) ?? {};
-  const token = base.address === mint ? base : quote.address === mint ? quote : {};
-  const volume = asObject(pair.volume) ?? {};
-  const txns = asObject(pair.txns) ?? {};
-  const hour = asObject(txns.h1) ?? {};
-  const change = asObject(pair.priceChange) ?? {};
-  const liquidity = asObject(pair.liquidity) ?? {};
-  return {
-    token_address: mint,
-    token_name: String(token.name ?? "").slice(0, 80),
-    token_symbol: String(token.symbol ?? "").slice(0, 24),
-    dex_id: String(pair.dexId ?? "").slice(0, 40),
-    pair_address: String(pair.pairAddress ?? "").slice(0, 80),
-    price_usd: pair.priceUsd ?? null,
-    liquidity_usd: toNumber(liquidity.usd),
-    volume_h1_usd: toNumber(volume.h1),
-    volume_h24_usd: toNumber(volume.h24),
-    buys_h1: toNumber(hour.buys),
-    sells_h1: toNumber(hour.sells),
-    price_change_h1_pct: toNumber(change.h1),
-    pair_created_at_ms: toNumber(pair.pairCreatedAt),
-    market_cap_usd: toNumber(pair.marketCap),
-    fdv_usd: toNumber(pair.fdv),
-  };
-}
 async function discoverCandidates(): Promise<JsonObject[]> {
   const [profilePayload, boostPayload] = await Promise.all([
     fetchJson(DEX_BASE + "/token-profiles/latest/v1"),
@@ -298,8 +243,8 @@ async function discoverCandidates(): Promise<JsonObject[]> {
       });
       continue;
     }
-    const market = extractPairData(pair, mint);
-    const screening = pairScore(pair);
+    const market = normalizeDexScreenerPair(pair, mint);
+    const screening = scoreDexScreenerPair(pair);
     result.push({
       token_address: mint,
       discovery_sources: candidate.discovery_sources,
