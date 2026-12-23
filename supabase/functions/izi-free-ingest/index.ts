@@ -732,8 +732,12 @@ Deno.serve(async (req: Request) => {
     const paprikaCount = await insertSnapshots(
       ownerId, runId, "dexpaprika", "market_validation", paprikaRows, observedAt,
     );
+    // The schema's unique key is (owner_id, run_id, dataset, record_index).
+    // Reserve indices 0-1 for DexPaprika and 2-3 for GeckoTerminal so mixed
+    // primary/fallback results cannot collide inside one ingestion run.
     const geckoCount = await insertSnapshots(
       ownerId, runId, "geckoterminal", "market_validation", geckoRows, observedAt,
+      MAX_CROSSCHECK_CANDIDATES,
     );
     results.push({
       dataset: "market_validation",
