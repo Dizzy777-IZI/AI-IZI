@@ -87,7 +87,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
 
     def test_retention_is_owner_scoped_and_runs_before_providers(self):
         cleanup = FN.index("await cleanupExpired(ownerId);")
-        discover = FN.index("candidates = await discoverCandidates();")
+        discover = FN.index("await discoverCandidates();")
         self.assertLess(cleanup, discover)
         self.assertIn('owner_id: "eq." + ownerId', FN)
 
