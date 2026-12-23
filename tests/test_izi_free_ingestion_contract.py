@@ -140,9 +140,14 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("tokenTransfer: { mint }", FN)
         self.assertIn("isHeliusAccessBlocked(error)", FN)
         self.assertIn('^HELIUS_HTTP_(401|402|403|429)_RPC_', PROVIDER_ERRORS)
-        self.assertIn("HELIUS_HTTP_401_RPC_-32001", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
-        self.assertIn("HELIUS_HTTP_403_RPC_-32001", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
-        self.assertIn("HELIUS_HTTP_429_RPC_-32005", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
+        provider_error_tests = (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8")
+        for status in (
+            "HELIUS_HTTP_401_RPC_-32001",
+            "HELIUS_HTTP_402_RPC_unknown",
+            "HELIUS_HTTP_403_RPC_-32001",
+            "HELIUS_HTTP_429_RPC_-32005",
+        ):
+            self.assertIn(status, provider_error_tests)
 
     def test_izi_heuristics_are_not_misrepresented_as_gmgn_labels(self):
         self.assertIn("early_entry_candidate", FN)
