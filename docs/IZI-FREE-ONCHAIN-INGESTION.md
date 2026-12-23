@@ -51,7 +51,7 @@ Snapshot retention is 14 days; run summaries are retained for 90 days. Cleanup i
 
 ## Security
 
-- The Helius API key is supplied as a query parameter to Helius RPC. Provider errors are sanitized before they are stored or returned: HTTP/RPC codes and bounded transport categories are retained, while raw fetch exceptions (which may include the request URL) are never propagated. Credential verification applies the same rule.
+- The Helius API key is supplied as a query parameter to Helius RPC. Non-2xx HTTP status is classified before reading the response body; error bodies (including HTML or untrusted diagnostics) are cancelled and never stored. HTTP/RPC codes and bounded transport categories are retained, while raw fetch exceptions (which may include the request URL) are never propagated. HTTP 401/402/403/429 stop remaining wallet calls for that run. Credential verification applies the same sanitization rule.
 - DexPaprika/GeckoTerminal fallback reasons are reduced to safe provider codes; raw exception messages are not stored.
 
 
