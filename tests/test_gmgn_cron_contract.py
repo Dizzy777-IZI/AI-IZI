@@ -32,6 +32,8 @@ class GmgnCronContractTests(unittest.TestCase):
         for route in ("/v1/trade/swap", "/v1/trade/strategy/create", "/v1/trade/strategy/cancel"):
             self.assertNotIn(route, FN)
         self.assertIn("GMGN_HTTP_429", FN)
+        self.assertIn("upstreamIpBlocked", FN)
+        self.assertIn("upstreamKeyInvalid", FN)
 
     def test_api_key_is_sent_only_as_header(self):
         self.assertIn('"X-APIKEY": apiKey', FN)
@@ -69,6 +71,7 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("idx_gmgn_source_snapshots_received_at", DDL)
         self.assertIn("idx_gmgn_ingestion_runs_finished_at", DDL)
         self.assertIn("await cleanupExpiredData(ownerId);", FN)
+        self.assertIn('owner_id: "eq." + ownerId', FN)
         self.assertIn('owner_id: "eq." + ownerId', FN)
         self.assertIn('"GMGN_HTTP_429"', FN)
         self.assertIn("GMGN_HTTP_429", FN)
