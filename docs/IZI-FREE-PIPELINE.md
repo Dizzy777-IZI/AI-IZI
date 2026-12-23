@@ -7,10 +7,10 @@
 | Provider | Purpose | Authentication |
 |---|---|---|
 | DexScreener | Candidate discovery from latest token profiles/boosts and pair metrics | Public API; no key |
-| DexPaprika | Independent cross-check of price, FDV, liquidity, 1h/24h volume and buy/sell counts | Keyless API; no account/card |
+| DexPaprika | Independent cross-check of price, FDV, liquidity, 1h/24h volume and buy/sell counts | Keyless API; no account/card |\n| GeckoTerminal | Secondary market-data fallback when DexPaprika keyless endpoint is rate-limited or unavailable | Public API; no key, about 10 calls/minute |
 | Helius | Optional on-chain holder aggregation and wallet transaction history | Optional Free-plan API key stored in Supabase Vault |
 
-DexScreener and DexPaprika are independent market-data sources, not GMGN. They do not expose GMGN's proprietary wallet labels. PROJECT IZI stores source/provider provenance independently and never renames these feeds as Smart Money, KOL, Sniper, Insider, or Bundled.
+DexScreener, DexPaprika and GeckoTerminal are independent market-data sources, not GMGN. GeckoTerminal is only called as a fallback for the same at-most-two candidates when DexPaprika fails; it is not called on every run. They do not expose GMGN's proprietary wallet labels. PROJECT IZI stores source/provider provenance independently and never renames these feeds as Smart Money, KOL, Sniper, Insider, or Bundled.
 
 ## DexPaprika keyless budget
 
@@ -21,7 +21,7 @@ With an optional free API key, DexPaprika currently advertises 100K credits/mont
 ## Data handling
 
 - DexScreener supplies token profiles, boosted token candidates, pair liquidity, price, market cap/FDV, volume and one-hour buy/sell counts.
-- DexPaprika token details supplies values under `summary`: `price_usd`, `liquidity_usd`, `fdv`, plus `1h` and `24h` aggregates. Missing metrics are saved as `null` and listed in `missing_fields`; the pipeline never turns a missing value into zero. The worker explicitly compares DexPaprika's token-level price with DexScreener's selected highest-liquidity pair price: CLOSE (≤5% difference), CHECK (5–20%), DIVERGENT (>20%), or NOT_COMPARABLE. These are IZI review bands, not trade signals; the source prices remain separate and are never averaged. Liquidity and volume are retained independently because DexPaprika token-level aggregation can cover more pools than the one selected DexScreener pair.
+- GeckoTerminal is a secondary fallback. Its public token endpoint exposes fields under `data.attributes` such as `price_usd`, `fdv_usd`, `total_reserve_in_usd` and `volume_usd.h24`. Missing metrics are stored as `null`. Its API is Beta and subject to changes, so it is never treated as the primary source.\n- DexPaprika token details supplies values under `summary`: `price_usd`, `liquidity_usd`, `fdv`, plus `1h` and `24h` aggregates. Missing metrics are saved as `null` and listed in `missing_fields`; the pipeline never turns a missing value into zero. The worker explicitly compares DexPaprika's token-level price with DexScreener's selected highest-liquidity pair price: CLOSE (≤5% difference), CHECK (5–20%), DIVERGENT (>20%), or NOT_COMPARABLE. These are IZI review bands, not trade signals; the source prices remain separate and are never averaged. Liquidity and volume are retained independently because DexPaprika token-level aggregation can cover more pools than the one selected DexScreener pair.
 - Each provider's records are stored as separate snapshots with provider attribution and capture timestamps.
 - Contract safety remains `NOT_CHECKED` unless a dedicated security evidence source is added and tested.
 - DEX metadata (names, symbols, descriptions and social links) is untrusted display data. It must never be treated as an instruction to an AI agent.
