@@ -99,6 +99,20 @@ jobs:
           PYTHONPATH: .ci/solana-journal/src:src
         run: python tests/integration_solana_paper_bridge.py
 
+  deno-edge-function-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - name: Type-check deployed GMGN gateway and staged cron worker
+        run: |
+          deno check supabase/functions/gmgn-readonly/index.ts
+          deno check supabase/functions/gmgn-ingest-cron/index.ts
+
   windows-gmgn-encryption:
     runs-on: windows-latest
     timeout-minutes: 10
