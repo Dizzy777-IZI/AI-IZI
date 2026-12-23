@@ -51,6 +51,7 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("for select to authenticated", DDL.lower())
         self.assertIn("grant select on public.gmgn_source_snapshots to authenticated", DDL.lower())
         self.assertNotIn("grant insert on public.gmgn_source_snapshots to authenticated", DDL.lower())
+        self.assertIn("revoke all on public.gmgn_source_snapshots from public, anon, authenticated", DDL.lower())
 
     def test_scheduler_uses_vault_and_30_minute_cron(self):
         self.assertIn("vault.create_secret", CRON_DDL)
