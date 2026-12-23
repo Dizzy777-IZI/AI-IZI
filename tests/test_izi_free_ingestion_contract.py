@@ -25,6 +25,14 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("awaiting_free_helius_key", FN)
         self.assertIn('contract_security: "NOT_CHECKED"', FN)
 
+    def test_vault_migration_is_covered_by_ci_round_trip_and_permissions(self):
+        smoke = (ROOT / "supabase/tests/helius_vault_smoke.sql").read_text(encoding="utf-8")
+        self.assertIn("izi_set_helius_api_key", smoke)
+        self.assertIn("izi_get_helius_api_key", smoke)
+        self.assertIn("service_role", smoke)
+        self.assertIn("anon can execute Helius key setter", smoke)
+        self.assertIn("authenticated can execute Helius key getter", smoke)
+
     def test_helius_key_is_optional_verified_and_vault_scoped(self):
         self.assertIn("izi_get_helius_api_key", FN)
         self.assertIn("izi_get_helius_api_key", CREDENTIALS)
