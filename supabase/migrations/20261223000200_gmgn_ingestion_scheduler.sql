@@ -58,7 +58,7 @@ begin
     if not exists (select 1 from cron.job where jobname = 'izi-gmgn-ingest-15m') then
         perform cron.schedule(
             'izi-gmgn-ingest-15m',
-            '*/15 * * * *',
+            '*/30 * * * *',
             $job$
                 select net.http_post(
                     url := 'https://uwbcujjekbxtieockjyd.supabase.co/functions/v1/gmgn-ingest-cron',
