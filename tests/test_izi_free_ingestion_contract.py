@@ -52,6 +52,13 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("anon can execute Helius key setter", smoke)
         self.assertIn("authenticated can execute Helius key getter", smoke)
 
+    def test_helius_errors_never_leak_request_urls_or_credentials(self):
+        self.assertIn("heliusErrorCode(error)", FN)
+        self.assertIn("heliusCredentialErrorCode(error)", CREDENTIALS)
+        self.assertIn("HELIUS_REQUEST_FAILED", (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8"))
+        self.assertIn("api-key=secret-value", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
+        self.assertNotIn("error_code: message.slice(0, 100)", FN)
+
     def test_helius_key_is_optional_verified_and_vault_scoped(self):
         self.assertIn("izi_get_helius_api_key", FN)
         self.assertIn("izi_get_helius_api_key", CREDENTIALS)
