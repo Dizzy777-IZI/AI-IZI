@@ -19,6 +19,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertNotIn("GMGN_API_KEY", FN)
         self.assertNotIn("openapi.gmgn.ai", FN)
         self.assertIn("awaiting_free_helius_key", FN)
+        self.assertIn('contract_security: "NOT_CHECKED"', FN)
 
     def test_helius_key_is_optional_verified_and_vault_scoped(self):
         self.assertIn("izi_get_helius_api_key", FN)
@@ -36,6 +37,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("getTokenSupply", FN)
         self.assertIn("getTransactionsForAddress", FN)
         self.assertIn("tokenTransfer: { mint }", FN)
+        self.assertIn("/HELIUS_HTTP_(401|403|429)/", FN)
 
     def test_izi_heuristics_are_not_misrepresented_as_gmgn_labels(self):
         self.assertIn("early_entry_candidate", FN)
