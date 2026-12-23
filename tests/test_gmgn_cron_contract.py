@@ -57,6 +57,8 @@ class GmgnCronContractTests(unittest.TestCase):
         self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
         self.assertIn("const RUN_RETENTION_DAYS = 90;", FN)
         self.assertIn("const MAX_RECORD_BYTES = 8_192;", FN)
+        self.assertIn("idx_gmgn_source_snapshots_received_at", DDL)
+        self.assertIn("idx_gmgn_ingestion_runs_finished_at", DDL)
         self.assertIn("await cleanupExpiredData();", FN)
         self.assertNotIn("gmgn_token_intelligence_snapshots", FN)
 
