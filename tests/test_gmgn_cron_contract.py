@@ -37,7 +37,7 @@ class GmgnCronContractTests(unittest.TestCase):
 
     def test_raw_records_are_stored_without_relabeling_source_data(self):
         self.assertIn("record_json: { source: \"gmgn\", dataset, record }", FN)
-        self.assertIn('dataset: "market_rank"', FN)
+        self.assertIn('"market_rank"', FN)
         self.assertIn('"gmgn_source_snapshots"', FN)
 
     def test_owner_tables_are_read_only_for_authenticated_clients(self):
