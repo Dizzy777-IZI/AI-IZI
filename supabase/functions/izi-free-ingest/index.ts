@@ -732,9 +732,15 @@ Deno.serve(async (req: Request) => {
     results.push({
       dataset: "market_validation",
       provider: "dexpaprika",
-      ok: true,
+      ok: paprikaRows.length === crossCheckCandidates.length,
+      status: geckoRows.length > 0
+        ? (paprikaRows.length > 0 ? "partial_fallback_used" : "fallback_used")
+        : "succeeded",
+      attempted: crossCheckCandidates.length,
       rows: paprikaCount,
-      note: "Keyless independent market-data cross-check; not a GMGN smart-wallet label source",
+      fallback_rows: geckoCount,
+      failed_primary: Math.max(0, crossCheckCandidates.length - paprikaRows.length),
+      note: "Primary keyless cross-check only; fallback results are separately attributed to GeckoTerminal.",
     });
     if (geckoCount > 0) results.push({
       dataset: "market_validation_fallback",
