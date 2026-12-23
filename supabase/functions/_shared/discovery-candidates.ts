@@ -1,0 +1,41 @@
+export type JsonObject = Record<string, unknown>;
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.length > 0)
+    : [];
+}
+
+export function mergeDiscoveryCandidates(
+  profiles: JsonObject[],
+  boosts: JsonObject[],
+  limit: number,
+): JsonObject[] {
+  if (!Number.isSafeInteger(limit) || limit < 0) {
+    throw new RangeError("DISCOVERY_CANDIDATE_LIMIT_INVALID");
+  }
+  if (limit === 0) return [];
+
+  const merged = new Map<string, JsonObject>();
+  const maxLength = Math.max(profiles.length, boosts.length);
+  for (let index = 0; index < maxLength && merged.size < limit; index += 1) {
+    for (const candidate of [profiles[index], boosts[index]]) {
+      if (!candidate || merged.size >= limit) continue;
+      const address = typeof candidate.token_address === "string"
+        ? candidate.token_address.trim()
+        : "";
+      if (!address || address.length > 128) continue;
+
+      const current = merged.get(address) ?? {
+        token_address: address,
+        discovery_sources: [],
+      };
+      const sources = asStringArray(current.discovery_sources);
+      for (const source of asStringArray(candidate.discovery_sources)) {
+        if (!sources.includes(source)) sources.push(source);
+      }
+      merged.set(address, { token_address: address, discovery_sources: sources });
+    }
+  }
+  return Array.from(merged.values());
+}
