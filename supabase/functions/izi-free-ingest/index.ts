@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
+import { aggregateLargestOwners, transactionTokenDelta } from "../_shared/helius.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -394,59 +395,6 @@ async function heliusRpcArray(apiKey: string, method: string, params: unknown[])
     { jsonrpc: "2.0", id: "izi", method, params } as JsonObject,
   );
 }
-function rawAmount(value: unknown): bigint {
-  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
-  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);
-  return 0n;
-}
-function findTokenAccountInfo(account: JsonObject): JsonObject {
-  const data = asObject(account.data);
-  if (!data) return {};
-  const parsed = asObject(data.parsed);
-  return asObject(parsed?.info) ?? {};
-}
-function aggregateLargestOwners(
-  largest: JsonObject[],
-  accountValues: unknown[],
-): JsonObject[] {
-  const byOwner = new Map<string, { amount: bigint; accounts: string[] }>();
-  for (let index = 0; index < largest.length; index += 1) {
-    const largestRow = largest[index];
-    const account = asObject(accountValues[index]);
-    if (!account) continue;
-    const info = findTokenAccountInfo(account);
-    const owner = String(info.owner ?? "");
-    const amount = rawAmount(asObject(info.tokenAmount)?.amount ?? largestRow.amount);
-    const address = String(largestRow.address ?? "");
-    if (!owner || !address || amount <= 0n) continue;
-    const current = byOwner.get(owner) ?? { amount: 0n, accounts: [] };
-    current.amount += amount;
-    current.accounts.push(address);
-    byOwner.set(owner, current);
-  }
-  return Array.from(byOwner.entries())
-    .map(([owner, value]) => ({ owner, raw_amount: value.amount.toString(), token_accounts: value.accounts }))
-    .sort((a, b) => {
-      const left = BigInt(String(a.raw_amount));
-      const right = BigInt(String(b.raw_amount));
-      return left === right ? 0 : left > right ? -1 : 1;
-    });
-}
-function sumTokenBalances(rows: unknown[], owner: string, mint: string): bigint {
-  if (!Array.isArray(rows)) return 0n;
-  return rows.reduce<bigint>((sum, row) => {
-    const item = asObject(row) ?? {};
-    if (item.mint !== mint || item.owner !== owner) return sum;
-    const tokenAmount = asObject(item.uiTokenAmount) ?? {};
-    return sum + rawAmount(tokenAmount.amount);
-  }, 0n);
-}
-function transactionTokenDelta(tx: JsonObject, owner: string, mint: string): bigint {
-  const meta = asObject(tx.meta) ?? {};
-  const pre = sumTokenBalances(meta.preTokenBalances as unknown[], owner, mint);
-  const post = sumTokenBalances(meta.postTokenBalances as unknown[], owner, mint);
-  return post - pre;
-}
 function transactionTime(tx: JsonObject): number | null {
   const time = toNumber(tx.blockTime);
   return time > 0 ? time : null;
@@ -503,14 +451,23 @@ async function analyzeCandidate(
   }
 
   await throttle();
-  const accountAddresses = largest.map((x) => String(x.address ?? "")).filter(Boolean);
+  const largestWithAddress = largest.filter((row) =>
+    typeof row.address === "string" && row.address.trim().length > 0
+  );
+  if (largestWithAddress.length === 0) {
+    return { holders: [], wallets: [], summary: { token_address: mint, status: "NO_VALID_TOKEN_ACCOUNTS" } };
+  }
+  const accountAddresses = largestWithAddress.map((row) => String(row.address).trim());
   const multipleResult = await heliusRpcArray(apiKey, "getMultipleAccounts", [
     accountAddresses,
     { encoding: "jsonParsed", commitment: "finalized" },
   ]);
   const accountValues = Array.isArray(multipleResult.value) ? multipleResult.value : [];
+  if (accountValues.length !== accountAddresses.length) {
+    throw new Error("HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH");
+  }
 
-  const owners = aggregateLargestOwners(largest, accountValues);
+  const owners = aggregateLargestOwners(largestWithAddress, accountValues);
   await throttle();
   const supplyResult = await heliusRpcArray(apiKey, "getTokenSupply", [mint, { commitment: "finalized" }]);
   const supplyValue = asObject(supplyResult.value) ?? {};
