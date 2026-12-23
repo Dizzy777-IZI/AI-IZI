@@ -20,6 +20,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn('Accept: "application/json;version=20230203"', FN)
         self.assertIn("fallback_error", FN)
         self.assertIn("failed_fallbacks", FN)
+        self.assertIn("MAX_CROSSCHECK_CANDIDATES,\n    );", FN)
         self.assertIn('"market_validation"', FN)
         self.assertIn("dexpaprika", DDL)
         self.assertIn("geckoterminal", FN)
