@@ -17,6 +17,19 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("market discovery failure with no candidates as failed", status_tests)
         self.assertIn("partial discovery with usable candidates as partial", status_tests)
 
+    def test_deployed_market_proxy_security_hardening_is_staged(self):
+        legacy_proxy = (ROOT / "supabase/functions/izi-market-free/index.ts").read_text(encoding="utf-8")
+        security = (ROOT / "supabase/functions/_shared/market-proxy-security.ts").read_text(encoding="utf-8")
+        self.assertIn("readBoundedRequestText(req, MAX_REQUEST_BYTES)", legacy_proxy)
+        self.assertIn("readBoundedText(upstream, MAX_RESPONSE_BYTES)", legacy_proxy)
+        self.assertIn("REQUEST_TIMEOUT_MS", legacy_proxy)
+        self.assertIn("clearTimeout(timeout)", legacy_proxy)
+        self.assertNotIn('"Access-Control-Allow-Origin": "*"', legacy_proxy)
+        self.assertNotIn("await upstream.text()", legacy_proxy)
+        self.assertNotIn("await req.json()", legacy_proxy)
+        self.assertIn("ALLOWED_MARKET_PROXY_ORIGINS", security)
+        self.assertIn("REQUEST_BODY_TOO_LARGE", security)
+
     def test_market_ingestion_has_no_gmgn_key_dependency(self):
         self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
         self.assertIn("normalizeDexScreenerPair", FN)
