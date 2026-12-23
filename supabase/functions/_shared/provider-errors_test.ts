@@ -1,10 +1,13 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { providerErrorCode } from "./provider-errors.ts";
 
-Deno.test("preserves exact upstream HTTP status codes for provider diagnostics", () => {
-  assertEquals(providerErrorCode(new Error("UPSTREAM_HTTP_400")), "UPSTREAM_HTTP_400");
-  assertEquals(providerErrorCode(new Error("UPSTREAM_HTTP_429")), "UPSTREAM_HTTP_429");
-  assertEquals(providerErrorCode(new Error("UPSTREAM_HTTP_503")), "UPSTREAM_HTTP_503");
+Deno.test("preserves upstream 4xx and 5xx status codes for safe fallback diagnostics", () => {
+  for (const status of [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]) {
+    assertEquals(
+      providerErrorCode(new Error("UPSTREAM_HTTP_" + status)),
+      "UPSTREAM_HTTP_" + status,
+    );
+  }
 });
 
 Deno.test("preserves bounded transport failure codes", () => {
