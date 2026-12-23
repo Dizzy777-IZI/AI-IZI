@@ -26,11 +26,15 @@ The staged job queries three endpoints, sequentially:
 - GET /v1/user/kol
 - GET /v1/market/rank with Solana 1h volume-descending and not_wash_trading filter.
 
-The worker waits at least 750 ms between calls. This is a conservative throttle, not a claim about GMGN's published account quota. API responses are validated for success envelopes, bounded to 2 MB, and limited to 12 raw rows per feed. Each serialized record is capped at 8 KiB; an oversized record fails that dataset rather than silently truncating source evidence. The schedule runs every 30 minutes. Source snapshots are retained for 14 days and run summaries for 90 days; expired data is removed at the start of each successful worker invocation. If cleanup fails, ingestion stops rather than growing the database without a retention guarantee. Source JSON is retained so labels and original upstream fields are not replaced by DEX Screener labels or inferred classifications.
+The worker waits at least 1,250 ms between all GMGN calls. The official GMGN token skill documents a Free-tier rate/capacity of 5/5, while token-holder queries carry weight 5; the 1.25-second gap conservatively stays below one weighted holder request per second. A 429 response stops the remaining calls immediately; no retry loop is used. API responses are validated for success envelopes, bounded to 2 MB, and limited to 12 raw rows per main feed. Each serialized record is capped at 4 KiB; an oversized record fails that dataset rather than silently truncating source evidence. The schedule runs every 30 minutes. Source snapshots are retained for 14 days and run summaries for 90 days; expired data is removed at the start of each worker invocation. If cleanup fails, ingestion stops rather than growing the database without a retention guarantee. Source JSON is retained so labels and original upstream fields are not replaced by DEX Screener labels or inferred classifications.
 
-The worker writes one owner-scoped run row with success / partial / failed status; each original source row with its dataset name; and raw source records only. Scheduled collection deliberately avoids duplicating market-rank records into the existing token-intelligence table; this keeps the Free database footprint smaller while preserving all fetched GMGN labels and fields in the source-snapshot table.
+The worker writes one owner-scoped run row with success / partial / failed status; each original main-feed row; and token-holder snapshots for the two highest-ranked market candidates using all five official GMGN wallet tags: smart_degen (Smart Money), renowned (KOL), sniper, rat_trader (insider) and bundler. Each tag query stores up to three original holder records, with the source token address and requested tag attached as metadata. This makes the Sniper, Insider and Bundled labels discoverable without synthesizing labels or copying market-rank data into a second table. Scheduled collection deliberately avoids duplicating market-rank records into the existing token-intelligence table.
 
 It does not rewrite Smart Money/KOL wallet lists into trade records. Existing trade observation tables are reserved for records that actually describe trades. No private signing key, swap, order, strategy write or trading route is used.
+
+## Free-tier storage budget
+
+At the configured maximum, each cycle stores up to 36 main-feed records plus 30 tagged-holder records. With 48 cycles/day and 14-day snapshot retention, this is at most 44,352 source rows. The 4 KiB per-record cap bounds serialized source payloads to about 173 MiB over the retention window, before PostgreSQL row/index overhead. The live project database was 12 MB when measured. Supabase Free currently includes a 500 MB database-size quota; the retention cap, record cap and per-cycle query cap are designed to leave room for database overhead and the existing journals. Actual database size must still be monitored; this is a usage budget, not a promise that every possible JSON shape fits indefinitely.
 
 ## Scheduler authentication and secret handling
 
@@ -69,3 +73,4 @@ The generic PostgreSQL schema/RLS and offline contract tests are part of GitHub 
 - Supabase scheduling: https://supabase.com/docs/guides/functions/schedule-functions
 - Supabase pg_net: https://supabase.com/docs/guides/database/extensions/pg_net
 - Supabase Cron: https://supabase.com/docs/guides/cron
+- GMGN token and wallet tags: https://github.com/GMGNAI/gmgn-skills/blob/main/skills/gmgn-token/SKILL.md
