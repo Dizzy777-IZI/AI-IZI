@@ -23,9 +23,9 @@ Helius currently lists its Free tier at $0/month with 1 million credits and 10 R
 
 ## Workflow
 
-1. Fetch latest DEX Screener profiles and boosted-token candidates for Solana.
+1. Fetch latest DEX Screener profiles and boosted-token candidates for Solana independently. If one feed is unavailable, continue with the other and record a partial discovery run.
 2. Deduplicate addresses, cap the set at 12, and retrieve pair data in one batched request.
-3. Calculate a transparent IZI market score using liquidity, one-hour volume, buy/sell counts and pool age. Results are WATCH or INCOMPLETE, not buy/sell signals. Every result also states contract_security = NOT_CHECKED; this worker does not conduct honeypot, mint/freeze authority, tax or rug-pull security checks.
+3. Calculate the deterministic `izi_market_v2` score using liquidity, one-hour volume, buy/sell counts and pool age. Missing values remain null. A candidate can be WATCH only when a positive price, liquidity, 1h volume, and both 1h buy/sell counts are present and thresholds pass. Results are WATCH or INCOMPLETE, not buy/sell signals. Every result also states contract_security = NOT_CHECKED; this worker does not conduct honeypot, mint/freeze authority, tax or rug-pull security checks.
 4. If no Helius Free API key is configured, save the market snapshots and mark wallet analysis as awaiting the optional key. Market collection does not stop.
 5. If a key exists, inspect the two highest-scoring WATCH candidates using getTokenLargestAccounts, getMultipleAccounts and getTokenSupply.
 6. For up to three largest holder wallets per token, request up to 50 full token-filtered transactions in chronological order and measure only the returned evidence window.
