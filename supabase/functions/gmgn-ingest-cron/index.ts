@@ -11,10 +11,13 @@ const DATASETS = [
 ] as const;
 const CHAIN = "sol";
 const MAX_RECORDS = 12;
-const MIN_REQUEST_GAP_MS = 750;
+const MAX_HOLDER_CANDIDATES = 2;
+const TAGGED_HOLDER_LIMIT = 3;
+const WALLET_TAGS = ["smart_degen", "renowned", "sniper", "rat_trader", "bundler"] as const;
+const MIN_REQUEST_GAP_MS = 1_250;
 const SOURCE_RETENTION_DAYS = 14;
 const RUN_RETENTION_DAYS = 90;
-const MAX_RECORD_BYTES = 8_192;
+const MAX_RECORD_BYTES = 4_096;
 
 function asObject(value: unknown): JsonObject | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -159,7 +162,10 @@ async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
   const timestamp = Math.floor(Date.now() / 1000);
   const query = new URLSearchParams();
   query.set("chain", CHAIN);
-  query.set("limit", String(MAX_RECORDS));
+  query.set("limit", String(extra.limit ?? MAX_RECORDS));
+  for (const [key, value] of Object.entries(extra)) {
+    if (value !== undefined && value !== null) query.set(key, String(value));
+  }
   if (path === "/v1/market/rank") {
     query.set("interval", "1h");
     query.set("order_by", "volume");
@@ -170,7 +176,7 @@ async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
   query.set("client_id", crypto.randomUUID());
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await fetch(GMGN_BASE + path + "?" + query.toString(), {
       method: "GET",
@@ -185,7 +191,10 @@ async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
     if (raw.length > 2_000_000) throw new Error("GMGN_RESPONSE_TOO_LARGE");
     let envelope: JsonObject | null = null;
     try { envelope = asObject(JSON.parse(raw)); } catch { envelope = null; }
-    if (!response.ok) throw new Error("GMGN_HTTP_" + response.status + "_CODE_" + String(envelope?.code ?? "unknown"));
+    if (!response.ok) {
+      const reset = envelope?.reset_at ?? response.headers.get("X-RateLimit-Reset") ?? "unknown";
+      throw new Error("GMGN_HTTP_" + response.status + "_CODE_" + String(envelope?.code ?? "unknown") + "_RESET_" + String(reset));
+    }
     if (!envelope || !(envelope.code === 0 || envelope.code === "0")) {
       throw new Error("GMGN_RESPONSE_NOT_SUCCESS_CODE_" + String(envelope?.code ?? "unknown"));
     }
@@ -230,6 +239,49 @@ async function storeDataset(
 
   await restWrite("gmgn_source_snapshots", snapshots);
   return snapshots.length;
+}
+
+async function storeTaggedHolders(
+  ownerId: string,
+  runId: string,
+  token: string,
+  tag: typeof WALLET_TAGS[number],
+  data: unknown,
+  observedAt: number,
+  firstRecordIndex: number,
+): Promise<number> {
+  const records = rowsFromData(data)
+    .filter((record) => Object.keys(record).length > 0)
+    .slice(0, TAGGED_HOLDER_LIMIT);
+  const rows: JsonObject[] = [];
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    const serialized = JSON.stringify(record);
+    if (new TextEncoder().encode(serialized).length > MAX_RECORD_BYTES) {
+      throw new Error("GMGN_HOLDER_RECORD_TOO_LARGE_" + tag);
+    }
+    const eventKey = await sha256Hex([
+      ownerId, runId, token, tag, String(index), serialized,
+    ].join("|"));
+    rows.push({
+      owner_id: ownerId,
+      run_id: runId,
+      event_key: eventKey,
+      chain: CHAIN,
+      dataset: "tagged_holders",
+      record_index: firstRecordIndex + index,
+      observed_at_epoch_s: observedAt,
+      record_json: {
+        source: "gmgn",
+        dataset: "tagged_holders",
+        token_address: token,
+        wallet_tag: tag,
+        record,
+      },
+    });
+  }
+  await restWrite("gmgn_source_snapshots", rows);
+  return rows.length;
 }
 
 function json(body: JsonObject, status = 200): Response {
@@ -296,23 +348,80 @@ Deno.serve(async (req: Request) => {
 
   const results: JsonObject[] = [];
   let lastRequestAt = 0;
-  for (const dataset of DATASETS) {
+  let upstreamBlocked = false;
+  const marketRows: JsonObject[] = [];
+  const queryGmgn = async (path: string, params: JsonObject = {}): Promise<unknown> => {
     const waitMs = Math.max(0, MIN_REQUEST_GAP_MS - (Date.now() - lastRequestAt));
     if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    lastRequestAt = Date.now();
     try {
-      const data = await gmgnGet(dataset.path, apiKey);
+      return await gmgnGet(path, apiKey, params);
+    } finally {
+      lastRequestAt = Date.now();
+    }
+  };
+
+  for (const dataset of DATASETS) {
+    try {
+      const data = await queryGmgn(dataset.path, dataset.name === "market_rank" ? { limit: MAX_RECORDS } : { limit: MAX_RECORDS });
       const rowCount = await storeDataset(ownerId, runId, dataset.name, data, observedAt);
       results.push({ dataset: dataset.name, ok: true, rows: rowCount });
+      if (dataset.name === "market_rank") {
+        marketRows.push(...rowsFromData(data));
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "UNKNOWN_INGESTION_ERROR";
       results.push({ dataset: dataset.name, ok: false, error_code: message.slice(0, 100) });
-      if (message.includes("GMGN_HTTP_401") || message.includes("GMGN_HTTP_403")) break;
+      if (message.includes("GMGN_HTTP_401") || message.includes("GMGN_HTTP_403") || message.includes("GMGN_HTTP_429")) {
+        upstreamBlocked = true;
+        break;
+      }
     }
-    lastRequestAt = Date.now();
+  }
+
+  if (!upstreamBlocked && marketRows.length > 0) {
+    const candidates = new Set<string>();
+    for (const row of marketRows) {
+      const token = String(row.address ?? row.token_address ?? row.base_address ?? "");
+      if (token) candidates.add(token);
+      if (candidates.size >= MAX_HOLDER_CANDIDATES) break;
+    }
+
+    let holderRecordIndex = 0;
+    let stopTaggedQueries = false;
+    for (const token of candidates) {
+      for (const tag of WALLET_TAGS) {
+        try {
+          const data = await queryGmgn("/v1/market/token_top_holders", {
+            address: token,
+            tag,
+            limit: TAGGED_HOLDER_LIMIT,
+            order_by: "amount_percentage",
+            direction: "desc",
+          });
+          const saved = await storeTaggedHolders(
+            ownerId, runId, token, tag, data, observedAt, holderRecordIndex,
+          );
+          holderRecordIndex += saved;
+          results.push({ dataset: "tagged_holders", token_address: token, tag, ok: true, rows: saved });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "UNKNOWN_HOLDER_QUERY_ERROR";
+          results.push({ dataset: "tagged_holders", token_address: token, tag, ok: false, error_code: message.slice(0, 100) });
+          if (message.includes("GMGN_HTTP_401") || message.includes("GMGN_HTTP_403") || message.includes("GMGN_HTTP_429")) {
+            upstreamBlocked = true;
+            stopTaggedQueries = true;
+            break;
+          }
+        }
+      }
+      if (stopTaggedQueries) break;
+    }
   }
 
   const successCount = results.filter((item) => item.ok === true).length;
-  const status = successCount === DATASETS.length ? "succeeded" : successCount > 0 ? "partial" : "failed";
+  const expectedDatasets = DATASETS.length + (marketRows.length > 0 && !upstreamBlocked ? MAX_HOLDER_CANDIDATES * WALLET_TAGS.length : 0);
+  const successfulDatasets = results.filter((item) => item.ok === true).length;
+  const status = successfulDatasets === expectedDatasets ? "succeeded" : successfulDatasets > 0 ? "partial" : "failed";
   try {
     await updateRun(ownerId, runId, {
       finished_at: new Date().toISOString(),
@@ -324,7 +433,7 @@ Deno.serve(async (req: Request) => {
         observed_at_epoch_s: observedAt,
         datasets: results,
         success_count: successCount,
-        failed_count: DATASETS.length - successCount,
+        failed_count: Math.max(0, expectedDatasets - successfulDatasets),
       },
     });
   } catch {
