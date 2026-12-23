@@ -12,9 +12,10 @@ CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").
 
 class IziFreeIngestionContractTests(unittest.TestCase):
     def test_market_ingestion_has_no_gmgn_key_dependency(self):
-        self.assertIn("api.dexscreener.com/token-profiles/latest/v1", FN)
-        self.assertIn("api.dexscreener.com/token-boosts/latest/v1", FN)
-        self.assertIn("api.dexscreener.com/tokens/v1/solana/", FN)
+        self.assertIn('const DEX_BASE = "https://api.dexscreener.com";', FN)
+        self.assertIn("/token-profiles/latest/v1", FN)
+        self.assertIn("/token-boosts/latest/v1", FN)
+        self.assertIn("/tokens/v1/solana/", FN)
         self.assertNotIn("GMGN_API_KEY", FN)
         self.assertNotIn("openapi.gmgn.ai", FN)
         self.assertIn("awaiting_free_helius_key", FN)
