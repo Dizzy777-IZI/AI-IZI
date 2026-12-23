@@ -47,6 +47,10 @@ IZI labels such as `early_entry_candidate`, `repeat_accumulator_candidate`, and 
 - Retention cleanup is owner-scoped and runs before provider calls.
 - If a provider returns an error, the pipeline records a partial result rather than fabricating missing metrics.
 
+## Existing deployed market relay audit
+
+Supabase has an older `izi-market-free` v1 function that proxies DexScreener with JWT verification. The PR now records a hardened source version for review: same-project/local-file CORS only, 4 KiB request-body cap, 1.5 MB response cap, and an 8-second timeout that stays active while the upstream response body is read. The current production v1 remains unchanged until explicit approval; its previous implementation used wildcard CORS, unbounded `req.json()`/`upstream.text()`, and cleared the upstream timeout immediately after response headers arrived. This is a staged hardening, not a live production fix.
+
 ## Deployment boundary
 
 This implementation is staged in Draft PR #8 and has not been deployed to production. The production Supabase database does not yet contain `izi_ingestion_runs` / `izi_onchain_snapshots`, and `izi-free-ingest` / `izi-provider-credentials` are not yet deployed. Keep the PR Draft and do not apply production migrations or create cron jobs until explicit deployment approval is recorded.
