@@ -7,7 +7,7 @@ export function providerErrorCode(error: unknown): string {
 
 export function heliusErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (/^HELIUS_HTTP_[1-5]\\d{2}_RPC_(?:-?\\d{1,8}|unknown)$/.test(message)) return message;
+  if (/^HELIUS_HTTP_[1-5]\d{2}_RPC_(?:-?\d{1,8}|unknown)$/.test(message)) return message;
   const known = new Set([
     "HELIUS_TIMEOUT",
     "HELIUS_RESPONSE_TOO_LARGE",
@@ -21,7 +21,7 @@ export function heliusErrorCode(error: unknown): string {
 
 export function heliusCredentialErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (/^HELIUS_KEY_VERIFICATION_FAILED_HTTP_[1-5]\\d{2}_CODE_(?:-?\\d{1,8}|unknown)$/.test(message)) {
+  if (/^HELIUS_KEY_VERIFICATION_FAILED_HTTP_[1-5]\d{2}_CODE_(?:-?\d{1,8}|unknown)$/.test(message)) {
     return message;
   }
   if (message === "HELIUS_VERIFY_TIMEOUT") return message;
