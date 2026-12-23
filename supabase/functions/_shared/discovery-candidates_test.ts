@@ -31,6 +31,7 @@ Deno.test("merges source labels for duplicate tokens without consuming two candi
   assertEquals(actual[0], {
     token_address: "shared",
     discovery_sources: ["profile", "boost"],
+    discovery_evidence: [],
   });
   assertEquals(actual[1].token_address, "profile-2");
   assertEquals(actual[2].token_address, "boost-2");
@@ -41,4 +42,20 @@ Deno.test("handles empty feeds, duplicates, invalid addresses, and hard limits",
   assertEquals(mergeDiscoveryCandidates([[{ token_address: "" }]], 12), []);
   assertEquals(mergeDiscoveryCandidates([candidates("p", 20, "profile"), []], 4).length, 4);
   assertThrows(() => mergeDiscoveryCandidates([], -1), RangeError, "DISCOVERY_CANDIDATE_LIMIT_INVALID");
+});
+
+Deno.test("preserves GeckoTerminal pool evidence when discovery feeds are merged", () => {
+  const actual = mergeDiscoveryCandidates([[
+    {
+      token_address: "new-mint",
+      discovery_sources: ["geckoterminal_new_pool"],
+      discovery_pool_address: "pool-123",
+      discovery_pool_created_at: "2026-12-24T00:00:00Z",
+    },
+  ], []], 12);
+  assertEquals(actual[0].discovery_evidence, [{
+    provider: "geckoterminal",
+    pool_address: "pool-123",
+    pool_created_at: "2026-12-24T00:00:00Z",
+  }]);
 });
