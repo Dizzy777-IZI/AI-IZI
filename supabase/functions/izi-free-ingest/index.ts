@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
+import { readBoundedText } from "../_shared/bounded-response.ts";
 import { compareGeckoTerminalPrice, normalizeGeckoTerminalToken } from "../_shared/geckoterminal.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -144,8 +145,7 @@ async function fetchJson(url: string, maxBytes = MAX_RESPONSE_BYTES, extraHeader
       headers: { Accept: "application/json", ...extraHeaders },
       signal: controller.signal,
     });
-    const raw = await response.text();
-    if (new TextEncoder().encode(raw).length > maxBytes) throw new Error("UPSTREAM_RESPONSE_TOO_LARGE");
+    const raw = await readBoundedText(response, maxBytes);
     if (!response.ok) throw new Error("UPSTREAM_HTTP_" + response.status);
     return JSON.parse(raw);
   } catch (error) {
@@ -163,8 +163,7 @@ async function postJson(url: string, body: JsonObject, maxBytes = MAX_RESPONSE_B
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    const raw = await response.text();
-    if (new TextEncoder().encode(raw).length > maxBytes) throw new Error("UPSTREAM_RESPONSE_TOO_LARGE");
+    const raw = await readBoundedText(response, maxBytes);
     const payload = asObject(JSON.parse(raw)) ?? {};
     if (!response.ok || payload.error) {
       const rpcError = asObject(payload.error) ?? {};
