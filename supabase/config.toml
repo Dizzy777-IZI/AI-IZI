@@ -1,4 +1,5 @@
-# Only the internal cron endpoint skips gateway JWT validation.
-# Its handler enforces the separate high-entropy Vault-backed cron token.
-[functions.gmgn-ingest-cron]
+# The free worker supports verified PROJECT IZI sessions and a Vault-backed cron token.
+[functions.izi-free-ingest]
 verify_jwt = false
+[functions.izi-provider-credentials]
+verify_jwt = true
