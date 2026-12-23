@@ -1,0 +1,330 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+type JsonObject = Record<string, unknown>;
+
+const GMGN_BASE = "https://openapi.gmgn.ai";
+const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const DATASETS = [
+  { name: "smartmoney", path: "/v1/user/smartmoney" },
+  { name: "kol", path: "/v1/user/kol" },
+  { name: "market_rank", path: "/v1/market/rank" },
+] as const;
+const CHAIN = "sol";
+const MAX_RECORDS = 100;
+const MIN_REQUEST_GAP_MS = 750;
+
+function asObject(value: unknown): JsonObject | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as JsonObject;
+}
+
+function getServiceKey(): string | null {
+  const secretSet = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretSet) {
+    try {
+      const parsed = JSON.parse(secretSet) as Record<string, string>;
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch { /* legacy fallback below */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? null;
+}
+
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = new TextEncoder().encode(left);
+  const b = new TextEncoder().encode(right);
+  let difference = a.length ^ b.length;
+  const size = Math.max(a.length, b.length);
+  for (let index = 0; index < size; index += 1) {
+    difference |= (a[index] ?? 0) ^ (b[index] ?? 0);
+  }
+  return difference === 0;
+}
+
+async function callServiceRpc(
+  name: "izi_get_gmgn_ingest_cron_token" | "izi_get_project_izi_owner_id" | "izi_get_gmgn_api_key",
+  body: JsonObject = {},
+): Promise<unknown> {
+  const serviceKey = getServiceKey();
+  if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  const response = await fetch(PROJECT_URL + "/rest/v1/rpc/" + name, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey,
+      Authorization: "Bearer " + serviceKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("INTERNAL_VAULT_RPC_FAILED_" + response.status);
+  if (response.status === 204) return null;
+  return await response.json();
+}
+
+async function restWrite(
+  table: "gmgn_ingestion_runs" | "gmgn_source_snapshots" | "gmgn_token_intelligence_snapshots",
+  rows: JsonObject[],
+  onConflict = "owner_id,event_key",
+): Promise<void> {
+  if (rows.length === 0) return;
+  const serviceKey = getServiceKey();
+  if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  const response = await fetch(
+    PROJECT_URL + "/rest/v1/" + table + "?on_conflict=" + encodeURIComponent(onConflict),
+    {
+      method: "POST",
+      headers: {
+        apikey: serviceKey,
+        Authorization: "Bearer " + serviceKey,
+        "Content-Type": "application/json",
+        Prefer: "resolution=ignore-duplicates,return=minimal",
+      },
+      body: JSON.stringify(rows),
+    },
+  );
+  if (!response.ok) throw new Error("DATABASE_WRITE_FAILED_" + table + "_" + response.status);
+}
+
+async function updateRun(
+  ownerId: string,
+  runId: string,
+  patch: JsonObject,
+): Promise<void> {
+  const serviceKey = getServiceKey();
+  if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
+  const query = new URLSearchParams({
+    owner_id: "eq." + ownerId,
+    run_id: "eq." + runId,
+  });
+  const response = await fetch(PROJECT_URL + "/rest/v1/gmgn_ingestion_runs?" + query, {
+    method: "PATCH",
+    headers: {
+      apikey: serviceKey,
+      Authorization: "Bearer " + serviceKey,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) throw new Error("DATABASE_RUN_UPDATE_FAILED_" + response.status);
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function rowsFromData(data: unknown): JsonObject[] {
+  if (Array.isArray(data)) return data.map(asObject).filter((row): row is JsonObject => !!row).slice(0, MAX_RECORDS);
+  const object = asObject(data);
+  if (!object) return [];
+  for (const key of ["list", "rank", "data", "tokens", "wallets"]) {
+    if (Array.isArray(object[key])) {
+      return (object[key] as unknown[]).map(asObject).filter((row): row is JsonObject => !!row).slice(0, MAX_RECORDS);
+    }
+  }
+  const nestedData = asObject(object.data);
+  if (nestedData) {
+    for (const key of ["list", "rank", "tokens", "wallets"]) {
+      if (Array.isArray(nestedData[key])) {
+        return (nestedData[key] as unknown[]).map(asObject).filter((row): row is JsonObject => !!row).slice(0, MAX_RECORDS);
+      }
+    }
+  }
+  return [object];
+}
+
+function tokenAddress(record: JsonObject): string {
+  const token = asObject(record.token) ?? asObject(record.base_token) ?? {};
+  return String(record.address ?? record.token_address ?? record.base_address ?? token.address ?? "");
+}
+
+async function gmgnGet(path: string, apiKey: string): Promise<unknown> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const query = new URLSearchParams();
+  query.set("chain", CHAIN);
+  query.set("limit", String(MAX_RECORDS));
+  if (path === "/v1/market/rank") {
+    query.set("interval", "1h");
+    query.set("order_by", "volume");
+    query.set("direction", "desc");
+    query.append("filters", "not_wash_trading");
+  }
+  query.set("timestamp", String(timestamp));
+  query.set("client_id", crypto.randomUUID());
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(GMGN_BASE + path + "?" + query.toString(), {
+      method: "GET",
+      headers: {
+        "X-APIKEY": apiKey,
+        "Content-Type": "application/json",
+        "User-Agent": "PROJECT-IZI-Supabase-Ingest/1.0",
+      },
+      signal: controller.signal,
+    });
+    const raw = await response.text();
+    if (raw.length > 2_000_000) throw new Error("GMGN_RESPONSE_TOO_LARGE");
+    let envelope: JsonObject | null = null;
+    try { envelope = asObject(JSON.parse(raw)); } catch { envelope = null; }
+    if (!response.ok) throw new Error("GMGN_HTTP_" + response.status + "_CODE_" + String(envelope?.code ?? "unknown"));
+    if (!envelope || !(envelope.code === 0 || envelope.code === "0")) {
+      throw new Error("GMGN_RESPONSE_NOT_SUCCESS_CODE_" + String(envelope?.code ?? "unknown"));
+    }
+    return envelope.data ?? {};
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw new Error("GMGN_UPSTREAM_TIMEOUT");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function storeDataset(
+  ownerId: string,
+  runId: string,
+  dataset: typeof DATASETS[number]["name"],
+  data: unknown,
+  observedAt: number,
+): Promise<number> {
+  const records = rowsFromData(data);
+  const snapshots: JsonObject[] = [];
+  const tokenRows: JsonObject[] = [];
+
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    const serialized = JSON.stringify(record);
+    if (serialized.length > 128_000) throw new Error("GMGN_RECORD_TOO_LARGE_" + dataset);
+    const key = await sha256Hex([ownerId, runId, dataset, String(index), serialized].join("|"));
+    snapshots.push({
+      owner_id: ownerId,
+      run_id: runId,
+      event_key: key,
+      chain: CHAIN,
+      dataset,
+      record_index: index,
+      observed_at_epoch_s: observedAt,
+      record_json: { source: "gmgn", dataset, record },
+    });
+
+    if (dataset === "market_rank") {
+      const address = tokenAddress(record);
+      if (address) {
+        tokenRows.push({
+          owner_id: ownerId,
+          event_key: key,
+          chain: CHAIN,
+          token_address: address,
+          observed_at_epoch_s: observedAt,
+          record_json: { source: "gmgn", action: "scheduled_market_rank", record },
+        });
+      }
+    }
+  }
+
+  await restWrite("gmgn_source_snapshots", snapshots);
+  await restWrite("gmgn_token_intelligence_snapshots", tokenRows);
+  return snapshots.length;
+}
+
+function json(body: JsonObject, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") return json({ ok: false, code: "POST_REQUIRED" }, 405);
+  if ((req.headers.get("content-length") ?? "0").length > 8) return json({ ok: false, code: "INVALID_CONTENT_LENGTH" }, 400);
+
+  const suppliedToken = req.headers.get("x-izi-cron-token") ?? "";
+  if (suppliedToken.length < 32) return json({ ok: false, code: "UNAUTHORIZED_CRON_CALL" }, 401);
+
+  let expectedToken: string;
+  try {
+    expectedToken = String(await callServiceRpc("izi_get_gmgn_ingest_cron_token") ?? "");
+  } catch {
+    return json({ ok: false, code: "CRON_SECRET_LOOKUP_FAILED" }, 503);
+  }
+  if (!expectedToken || !constantTimeEqual(suppliedToken, expectedToken)) {
+    return json({ ok: false, code: "UNAUTHORIZED_CRON_CALL" }, 401);
+  }
+
+  let ownerId: string;
+  let apiKey: string;
+  try {
+    ownerId = String(await callServiceRpc("izi_get_project_izi_owner_id") ?? "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerId)) {
+      return json({ ok: false, code: "PROJECT_OWNER_NOT_UNIQUE" }, 503);
+    }
+    apiKey = String(await callServiceRpc("izi_get_gmgn_api_key", { p_owner_id: ownerId }) ?? "");
+  } catch {
+    return json({ ok: false, code: "OWNER_OR_VAULT_LOOKUP_FAILED" }, 503);
+  }
+  if (apiKey.length < 16 || apiKey.length > 512) {
+    return json({ ok: false, code: "GMGN_API_KEY_NOT_CONFIGURED" }, 503);
+  }
+
+  const runId = crypto.randomUUID();
+  const startedAt = new Date().toISOString();
+  const observedAt = Math.floor(Date.now() / 1000);
+  const runKey = await sha256Hex([ownerId, runId, startedAt].join("|"));
+  try {
+    await restWrite("gmgn_ingestion_runs", [{
+      owner_id: ownerId,
+      run_id: runId,
+      started_at: startedAt,
+      status: "running",
+      result_json: { source: "supabase_cron", chain: CHAIN, scheduled_interval: "15m" },
+    }], "owner_id,run_id");
+  } catch {
+    return json({ ok: false, code: "INGESTION_RUN_CREATE_FAILED" }, 502);
+  }
+
+  const results: JsonObject[] = [];
+  let lastRequestAt = 0;
+  for (const dataset of DATASETS) {
+    const waitMs = Math.max(0, MIN_REQUEST_GAP_MS - (Date.now() - lastRequestAt));
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    try {
+      const data = await gmgnGet(dataset.path, apiKey);
+      const rowCount = await storeDataset(ownerId, runId, dataset.name, data, observedAt);
+      results.push({ dataset: dataset.name, ok: true, rows: rowCount });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "UNKNOWN_INGESTION_ERROR";
+      results.push({ dataset: dataset.name, ok: false, error_code: message.slice(0, 100) });
+      if (message.includes("GMGN_HTTP_401") || message.includes("GMGN_HTTP_403")) break;
+    }
+    lastRequestAt = Date.now();
+  }
+
+  const successCount = results.filter((item) => item.ok === true).length;
+  const status = successCount === DATASETS.length ? "succeeded" : successCount > 0 ? "partial" : "failed";
+  try {
+    await updateRun(ownerId, runId, {
+      finished_at: new Date().toISOString(),
+      status,
+      result_json: {
+        source: "gmgn",
+        chain: CHAIN,
+        run_key: runKey,
+        observed_at_epoch_s: observedAt,
+        datasets: results,
+        success_count: successCount,
+        failed_count: DATASETS.length - successCount,
+      },
+    });
+  } catch {
+    return json({ ok: false, code: "INGESTION_RUN_FINALIZE_FAILED", run_id: runId, datasets: results }, 502);
+  }
+
+  return json({
+    ok: status === "succeeded",
+    status,
+    run_id: runId,
+    datasets: results,
+    message: status === "succeeded" ? "GMGN read-only snapshots ingested." : "GMGN ingestion completed with dataset errors.",
+  }, status === "succeeded" ? 200 : 502);
+});
