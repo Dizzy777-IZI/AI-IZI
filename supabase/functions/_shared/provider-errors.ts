@@ -27,3 +27,7 @@ export function heliusCredentialErrorCode(error: unknown): string {
   if (message === "HELIUS_VERIFY_TIMEOUT") return message;
   return "HELIUS_VERIFY_FAILED";
 }
+
+export function isHeliusAccessBlocked(error: unknown): boolean {
+  return /^HELIUS_HTTP_(401|403|429)_RPC_/.test(heliusErrorCode(error));
+}
