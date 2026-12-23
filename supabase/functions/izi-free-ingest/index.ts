@@ -318,7 +318,7 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
       PAPRIKA_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
       256_000,
     );
-    output.push(normalizeDexPaprikaToken(payload, mint));;
+    output.push(normalizeDexPaprikaToken(payload, mint));
   }
   return output;
 }
