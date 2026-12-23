@@ -134,13 +134,13 @@ async function updateRun(ownerId: string, runId: string, patch: JsonObject): Pro
   });
   if (!response.ok) throw new Error("RUN_UPDATE_FAILED_" + response.status);
 }
-async function fetchJson(url: string, maxBytes = MAX_RESPONSE_BYTES): Promise<unknown> {
+async function fetchJson(url: string, maxBytes = MAX_RESPONSE_BYTES, extraHeaders: Record<string, string> = {}): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...extraHeaders },
       signal: controller.signal,
     });
     const raw = await response.text();
@@ -346,10 +346,29 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
       const waitGecko = 1_250 - (Date.now() - lastRequestAt);
       if (lastRequestAt > 0 && waitGecko > 0) await new Promise((resolve) => setTimeout(resolve, waitGecko));
       lastRequestAt = Date.now();
-      const payload = await fetchJson(
-        GECKO_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
-        256_000,
-      );
+      let payload: unknown;
+      let geckoError: unknown = null;
+      try {
+        payload = await fetchJson(
+          GECKO_BASE + "/networks/solana/tokens/" + encodeURIComponent(mint),
+          256_000,
+          { Accept: "application/json;version=20230203" },
+        );
+      } catch (error) {
+        geckoError = error;
+      }
+      if (geckoError !== null) {
+        output.push({
+          token_address: mint,
+          provider: "geckoterminal",
+          verification_status: "UNAVAILABLE",
+          missing_fields: ["price_usd", "fdv_usd", "total_reserve_usd", "volume_24h_usd"],
+          fallback_reason: paprikaError instanceof Error ? paprikaError.message.slice(0, 80) : "DEXPAPRIKA_FAILED",
+          fallback_error: geckoError instanceof Error ? geckoError.message.slice(0, 100) : "GECKOTERMINAL_FAILED",
+          evidence_policy: "No independent market data was received; never infer values from the primary provider.",
+        });
+        continue;
+      }
       const normalized = normalizeGeckoTerminalToken(payload, mint);
       output.push({
         ...normalized,
@@ -726,8 +745,9 @@ Deno.serve(async (req: Request) => {
     if (geckoCount > 0) results.push({
       dataset: "market_validation_fallback",
       provider: "geckoterminal",
-      ok: true,
+      ok: geckoRows.every((row) => !("fallback_error" in row)),
       rows: geckoCount,
+      failed_fallbacks: geckoRows.filter((row) => "fallback_error" in row).length,
       note: "Public keyless fallback used for candidates whose DexPaprika lookup failed",
     });
   } catch (error) {
