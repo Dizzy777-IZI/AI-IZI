@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { heliusCredentialErrorCode } from "../_shared/provider-errors.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -92,14 +93,17 @@ async function verifyHeliusKey(apiKey: string): Promise<void> {
     let payload: JsonObject = {};
     try { payload = await response.json(); } catch { /* report a safe status below */ }
     if (!response.ok || payload.result !== "ok") {
-      const code = payload.error && typeof payload.error === "object"
-        ? String((payload.error as JsonObject).code ?? "unknown")
+      const rawCode = payload.error && typeof payload.error === "object"
+        ? (payload.error as JsonObject).code
+        : null;
+      const code = typeof rawCode === "number" && Number.isInteger(rawCode) && Math.abs(rawCode) <= 99_999_999
+        ? String(rawCode)
         : "unknown";
       throw new Error("HELIUS_KEY_VERIFICATION_FAILED_HTTP_" + response.status + "_CODE_" + code);
     }
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("HELIUS_VERIFY_TIMEOUT");
-    throw error;
+    throw new Error(heliusCredentialErrorCode(error));
   } finally {
     clearTimeout(timeout);
   }
