@@ -97,7 +97,7 @@ async function restDelete(
   table: "gmgn_ingestion_runs" | "gmgn_source_snapshots",
   ownerId: string,
   cutoff: string,
-  cutoffColumn: "received_at" | "finished_at",
+  cutoffColumn: "received_at" | "started_at",
 ): Promise<void> {
   const serviceKey = getServiceKey();
   if (!PROJECT_URL || !serviceKey) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
@@ -116,7 +116,7 @@ async function cleanupExpiredData(ownerId: string): Promise<void> {
   const sourceCutoff = new Date(Date.now() - SOURCE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const runCutoff = new Date(Date.now() - RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   await restDelete("gmgn_source_snapshots", ownerId, sourceCutoff, "received_at");
-  await restDelete("gmgn_ingestion_runs", ownerId, runCutoff, "finished_at");
+  await restDelete("gmgn_ingestion_runs", ownerId, runCutoff, "started_at");
 }
 
 async function updateRun(
@@ -196,12 +196,15 @@ async function gmgnGet(path: string, apiKey: string, extra: JsonObject = {}): Pr
     if (raw.length > 2_000_000) throw new Error("GMGN_RESPONSE_TOO_LARGE");
     let envelope: JsonObject | null = null;
     try { envelope = asObject(JSON.parse(raw)); } catch { envelope = null; }
-    if (!response.ok) {
-      const reset = envelope?.reset_at ?? response.headers.get("X-RateLimit-Reset") ?? "unknown";
-      throw new Error("GMGN_HTTP_" + response.status + "_CODE_" + String(envelope?.code ?? "unknown") + "_RESET_" + String(reset));
+    const upstreamCode = String(envelope?.code ?? envelope?.error ?? "unknown");
+    const reset = envelope?.reset_at ?? response.headers.get("X-RateLimit-Reset") ?? "unknown";
+    if (!response.ok || ["401", "403", "429"].includes(upstreamCode) ||
+        upstreamCode.includes("RATE_LIMIT_") || upstreamCode === "AUTH_KEY_INVALID") {
+      const status = !response.ok ? response.status : (["401", "403", "429"].includes(upstreamCode) ? upstreamCode : "429");
+      throw new Error("GMGN_HTTP_" + status + "_CODE_" + upstreamCode + "_RESET_" + String(reset));
     }
     if (!envelope || !(envelope.code === 0 || envelope.code === "0")) {
-      throw new Error("GMGN_RESPONSE_NOT_SUCCESS_CODE_" + String(envelope?.code ?? "unknown"));
+      throw new Error("GMGN_RESPONSE_NOT_SUCCESS_CODE_" + upstreamCode);
     }
     return envelope.data ?? {};
   } catch (error) {
