@@ -351,7 +351,7 @@ function aggregateLargestOwners(
 }
 function sumTokenBalances(rows: unknown[], owner: string, mint: string): bigint {
   if (!Array.isArray(rows)) return 0n;
-  return rows.reduce((sum, row) => {
+  return rows.reduce<bigint>((sum, row) => {
     const item = asObject(row) ?? {};
     if (item.mint !== mint || item.owner !== owner) return sum;
     const tokenAmount = asObject(item.uiTokenAmount) ?? {};
