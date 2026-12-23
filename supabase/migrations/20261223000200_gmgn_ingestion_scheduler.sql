@@ -10,7 +10,14 @@ create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net;
 
-do $$
+-- The queued HTTP headers include a short-lived high-entropy Vault token.
+-- Ensure application roles cannot inspect pg_net/pg_cron schemas or invoke them.
+revoke all on schema cron, net from public, anon, authenticated;
+revoke all on all tables in schema cron, net from public, anon, authenticated;
+revoke all on all sequences in schema cron, net from public, anon, authenticated;
+revoke execute on all functions in schema cron, net from public, anon, authenticated;
+
+do $
 begin
     if not exists (
         select 1 from vault.secrets where name = 'izi_gmgn_ingest_cron_token'
