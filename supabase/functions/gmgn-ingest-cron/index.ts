@@ -237,7 +237,8 @@ function json(body: JsonObject, status = 200): Response {
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ ok: false, code: "POST_REQUIRED" }, 405);
-  if ((req.headers.get("content-length") ?? "0").length > 8) return json({ ok: false, code: "INVALID_CONTENT_LENGTH" }, 400);
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 2048) return json({ ok: false, code: "REQUEST_TOO_LARGE" }, 413);
 
   const suppliedToken = req.headers.get("x-izi-cron-token") ?? "";
   if (suppliedToken.length < 32) return json({ ok: false, code: "UNAUTHORIZED_CRON_CALL" }, 401);
