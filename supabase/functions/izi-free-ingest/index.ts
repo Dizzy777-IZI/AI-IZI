@@ -372,8 +372,8 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
           provider: "geckoterminal",
           verification_status: "UNAVAILABLE",
           missing_fields: ["price_usd", "fdv_usd", "total_reserve_usd", "volume_24h_usd"],
-          fallback_reason: paprikaError instanceof Error ? paprikaError.message.slice(0, 80) : "DEXPAPRIKA_FAILED",
-          fallback_error: geckoError instanceof Error ? geckoError.message.slice(0, 100) : "GECKOTERMINAL_FAILED",
+          fallback_reason: providerErrorCode(paprikaError),
+          fallback_error: providerErrorCode(geckoError),
           evidence_policy: "No independent market data was received; never infer values from the primary provider.",
         });
         continue;
@@ -698,7 +698,17 @@ Deno.serve(async (req: Request) => {
   const crossCheckCandidates = candidates
     .filter((candidate) => String(candidate.token_address ?? "").length > 20)
     .slice(0, MAX_CROSSCHECK_CANDIDATES);
-  try {
+  if (crossCheckCandidates.length === 0) {
+    results.push({
+      dataset: "market_validation",
+      provider: "dexpaprika",
+      ok: true,
+      status: "skipped_no_candidates",
+      attempted: 0,
+      rows: 0,
+      note: "No valid market candidate address was available; DexPaprika and GeckoTerminal were not called.",
+    });
+  } else try {
     const validations = await crossCheckWithDexPaprika(crossCheckCandidates);
     const paprikaRows = validations.filter((row) => row.provider === "dexpaprika");
     const geckoRows = validations.filter((row) => row.provider === "geckoterminal");
@@ -738,7 +748,7 @@ Deno.serve(async (req: Request) => {
       dataset: "market_validation",
       provider: "dexpaprika",
       ok: false,
-      error_code: error instanceof Error ? error.message.slice(0, 100) : "DEXPAPRIKA_FAILED",
+      error_code: providerErrorCode(error),
     });
   }
 
@@ -795,7 +805,6 @@ Deno.serve(async (req: Request) => {
           summaries: summaryCount,
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : "WALLET_ANALYSIS_FAILED";
         results.push({
           dataset: "wallet_analysis",
           provider: "helius",
