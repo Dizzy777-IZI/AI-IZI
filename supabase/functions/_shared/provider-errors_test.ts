@@ -18,7 +18,7 @@ Deno.test("does not leak arbitrary upstream error messages", () => {
   assertEquals(providerErrorCode(new Error("UPSTREAM_HTTP_9999")), "UPSTREAM_REQUEST_FAILED");
 });
 
-import { heliusCredentialErrorCode, heliusErrorCode } from "./provider-errors.ts";
+import { heliusCredentialErrorCode, heliusErrorCode, isHeliusAccessBlocked } from "./provider-errors.ts";
 
 Deno.test("preserves safe Helius HTTP and JSON-RPC diagnostics", () => {
   assertEquals(heliusErrorCode(new Error("HELIUS_HTTP_429_RPC_-32005")), "HELIUS_HTTP_429_RPC_-32005");
@@ -44,4 +44,12 @@ Deno.test("sanitizes Helius credential verification failures", () => {
     heliusCredentialErrorCode(new TypeError("fetch failed https://mainnet.helius-rpc.com/?api-key=secret-value")),
     "HELIUS_VERIFY_FAILED",
   );
+});
+
+Deno.test("stops Helius enrichment after authentication and quota rejections", () => {
+  assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_401_RPC_-32001")), true);
+  assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_403_RPC_-32001")), true);
+  assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_429_RPC_-32005")), true);
+  assertEquals(isHeliusAccessBlocked(new Error("HELIUS_HTTP_503_RPC_unknown")), false);
+  assertEquals(isHeliusAccessBlocked(new TypeError("fetch failed api-key=secret")), false);
 });
