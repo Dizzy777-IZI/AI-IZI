@@ -17,3 +17,31 @@ Deno.test("does not leak arbitrary upstream error messages", () => {
   assertEquals(providerErrorCode("UPSTREAM_HTTP_429"), "UPSTREAM_REQUEST_FAILED");
   assertEquals(providerErrorCode(new Error("UPSTREAM_HTTP_9999")), "UPSTREAM_REQUEST_FAILED");
 });
+
+import { heliusCredentialErrorCode, heliusErrorCode } from "./provider-errors.ts";
+
+Deno.test("preserves safe Helius HTTP and JSON-RPC diagnostics", () => {
+  assertEquals(heliusErrorCode(new Error("HELIUS_HTTP_429_RPC_-32005")), "HELIUS_HTTP_429_RPC_-32005");
+  assertEquals(heliusErrorCode(new Error("HELIUS_HTTP_503_RPC_unknown")), "HELIUS_HTTP_503_RPC_unknown");
+  assertEquals(heliusErrorCode(new Error("HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH")), "HELIUS_ACCOUNT_RESPONSE_COUNT_MISMATCH");
+  assertEquals(heliusErrorCode(new Error("HELIUS_RESPONSE_TOO_LARGE")), "HELIUS_RESPONSE_TOO_LARGE");
+});
+
+Deno.test("never returns Helius request URLs or credentials in provider errors", () => {
+  const networkError = new TypeError("error sending request for url (https://mainnet.helius-rpc.com/?api-key=secret-value)");
+  assertEquals(heliusErrorCode(networkError), "HELIUS_REQUEST_FAILED");
+  assertEquals(heliusErrorCode(new Error("HELIUS_HTTP_429_RPC_secret-api-key")), "HELIUS_REQUEST_FAILED");
+  assertEquals(heliusErrorCode(new Error("wallet key secret-value")), "HELIUS_REQUEST_FAILED");
+});
+
+Deno.test("sanitizes Helius credential verification failures", () => {
+  assertEquals(
+    heliusCredentialErrorCode(new Error("HELIUS_KEY_VERIFICATION_FAILED_HTTP_401_CODE_-32001")),
+    "HELIUS_KEY_VERIFICATION_FAILED_HTTP_401_CODE_-32001",
+  );
+  assertEquals(heliusCredentialErrorCode(new Error("HELIUS_VERIFY_TIMEOUT")), "HELIUS_VERIFY_TIMEOUT");
+  assertEquals(
+    heliusCredentialErrorCode(new TypeError("fetch failed https://mainnet.helius-rpc.com/?api-key=secret-value")),
+    "HELIUS_VERIFY_FAILED",
+  );
+});
