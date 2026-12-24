@@ -117,7 +117,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "Schema export failed. Partial output will be removed." }
 
   Write-Host "Export 2/3: application data."
-  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --data-only "--file=$dataDump"
+  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --use-copy --data-only "--file=$dataDump"
   if ($LASTEXITCODE -ne 0) { throw "Data export failed. Partial output will be removed." }
 
   Write-Host "Export 3/3: custom roles."
@@ -153,24 +153,30 @@ try {
     exported_at_utc = [DateTime]::UtcNow.ToString("o")
     exports = $manifestFiles
     coverage = @(
-      "Application database schema export.",
-      "Application table data export.",
-      "Custom database roles export."
+      "User-managed database schema definitions from the schema-only dump.",
+      "Database rows from the CLI data-only dump. Supabase restore documentation says this can include Auth user, identity, MFA, session/refresh-token data and Storage database metadata.",
+      "Custom database role definitions, subject to Supabase CLI reserved-role filtering."
     )
     excluded_or_separate_recovery = @(
-      "Supabase-managed schemas, including auth, storage and extension-created schemas.",
-      "Auth identities, password hashes, sessions, MFA providers, and Auth service settings.",
-      "Storage object bytes; database metadata does not include the object contents.",
-      "Vault secrets and extension-owned managed data.",
-      "Deployed Edge Function source/version and runtime secrets; source archive is separate.",
-      "PostgREST exposed schemas, extra search path, and service configuration.",
-      "Project settings, API keys, network restrictions, Realtime configuration, and Storage service settings.",
-      "Scheduler worker state and platform-managed backup/PITR metadata."
+      "Definitions/migrations of Supabase-managed schemas such as auth, storage, cron, vault and extension-owned schemas; the target Supabase stack supplies its own managed schemas.",
+      "Storage object bytes and external object-store contents; only database metadata may be present in the data-only dump.",
+      "Auth service configuration, JWT/API keys, SMTP settings, external OAuth provider credentials and redirect configuration.",
+      "Vault secret values and extension-managed Vault cryptographic state.",
+      "Policies/triggers that the owner custom-created on managed auth/storage tables; review and recover separately if any exist.",
+      "Deployed Edge Function source/version and runtime secrets; source archive is separate and runtime secrets are intentionally not exported.",
+      "PostgREST exposed-schema configuration, extra search path, and service configuration.",
+      "Project settings, network restrictions, Realtime configuration, and Storage service settings.",
+      "Scheduler worker state and platform-managed backup/PITR metadata.",
+      "Passwords for custom LOGIN roles are not included by the documented role export; re-provision them separately if any are required."
     )
+    sensitivity = "application-data.sql may contain Auth password hashes, MFA factors and active session/refresh-token data. Treat all SQL files as highly sensitive and store only on an encrypted volume."
+    local_storage_encryption = "NOT VERIFIED BY THIS SCRIPT. ACLs are restricted, but owner must verify BitLocker/device encryption or use another encrypted storage volume/container."
     warnings = @(
-      "This is an application database logical export, not a full-project backup.",
-      "Supabase CLI db dump excludes managed schemas such as auth and storage and extension-created schemas.",
-      "Schema, data, and custom roles are exported separately; restore must be tested in a disposable environment.",
+      "This is a logical database export, not a full-project backup.",
+      "The schema-only dump omits Supabase-managed schema definitions; data-only may still include rows from managed Auth/Storage tables.",
+      "The data-only file may contain credentials-derived data such as password hashes, MFA material and refresh tokens; protect it as highly sensitive.",
+      "Storage object bytes, Vault values, service configuration, Edge runtime secrets and project-level settings are not covered.",
+      "Schema, data and custom roles are exported separately; restore must be tested on a disposable PostgreSQL 17/Supabase local target.",
       "The script does not perform any production DDL, data write, migration, or restore."
     )
   }
@@ -191,7 +197,9 @@ try {
     Write-Host ("{0} | {1} bytes | SHA-256 {2}" -f $entry.file, $entry.size_bytes, $entry.sha256)
   }
   Write-Host "Manifest SHA-256: $manifestHash"
-  Write-Host "Store this protected folder privately. Never upload raw SQL dumps to GitHub or chat."
+  Write-Warning "ACLs are restricted, but this script does NOT encrypt the output volume. Verify BitLocker/device encryption or move the folder into an encrypted container before retaining it."
+  Write-Host "Treat application-data.sql as highly sensitive: it may contain Auth password hashes, MFA factors, and active session/refresh-token data."
+  Write-Host "Never upload raw SQL dumps or this manifest if it includes identifying metadata to GitHub or chat."
 }
 finally {
   $env:SUPABASE_ACCESS_TOKEN = $priorToken
