@@ -23,6 +23,23 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Parse Gate 0 evidence and backup PowerShell scripts
+        shell: pwsh
+        run: |
+          $paths = @(
+            ".\\scripts\\windows\\get-izi-gate0-evidence.ps1",
+            ".\\scripts\\windows\\export-izi-manual-database-backup.ps1"
+          )
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax validation failed for $path"
+            }
+          }
+
       - name: Verify launcher has no credentials or trading commands
         shell: pwsh
         run: |
