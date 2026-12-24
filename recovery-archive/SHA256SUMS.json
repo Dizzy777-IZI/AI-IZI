@@ -1,0 +1,190 @@
+{
+  "algorithm": "SHA-256",
+  "encoding": "UTF-8",
+  "source_commit": "2ffe22c885b016879e4baf56c57a77e668121408",
+  "branch": "chore/runtime-source-reconcile-v13",
+  "verified_at": "2026-12-24 WITA",
+  "method": "Computed over exact UTF-8 text returned by GitHub repository file API; values refer to this commit only.",
+  "entries": [
+    {
+      "path": "supabase/migrations/20261223000050_helius_free_vault.sql",
+      "sha256": "bd2a435376dbeb1c0e0789b1f7544c39d628505298a0744005f050830a9b8c74",
+      "gate": "Gate 1",
+      "purpose": "Optional owner-scoped Helius Vault RPCs"
+    },
+    {
+      "path": "supabase/migrations/20261223000300_izi_free_pipeline.sql",
+      "sha256": "1aeae794ce328a00c6b526827d2f629e5f1a15f6a1e685c5105f9384638e17f4",
+      "gate": "Gate 1",
+      "purpose": "Ingestion runs and owner-scoped evidence snapshots"
+    },
+    {
+      "path": "supabase/migrations/20261223000400_izi_free_scheduler.sql",
+      "sha256": "fba81ba6ca9ca40c7e67f952d1feb2bd1acdbf0bd6fea8e3e20936e7f146e2e0",
+      "gate": "Future scheduler gate",
+      "purpose": "Do not apply; scheduler remains NO-GO"
+    },
+    {
+      "path": "supabase/functions/izi-provider-credentials/index.ts",
+      "sha256": "db360075179f5e49f5bcc8dd560e06fb1bb132e0bb944098d3f806a351082f4c",
+      "gate": "Gate 2",
+      "purpose": "Optional Helius credential management Edge Function"
+    },
+    {
+      "path": "supabase/functions/izi-free-ingest/index.ts",
+      "sha256": "849647fe83b10a50f4d2498c41c976ade260df6c54862faea9df10438c016942",
+      "gate": "Gate 2 / Manual ingestion",
+      "purpose": "Free market and optional on-chain ingestion worker"
+    },
+    {
+      "path": "supabase/functions/_shared/bounded-response.ts",
+      "sha256": "2693ea3338762d243705daea65343ced923a485af0f0c21a6f2be4f307b7c392",
+      "gate": "Gate 2 dependency",
+      "purpose": "Bounded request and response body helpers"
+    },
+    {
+      "path": "supabase/functions/_shared/dexpaprika.ts",
+      "sha256": "aabea3e860b3cb08a41b27f74d1ff0daf90914bf631d002502e5f3f01fe5f8d5",
+      "gate": "Gate 2 dependency",
+      "purpose": "DexPaprika cross-check parser"
+    },
+    {
+      "path": "supabase/functions/_shared/dexscreener.ts",
+      "sha256": "170dcb61baaa60489b6ee110139104220bc235ddef3865603d3699981a2610f0",
+      "gate": "Gate 2 dependency",
+      "purpose": "DexScreener normalization and scoring"
+    },
+    {
+      "path": "supabase/functions/_shared/owner-session.ts",
+      "sha256": "a2cd7ae4fb73827b474806cceae30a47480c6d664b2dd28fb291bd3698a0ea54",
+      "gate": "Gate 2 dependency",
+      "purpose": "Trusted app_metadata owner authorization"
+    },
+    {
+      "path": "supabase/functions/_shared/helius.ts",
+      "sha256": "4ee8199a430e0c3f495202f8be49c06c7099a5bf7c107123b640a209a1c595dc",
+      "gate": "Gate 2 dependency",
+      "purpose": "Optional Helius read-only wallet enrichment"
+    },
+    {
+      "path": "supabase/functions/_shared/helius-http.ts",
+      "sha256": "f30ac9afa1c9f59b87900f4e3e307d2440c313f85669016d6f4db35dea42b527",
+      "gate": "Gate 2 dependency",
+      "purpose": "Credential-safe bounded Helius HTTP transport"
+    },
+    {
+      "path": "supabase/functions/_shared/geckoterminal.ts",
+      "sha256": "14094b15b49aefcf263376b2f80117d5c99984e3084dc648253f9be074882d6d",
+      "gate": "Gate 2 dependency",
+      "purpose": "GeckoTerminal market data"
+    },
+    {
+      "path": "supabase/functions/_shared/geckoterminal-fallback.ts",
+      "sha256": "9f00e5c2a2f8658744e30e160637c9427a89396b6071ebf4ec11bfde26ef3c83",
+      "gate": "Gate 2 dependency",
+      "purpose": "GeckoTerminal fallback normalization"
+    },
+    {
+      "path": "supabase/functions/_shared/geckoterminal-discovery.ts",
+      "sha256": "de866117948b0d8ac35d609da9204b80725e29f9e0ff734ecf6f9c7a2435cf91",
+      "gate": "Gate 2 dependency",
+      "purpose": "GeckoTerminal pool discovery"
+    },
+    {
+      "path": "supabase/functions/_shared/provider-errors.ts",
+      "sha256": "2d6087a6befabb73dd0f98cd75cc85a10501fcf21daf42d811492d469b111014",
+      "gate": "Gate 2 dependency",
+      "purpose": "Safe provider and credential error codes"
+    },
+    {
+      "path": "supabase/functions/_shared/ingestion-status.ts",
+      "sha256": "6fab4a1c7971c30d9de66dd888835c9a856d6fb9db6d680e067aea1f9ec1cf8a",
+      "gate": "Gate 2 dependency",
+      "purpose": "Run status classification"
+    },
+    {
+      "path": "supabase/functions/_shared/discovery-candidates.ts",
+      "sha256": "58817ddcf8f053d51fd6b2378a665b496421eca679097481584d91e3b0075786",
+      "gate": "Gate 2 dependency",
+      "purpose": "Interleaved/deduplicated discovery candidates"
+    },
+    {
+      "path": "supabase/config.toml",
+      "sha256": "95a70f1ffc4dff42b4caa950c9ecb563129c2671c8cd52cd939dc37fc95d18e8",
+      "gate": "Gate 2 config",
+      "purpose": "Production intended verify_jwt flags; scheduler not deployed"
+    },
+    {
+      "path": "rollback-package/supabase/config.toml",
+      "sha256": "1dcfb1ee891ee003cccfd15183aa77d883068e21cccf10ba551abf845ede28da",
+      "gate": "Gate 2 rollback",
+      "purpose": "Both rollback entrypoints require verify_jwt=true"
+    },
+    {
+      "path": "rollback-package/supabase/functions/_shared/fail-closed.ts",
+      "sha256": "36c068ac1fe3d76da56a5d7ed4114b8168672265a9cfeff28ccbdefa2d095326",
+      "gate": "Gate 2 rollback",
+      "purpose": "Fail-closed handler; Auth check then 503"
+    },
+    {
+      "path": "rollback-package/supabase/functions/izi-free-ingest/index.ts",
+      "sha256": "c29117bfeb35cb31d34585e3425aa9422089ea3b28f2afcb09cb6e1bab998a26",
+      "gate": "Gate 2 rollback",
+      "purpose": "Ingestion rollback entrypoint"
+    },
+    {
+      "path": "rollback-package/supabase/functions/izi-provider-credentials/index.ts",
+      "sha256": "c29117bfeb35cb31d34585e3425aa9422089ea3b28f2afcb09cb6e1bab998a26",
+      "gate": "Gate 2 rollback",
+      "purpose": "Credentials rollback entrypoint"
+    },
+    {
+      "path": "rollback-package/tests/fail-closed_test.ts",
+      "sha256": "a276d6b9095f9eb2cf21634c893c77accbb20abd7a78f67804eb8c23b70a56de",
+      "gate": "Gate 2 rollback test",
+      "purpose": "Mocked Auth behavior and timeout test"
+    },
+    {
+      "path": "rollback-package/README.md",
+      "sha256": "fd37b7564f60857fa0ba144b651be221d7311ffed5f8add44d55fac3dd4d1fc5",
+      "gate": "Gate 2 rollback instructions",
+      "purpose": "Delete and fail-closed redeploy procedures; not executed remotely"
+    },
+    {
+      "path": "scripts/windows/get-izi-gate0-evidence.ps1",
+      "sha256": "aa40a4ce2f64fff74f5e3c20435bc92003916b3cdeb983aaefe0dd2c652640b8",
+      "gate": "Gate 0 evidence",
+      "purpose": "Read-only Management API metadata collector"
+    },
+    {
+      "path": "scripts/windows/export-izi-manual-database-backup.ps1",
+      "sha256": "22a9f28a558ec0d4c246e9ef68d4e9081244cd0a3aaa0b9dd60b8ec38e51d468",
+      "gate": "Gate 0 evidence",
+      "purpose": "Manual application schema/data/role export helper"
+    },
+    {
+      "path": "recovery-archive/deployed-edge-functions/izi-gmgn-console/v7/index.ts",
+      "sha256": "f2b227df7cfe3561d9d73406b952c770cc2a364a7fa1fc4ea9a91ca3c689a0d6",
+      "gate": "Existing production recovery",
+      "purpose": "izi-gmgn-console v7"
+    },
+    {
+      "path": "recovery-archive/deployed-edge-functions/gmgn-readonly/v13/index.ts",
+      "sha256": "0e1fde40fa53dc36905a89c739dd6e54be489eef6f9ea0da2a8d201dd8b23f6f",
+      "gate": "Existing production recovery",
+      "purpose": "gmgn-readonly v13"
+    },
+    {
+      "path": "recovery-archive/deployed-edge-functions/izi-market-free/v1/index.ts",
+      "sha256": "8d32cb0827d9f1279006897a3f873e2a511bdcb5024f60ed98c7eb82ae811c3b",
+      "gate": "Existing production recovery",
+      "purpose": "izi-market-free v1; preserve unchanged"
+    },
+    {
+      "path": "recovery-archive/deployed-edge-functions/izi-owner-bootstrap/v2/index.ts",
+      "sha256": "1374b0712464d5b3db467ea5b80b044552885c740f50bafbf3910581a66ae851",
+      "gate": "Existing production recovery",
+      "purpose": "izi-owner-bootstrap v2"
+    }
+  ]
+}
