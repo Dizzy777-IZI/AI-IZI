@@ -50,15 +50,19 @@ Run from Windows PowerShell in a trusted local checkout:
 
     .\scripts\windows\get-izi-gate0-evidence.ps1
 
-The script asks for a **scoped Supabase Personal Access Token** via secure prompt, then makes GET-only requests:
+The script asks for a **scoped Supabase Personal Access Token** through the local secure prompt. It first verifies the project identity and region, then makes only these HTTPS GET requests:
+- GET /v1/projects/uwbcujjekbxtieockjyd (identity preflight)
 - GET /v1/projects/uwbcujjekbxtieockjyd/database/backups
 - GET /v1/projects/uwbcujjekbxtieockjyd/postgrest
 
-Required scopes:
-- database:read plus backups_read
-- rest:read plus data_api_config_read
+Grant the token only these fine-grained permissions, all **Read only**, limited to this project:
+- Project settings — Read (identity preflight)
+- Backups — Read (backup inventory)
+- Data API config — Read (PostgREST settings)
 
-The resulting JSON contains backup metadata and the effective db_schema / db_extra_search_path / selected nonsecret pool configuration. It deliberately omits jwt_secret, PAT, database password, and all secret values. It performs no POST/PATCH/PUT/DELETE.
+The corresponding OAuth scope families documented by Supabase are `database:read` for backup inventory and `rest:read` for PostgREST configuration. Do not grant the Data API config secret-read permission. The script's saved JSON allowlists the nonsecret fields and deliberately omits the PostgREST `jwt_secret`, token, and all credential values. HTTP errors are reduced to status codes; response bodies are not saved or logged. Redirects are disabled. It performs no POST/PATCH/PUT/DELETE.
+
+Output location is fixed to `%LOCALAPPDATA%\PROJECT-IZI\Gate0\Evidence` and its ACL is restricted to the current Windows account, SYSTEM, and local Administrators. It refuses an output path within the repository and refuses to continue if the project id or region differs from the expected Singapore project.
 
 Review these values:
 - Does the API list any actual backup rows? Is status COMPLETED?
@@ -77,10 +81,13 @@ Run:
 
     .\scripts\windows\export-izi-manual-database-backup.ps1
 
-The script:
-1. Locally links the Supabase CLI workspace to the exact project reference (it may ask for the database password interactively; never place it in chat or Git).
-2. Exports schema, data, and custom roles as separate SQL files.
-3. Creates a SHA-256 manifest and writes everything into a private local folder under the owner's Documents directory.
+The script is pinned to the exact Singapore project; it does **not** run `supabase link` or change project-link metadata. It:
+1. Requires an existing Supabase CLI and running Docker engine; it does not install tools or upgrade any plan.
+2. Uses a secure local prompt for a scoped token with Project settings Read permission (identity preflight only) and a separate secure prompt for the database password. Credentials are passed to the CLI process through environment variables, not command-line arguments or files.
+3. Verifies project id, region, ACTIVE_HEALTHY status, and PostgreSQL 17.x before export.
+4. Exports schema, data, and custom roles as separate SQL files using the explicit `--remote=uwbcujjekbxtieockjyd` target.
+5. Calculates and re-reads SHA-256 for each file, writes a JSON manifest and a separate manifest SHA-256 file, then verifies the manifest hash.
+6. Stores the export under `%LOCALAPPDATA%\PROJECT-IZI\Backups` with a restrictive Windows ACL. Failed partial exports are removed. No dump or manifest is written to the Git repository.
 
 **Critical scope warning:** Supabase CLI db dump excludes managed schemas, including auth, storage, and extension-created schemas. The default schema dump contains no table data or custom roles, so the helper separately requests data-only and role-only exports. Even the three files together are an application database export, not a full Supabase project backup. They do not preserve:
 - Auth users, passwords, sessions, MFA, providers or Auth configuration;
@@ -233,3 +240,16 @@ Exact source snapshot commit: `2ffe22c885b016879e4baf56c57a77e668121408`.
 - Windows workflow `51528183555`: Success (both PowerShell Gate 0 scripts parsed, launcher checks, offline PowerShell collector smoke).
 
 The current source review and rollback test passed CI. No remote backup export, restore, Edge function delete/redeploy, production migration, or manual ingestion was performed. Later documentation-only/checksum-manifest commits may trigger new CI; use the actual latest PR head/status before any owner decision.
+
+
+## Gate 0 — hardened helper status (24 December 2026 WITA)
+
+Both Gate 0 scripts were tightened on the PR branch:
+- fixed project reference and Singapore region; no caller-provided target parameter;
+- explicit project identity preflight before backup, PostgREST or dump access;
+- GET-only Management API requests with redirects disabled and status-only failures;
+- explicit allowlist for PostgREST output (no jwt_secret);
+- fixed local output locations under LOCALAPPDATA, outside the repository, with restrictive Windows ACLs;
+- backup export uses explicit --remote reference without supabase link, verifies PostgreSQL 17.x and project ACTIVE_HEALTHY, and records per-file + manifest SHA-256;
+- backup export requires an existing Docker engine because the Supabase CLI runs pg_dump in a container; it stops before database access if Docker is unavailable.
+The latest Windows smoke workflow adds static contracts for these protections. These checks do not constitute execution of the scripts against the owner's machine, Management API, or production database.
