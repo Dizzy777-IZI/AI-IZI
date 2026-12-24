@@ -102,45 +102,58 @@ export function createFailClosedHandler(options: FailClosedOptions): (request: R
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
     try {
-      response = await fetchImpl(projectUrl + "/auth/v1/user", {
-        method: "GET",
-        headers: {
-          apikey: publishableKey,
-          Authorization: "Bearer " + match[1],
-        },
-        signal: controller.signal,
-      });
-    } catch {
-      return jsonResponse(503, "AUTH_VERIFICATION_UNAVAILABLE", requestOrigin, projectOrigin);
-    } finally {
-      clearTimeout(timer);
-    }
+      let response: Response;
+      try {
+        response = await fetchImpl(projectUrl + "/auth/v1/user", {
+          method: "GET",
+          headers: {
+            apikey: publishableKey,
+            Authorization: "Bearer " + match[1],
+          },
+          signal: controller.signal,
+        });
+      } catch {
+        return jsonResponse(
+          503,
+          controller.signal.aborted ? "AUTH_VERIFICATION_TIMEOUT" : "AUTH_VERIFICATION_UNAVAILABLE",
+          requestOrigin,
+          projectOrigin,
+        );
+      }
 
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      return jsonResponse(401, "OWNER_SESSION_INVALID", requestOrigin, projectOrigin);
-    }
-
-    let user: AuthUser;
-    try {
-      const raw = await readBoundedText(response, maxAuthResponseBytes);
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         return jsonResponse(401, "OWNER_SESSION_INVALID", requestOrigin, projectOrigin);
       }
-      user = parsed as AuthUser;
-    } catch {
-      return jsonResponse(401, "OWNER_SESSION_INVALID", requestOrigin, projectOrigin);
-    }
 
-    if (!isProjectOwner(user)) {
-      return jsonResponse(403, "PROJECT_IZI_OWNER_REQUIRED", requestOrigin, projectOrigin);
-    }
+      let user: AuthUser;
+      try {
+        const raw = await readBoundedText(response, maxAuthResponseBytes);
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return jsonResponse(401, "OWNER_SESSION_INVALID", requestOrigin, projectOrigin);
+        }
+        user = parsed as AuthUser;
+      } catch {
+        return jsonResponse(
+          controller.signal.aborted ? 503 : 401,
+          controller.signal.aborted ? "AUTH_VERIFICATION_TIMEOUT" : "OWNER_SESSION_INVALID",
+          requestOrigin,
+          projectOrigin,
+        );
+      }
 
-    // Deliberately fail closed after identity verification. No body is read and
-    // no database, Vault, scheduler, provider, or trading code is reachable.
-    return jsonResponse(503, "FUNCTION_DISABLED", requestOrigin, projectOrigin);
+      if (!isProjectOwner(user)) {
+        return jsonResponse(403, "PROJECT_IZI_OWNER_REQUIRED", requestOrigin, projectOrigin);
+      }
+
+      // Deliberately fail closed after identity verification. No body is read and
+      // no database, Vault, scheduler, provider, or trading code is reachable.
+      return jsonResponse(503, "FUNCTION_DISABLED", requestOrigin, projectOrigin);
+    } finally {
+      // The timeout stays active until the bounded Auth response has been fully read.
+      clearTimeout(timer);
+    }
   };
 }
