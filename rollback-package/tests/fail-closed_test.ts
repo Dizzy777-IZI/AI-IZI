@@ -97,3 +97,32 @@ Deno.test("Auth network exceptions return a generic fail-closed response", async
   assertStringIncludes(payload, "AUTH_VERIFICATION_UNAVAILABLE");
   assertEquals(payload.includes("network-error-with-secret-canary"), false);
 });
+
+
+Deno.test("Auth body timeout remains active until the response is fully read", async () => {
+  let bodyCancelled = false;
+  const handler = createFailClosedHandler({
+    projectUrl,
+    publishableKey,
+    timeoutMs: 10,
+    fetchImpl: async (_input, init = {}) => {
+      const signal = init.signal as AbortSignal;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal.addEventListener("abort", () => {
+            bodyCancelled = true;
+            controller.error(new DOMException("aborted", "AbortError"));
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  const response = await handler(new Request(projectUrl, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + ownerJwt },
+  }));
+  assertEquals(response.status, 503);
+  assertEquals((await response.json()).code, "AUTH_VERIFICATION_TIMEOUT");
+  assertEquals(bodyCancelled, true);
+});
