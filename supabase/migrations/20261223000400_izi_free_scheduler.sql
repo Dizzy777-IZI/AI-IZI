@@ -8,11 +8,11 @@ begin;
 do $izi_extension_preflight$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_net'
-             and extnamespace <> to_regnamespace('extensions')) then
+             and extnamespace is distinct from to_regnamespace('extensions')) then
     raise exception 'pg_net is installed in an unexpected extension namespace';
   end if;
   if exists (select 1 from pg_extension where extname = 'pg_cron'
-             and extnamespace <> to_regnamespace('pg_catalog')) then
+             and extnamespace is distinct from to_regnamespace('pg_catalog')) then
     raise exception 'pg_cron is installed in an unexpected extension namespace';
   end if;
 end
@@ -75,8 +75,11 @@ begin
   if to_regnamespace('net') is null
      or to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null
      or to_regclass('net.http_request_queue') is null
-     or to_regclass('net._http_response') is null then
-    raise exception 'pg_net runtime objects missing or incompatible; stop scheduler activation';
+     or to_regclass('net._http_response') is null
+     or to_regclass('cron.job') is null
+     or to_regclass('cron.job_run_details') is null
+     or to_regprocedure('cron.schedule(text,text,text)') is null then
+    raise exception 'pg_net/pg_cron runtime objects missing or incompatible; stop scheduler activation';
   end if;
 end
 $$;
