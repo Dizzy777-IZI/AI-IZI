@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
+import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
@@ -104,10 +105,8 @@ async function resolveSessionOwner(req: Request): Promise<string | null> {
     const raw = await readBoundedText(response, 32_768, "OWNER_SESSION_RESPONSE_TOO_LARGE");
     const user = asObject(JSON.parse(raw));
     if (!user) return null;
-    const app = asObject(user.app_metadata) ?? {};
-    const meta = asObject(user.user_metadata) ?? {};
-    if (app.project_role !== "izi_owner_console" || meta.workspace !== "PROJECT-IZI") return null;
-    return typeof user.id === "string" ? user.id : null;
+    if (!isProjectIziOwnerUser(user)) return null;
+    return user.id;
   } catch {
     return null;
   }
