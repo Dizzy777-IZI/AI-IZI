@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { heliusCredentialErrorCode } from "../_shared/provider-errors.ts";
 import { verifyHeliusApiKey } from "../_shared/helius-http.ts";
+import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -77,11 +78,7 @@ async function resolveOwner(req: Request): Promise<string> {
     if (error instanceof Error && ["OWNER_SESSION_RESPONSE_TOO_LARGE","OWNER_SESSION_RESPONSE_INVALID"].includes(error.message)) throw error;
     throw new Error("OWNER_SESSION_RESPONSE_INVALID");
   }
-  const app = user.app_metadata && typeof user.app_metadata === "object" ? user.app_metadata as JsonObject : {};
-  const meta = user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata as JsonObject : {};
-  if (app.project_role !== "izi_owner_console" || meta.workspace !== "PROJECT-IZI" || typeof user.id !== "string") {
-    throw new Error("PROJECT_IZI_OWNER_REQUIRED");
-  }
+  if (!isProjectIziOwnerUser(user)) throw new Error("PROJECT_IZI_OWNER_REQUIRED");
   return user.id;
 }
 
