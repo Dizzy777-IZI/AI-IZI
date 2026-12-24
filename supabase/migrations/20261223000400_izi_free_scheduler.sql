@@ -65,10 +65,11 @@ begin
 end
 $$;
 
--- Supabase-managed pg_net objects are owned by supabase_admin. Supabase
--- documents that REVOKE as postgres is ineffective and PUBLIC grants are
--- platform-managed; do not claim this migration secures the queue. Treat every
--- database LOGIN role as able to inspect queued headers. Keep net outside the
+-- Supabase-managed pg_net and pg_cron objects are owned by supabase_admin.
+-- Supabase documents that REVOKE as postgres cannot remove platform-issued
+-- PUBLIC grants. net queue headers are visible to database LOGIN roles; cron
+-- schema USAGE is restricted separately by Supabase defaults. This migration
+-- does not claim to alter either extension's managed ACLs. Keep net outside
 -- Data API exposed schemas and do not grant direct DB LOGIN to untrusted users.
 do $$
 begin
@@ -84,30 +85,41 @@ begin
 end
 $$;
 
-do $$
+do $izi_schedule_job$
+declare
+  v_job_id bigint;
 begin
-  if not exists (select 1 from cron.job where jobname = 'izi-free-ingest-30m') then
-    perform cron.schedule(
-      'izi-free-ingest-30m',
-      '*/30 * * * *',
-      $job$
-        select net.http_post(
-          url := 'https://uwbcujjekbxtieockjyd.supabase.co/functions/v1/izi-free-ingest',
-          headers := jsonb_build_object(
-            'Content-Type', 'application/json',
-            'apikey', 'sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP',
-            'x-izi-cron-token',
-            (select decrypted_secret
-             from vault.decrypted_secrets
-             where name = 'izi_helius_ingest_cron_token')
-          ),
-          body := jsonb_build_object('requested_at', now()),
-          timeout_milliseconds := 120000
-        ) as request_id;
-      $job$
-    );
+  v_job_id := cron.schedule(
+    'izi-free-ingest-30m',
+    '*/30 * * * *',
+    $job$
+      select net.http_post(
+        url := 'https://uwbcujjekbxtieockjyd.supabase.co/functions/v1/izi-free-ingest',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'apikey', 'sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP',
+          'x-izi-cron-token',
+          (select decrypted_secret
+           from vault.decrypted_secrets
+           where name = 'izi_helius_ingest_cron_token')
+        ),
+        body := jsonb_build_object('requested_at', now()),
+        timeout_milliseconds := 120000
+      ) as request_id;
+    $job$
+  );
+
+  if not exists (
+    select 1 from cron.job
+    where jobid = v_job_id
+      and jobname = 'izi-free-ingest-30m'
+      and username = current_user
+      and schedule = '*/30 * * * *'
+      and active
+  ) then
+    raise exception 'scheduler job was not created as the migration role with the expected active schedule';
   end if;
 end
-$$;
+$izi_schedule_job$;
 
 commit;
