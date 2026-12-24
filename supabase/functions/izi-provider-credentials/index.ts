@@ -8,6 +8,13 @@ const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const PUBLISHABLE_KEY = "sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP";
 const ALLOWED_ORIGINS = new Set(["null", "https://uwbcujjekbxtieockjyd.supabase.co"]);
 
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}, timeoutMs = 8_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try { return await fetch(input, { ...init, signal: controller.signal }); }
+  finally { clearTimeout(timer); }
+}
+
 function getServiceKey(): string | null {
   const secretSet = Deno.env.get("SUPABASE_SECRET_KEYS");
   if (secretSet) {
@@ -55,7 +62,7 @@ async function resolveOwner(req: Request): Promise<string> {
   const authorization = req.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) throw new Error("OWNER_SESSION_REQUIRED");
-  const response = await fetch(PROJECT_URL + "/auth/v1/user", {
+  const response = await fetchWithTimeout(PROJECT_URL + "/auth/v1/user", {
     method:"GET",
     headers:{apikey:PUBLISHABLE_KEY,Authorization:"Bearer "+match[1]},
   });
@@ -83,7 +90,7 @@ async function rpc(
   body: JsonObject = {},
 ): Promise<unknown> {
   if (!PROJECT_URL) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
-  const response = await fetch(PROJECT_URL + "/rest/v1/rpc/" + name, {
+  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/rpc/" + name, {
     method:"POST",headers:serviceHeaders(),body:JSON.stringify(body),
   });
   if (!response.ok) throw new Error("VAULT_OPERATION_FAILED_" + response.status);
