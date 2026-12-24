@@ -30,6 +30,7 @@ Deno.test("worker request network exception cannot leak Helius URL or canary key
   const error=await assertRejects(()=>requestHeliusJsonRpc(canary,{method:"getHealth"},{fetchImpl:async()=>{
     throw new TypeError("error sending request for url (https://mainnet.helius-rpc.com/?api-key="+canary+")");
   }}),Error,"HELIUS_REQUEST_FAILED");
+  assertEquals(error.message,"HELIUS_REQUEST_FAILED");
   assertEquals(error.message.includes(canary),false);
   assertEquals(error.message.includes("mainnet.helius-rpc.com"),false);
 });
@@ -39,6 +40,7 @@ Deno.test("credential verification network exception exposes only allowlisted co
   const error=await assertRejects(()=>verifyHeliusApiKey(canary,async()=>{
     throw new TypeError("fetch failed https://mainnet.helius-rpc.com/?api-key="+canary);
   }),Error,"HELIUS_VERIFY_FAILED");
+  assertEquals(error.message,"HELIUS_VERIFY_FAILED");
   assertEquals(heliusCredentialErrorCode(error),"HELIUS_VERIFY_FAILED");
   assertEquals(error.message.includes(canary),false);
   assertEquals(error.message.includes("https://"),false);
@@ -47,6 +49,7 @@ Deno.test("credential verification network exception exposes only allowlisted co
 Deno.test("credential verification bounds response body and sanitizes oversized payload",async()=>{
   const error=await assertRejects(()=>verifyHeliusApiKey("TEST_CANARY_KEY_123456",async()=>
     new Response("x".repeat(32_769))),Error,"HELIUS_VERIFY_RESPONSE_TOO_LARGE");
+  assertEquals(error.message,"HELIUS_VERIFY_RESPONSE_TOO_LARGE");
   assertEquals(error.message.includes("xxxxxxxx"),false);
 });
 
@@ -65,8 +68,10 @@ Deno.test("timeout, malformed JSON and successful getHealth are classified safel
   const timeout=await assertRejects(()=>requestHeliusJsonRpc("TEST_CANARY_KEY_123456",{method:"getHealth"},{fetchImpl:async()=>{
     throw new DOMException("runtime detail","AbortError");
   }}),Error,"HELIUS_TIMEOUT");
+  assertEquals(timeout.message,"HELIUS_TIMEOUT");
   assertEquals(timeout.message.includes("TEST_CANARY"),false);
   const bad=await assertRejects(()=>verifyHeliusApiKey("TEST_CANARY_KEY_123456",async()=>new Response("not-json")),Error,"HELIUS_VERIFY_INVALID_RESPONSE");
+  assertEquals(bad.message,"HELIUS_VERIFY_INVALID_RESPONSE");
   assertEquals(bad.message.includes("not-json"),false);
   await verifyHeliusApiKey("TEST_CANARY_KEY_123456",async()=>
     Response.json({jsonrpc:"2.0",id:1,result:"ok"}));
@@ -85,4 +90,5 @@ Deno.test("persisted run and public response objects serialize only safe Helius 
   assertEquals(serialized.includes("api-key"),false);
   assertEquals(serialized.includes("fetch failed"),false);
   assertEquals(serialized.includes("HELIUS_REQUEST_FAILED"),true);
+  assertEquals(failure.error_code,"HELIUS_REQUEST_FAILED");
 });

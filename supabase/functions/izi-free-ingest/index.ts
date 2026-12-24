@@ -18,7 +18,6 @@ const DEX_BASE = "https://api.dexscreener.com";
 const PAPRIKA_BASE = "https://api.dexpaprika.com";
 const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
 const MAX_CROSSCHECK_CANDIDATES = 2;
-const HELIUS_BASE = "https://mainnet.helius-rpc.com/";
 const MAX_CANDIDATES = 12;
 const MAX_HOLDER_WALLETS_PER_TOKEN = 3;
 const MAX_WALLET_TRANSACTIONS = 50;
@@ -82,7 +81,8 @@ async function rpcService(
   });
   if (!response.ok) throw new Error("INTERNAL_RPC_FAILED_" + response.status);
   if (response.status === 204) return null;
-  return await response.json();
+  const raw = await readBoundedText(response, 65_536, "INTERNAL_RPC_RESPONSE_TOO_LARGE");
+  try { return JSON.parse(raw); } catch { throw new Error("INTERNAL_RPC_INVALID_JSON"); }
 }
 async function resolveSessionOwner(req: Request): Promise<string | null> {
   const authorization = req.headers.get("authorization") ?? "";
@@ -93,11 +93,17 @@ async function resolveSessionOwner(req: Request): Promise<string | null> {
     headers: { apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + match[1] },
   });
   if (!response.ok) return null;
-  const user = await response.json() as JsonObject;
-  const app = asObject(user.app_metadata) ?? {};
-  const meta = asObject(user.user_metadata) ?? {};
-  if (app.project_role !== "izi_owner_console" || meta.workspace !== "PROJECT-IZI") return null;
-  return typeof user.id === "string" ? user.id : null;
+  try {
+    const raw = await readBoundedText(response, 32_768, "OWNER_SESSION_RESPONSE_TOO_LARGE");
+    const user = asObject(JSON.parse(raw));
+    if (!user) return null;
+    const app = asObject(user.app_metadata) ?? {};
+    const meta = asObject(user.user_metadata) ?? {};
+    if (app.project_role !== "izi_owner_console" || meta.workspace !== "PROJECT-IZI") return null;
+    return typeof user.id === "string" ? user.id : null;
+  } catch {
+    return null;
+  }
 }
 async function insertRows(
   table: "izi_ingestion_runs" | "izi_onchain_snapshots",
@@ -639,7 +645,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!ownerId) {
-    const sessionOwner = await resolveSessionOwner(req);
+    let sessionOwner: string | null;
+    try { sessionOwner = await resolveSessionOwner(req); }
+    catch { return jsonResponse({ ok:false, code:"OWNER_SESSION_VERIFICATION_FAILED" }, 401, origin); }
     if (!sessionOwner) return jsonResponse({ ok: false, code: "OWNER_SESSION_REQUIRED" }, 401, origin);
     try { ownerId = String(await rpcService("izi_get_project_izi_owner_id") ?? ""); }
     catch { return jsonResponse({ ok: false, code: "OWNER_LOOKUP_FAILED" }, 503, origin); }

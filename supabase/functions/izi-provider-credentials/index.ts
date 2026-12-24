@@ -110,12 +110,20 @@ Deno.serve(async (req: Request) => {
   catch { return json({ ok: false, code: "PROJECT_OWNER_LOOKUP_FAILED" }, 503, origin); }
   if (!ownerId || ownerId !== sessionOwner) return json({ ok: false, code: "PROJECT_IZI_OWNER_REQUIRED" }, 403, origin);
 
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return json({ ok:false, code:"REQUEST_TOO_LARGE" }, 413, origin);
+  }
   let body: JsonObject;
   try {
-    const raw = await req.text();
-    if (new TextEncoder().encode(raw).length > 4096) return json({ ok: false, code: "REQUEST_TOO_LARGE" }, 413, origin);
-    body = JSON.parse(raw) as JsonObject;
-  } catch { return json({ ok: false, code: "INVALID_JSON" }, 400, origin); }
+    const raw = await readBoundedText(new Response(req.body), 4096, "REQUEST_TOO_LARGE");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ ok:false, code:"INVALID_JSON" }, 400, origin);
+    body = parsed as JsonObject;
+  } catch (error) {
+    if (error instanceof Error && error.message === "REQUEST_TOO_LARGE") return json({ ok:false, code:"REQUEST_TOO_LARGE" }, 413, origin);
+    return json({ ok:false, code:"INVALID_JSON" }, 400, origin);
+  }
 
   const action = String(body.action ?? "");
   const params = body.params && typeof body.params === "object" ? body.params as JsonObject : {};
