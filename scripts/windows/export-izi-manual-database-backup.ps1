@@ -102,15 +102,15 @@ try {
   $roleDump = Join-Path $outputDirectory "custom-roles.sql"
 
   Write-Host "Export 1/3: schema from $ExpectedProjectRef ($ExpectedRegion, PostgreSQL $postgresVersion)."
-  & $cli.Source db dump "--remote=$ExpectedProjectRef" "--file=$schemaDump"
+  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" "--file=$schemaDump"
   if ($LASTEXITCODE -ne 0) { throw "Schema export failed. Partial output will be removed." }
 
   Write-Host "Export 2/3: application data."
-  & $cli.Source db dump "--remote=$ExpectedProjectRef" --data-only "--file=$dataDump"
+  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" --data-only "--file=$dataDump"
   if ($LASTEXITCODE -ne 0) { throw "Data export failed. Partial output will be removed." }
 
   Write-Host "Export 3/3: custom roles."
-  & $cli.Source db dump "--remote=$ExpectedProjectRef" --role-only "--file=$roleDump"
+  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" --role-only "--file=$roleDump"
   if ($LASTEXITCODE -ne 0) { throw "Role export failed. Partial output will be removed." }
 
   $manifestFiles = @()
