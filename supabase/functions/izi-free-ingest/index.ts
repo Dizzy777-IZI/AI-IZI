@@ -40,6 +40,13 @@ function numberOrNull(value: unknown): number | null {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}, timeoutMs = 8_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try { return await fetch(input, { ...init, signal: controller.signal }); }
+  finally { clearTimeout(timer); }
+}
+
 function getServiceKey(): string | null {
   const secretSet = Deno.env.get("SUPABASE_SECRET_KEYS");
   if (secretSet) {
@@ -74,7 +81,7 @@ async function rpcService(
   body: JsonObject = {},
 ): Promise<unknown> {
   if (!PROJECT_URL) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
-  const response = await fetch(PROJECT_URL + "/rest/v1/rpc/" + name, {
+  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/rpc/" + name, {
     method: "POST",
     headers: serviceHeaders(),
     body: JSON.stringify(body),
@@ -88,7 +95,7 @@ async function resolveSessionOwner(req: Request): Promise<string | null> {
   const authorization = req.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) return null;
-  const response = await fetch(PROJECT_URL + "/auth/v1/user", {
+  const response = await fetchWithTimeout(PROJECT_URL + "/auth/v1/user", {
     method: "GET",
     headers: { apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + match[1] },
   });
@@ -111,7 +118,7 @@ async function insertRows(
   onConflict: string,
 ): Promise<void> {
   if (rows.length === 0) return;
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     PROJECT_URL + "/rest/v1/" + table + "?on_conflict=" + encodeURIComponent(onConflict),
     {
       method: "POST",
@@ -128,7 +135,7 @@ async function deleteExpired(
   column: "started_at" | "captured_at",
 ): Promise<void> {
   const query = new URLSearchParams({ owner_id: "eq." + ownerId, [column]: "lt." + cutoff });
-  const response = await fetch(PROJECT_URL + "/rest/v1/" + table + "?" + query, {
+  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/" + table + "?" + query, {
     method: "DELETE",
     headers: serviceHeaders({ Prefer: "return=minimal" }),
   });
@@ -142,7 +149,7 @@ async function cleanupExpired(ownerId: string): Promise<void> {
 }
 async function updateRun(ownerId: string, runId: string, patch: JsonObject): Promise<void> {
   const query = new URLSearchParams({ owner_id: "eq." + ownerId, run_id: "eq." + runId });
-  const response = await fetch(PROJECT_URL + "/rest/v1/izi_ingestion_runs?" + query, {
+  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/izi_ingestion_runs?" + query, {
     method: "PATCH",
     headers: serviceHeaders({ Prefer: "return=minimal" }),
     body: JSON.stringify(patch),
