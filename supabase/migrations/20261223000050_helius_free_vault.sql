@@ -84,8 +84,7 @@ set search_path = pg_catalog, auth, pg_temp
 as $function$
   select case when count(*) = 1 then (array_agg(id))[1] else null end
   from auth.users
-  where raw_app_meta_data ->> 'project_role' = 'izi_owner_console'
-    and raw_user_meta_data ->> 'workspace' = 'PROJECT-IZI';
+  where raw_app_meta_data ->> 'project_role' = 'izi_owner_console';
 $function$;
 
 revoke all on function public.izi_get_project_izi_owner_id() from public, anon, authenticated;
