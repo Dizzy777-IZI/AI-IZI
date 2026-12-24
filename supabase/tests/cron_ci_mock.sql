@@ -56,15 +56,15 @@ end
 $function$;
 grant execute on function cron.unschedule(text) to public;
 
-create function cron.alter_job(job_id bigint, active boolean)
+create function cron.alter_job(p_job_id bigint, p_active boolean)
 returns void
 language plpgsql
 security definer
 set search_path = pg_catalog, cron, pg_temp
 as $function$
 begin
-  update cron.job set active = alter_job.active
-  where jobid = alter_job.job_id and username = session_user;
+  update cron.job set active = p_active
+  where jobid = p_job_id and username = session_user;
   if not found then raise exception 'job not owned by session role'; end if;
 end
 $function$;
