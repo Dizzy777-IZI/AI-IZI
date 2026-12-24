@@ -117,7 +117,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "Schema export failed. Partial output will be removed." }
 
   Write-Host "Export 2/3: application data."
-  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --use-copy --data-only "--file=$dataDump"
+  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --use-copy --data-only -x storage.buckets_vectors -x storage.vector_indexes -x storage.buckets_analytics "--file=$dataDump"
   if ($LASTEXITCODE -ne 0) { throw "Data export failed. Partial output will be removed." }
 
   Write-Host "Export 3/3: custom roles."
@@ -157,6 +157,11 @@ try {
       "Database rows from the CLI data-only dump. Supabase restore documentation says this can include Auth user, identity, MFA, session/refresh-token data and Storage database metadata.",
       "Custom database role definitions, subject to Supabase CLI reserved-role filtering."
     )
+    excluded_table_data = @(
+      "storage.buckets_vectors",
+      "storage.vector_indexes",
+      "storage.buckets_analytics"
+    )
     excluded_or_separate_recovery = @(
       "Definitions/migrations of Supabase-managed schemas such as auth, storage, cron, vault and extension-owned schemas; the target Supabase stack supplies its own managed schemas.",
       "Storage object bytes and external object-store contents; only database metadata may be present in the data-only dump.",
@@ -175,6 +180,7 @@ try {
       "This is a logical database export, not a full-project backup.",
       "The schema-only dump omits Supabase-managed schema definitions; data-only may still include rows from managed Auth/Storage tables.",
       "The data-only file may contain credentials-derived data such as password hashes, MFA material and refresh tokens; protect it as highly sensitive.",
+      "Data-only export excludes storage.buckets_vectors, storage.vector_indexes and storage.buckets_analytics per Supabase self-hosted restore guidance.",
       "Storage object bytes, Vault values, service configuration, Edge runtime secrets and project-level settings are not covered.",
       "Schema, data and custom roles are exported separately; restore must be tested on a disposable PostgreSQL 17/Supabase local target.",
       "The script does not perform any production DDL, data write, migration, or restore."
