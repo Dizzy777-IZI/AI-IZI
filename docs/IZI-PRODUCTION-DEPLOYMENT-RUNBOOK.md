@@ -121,6 +121,13 @@ After Step A, verify:
 - Extra search path does not introduce privileged internal schemas into an unsafe function-resolution path.
 - Database grants and Data API exposure are reviewed independently.
 
+Additional read-only catalog risk findings (24 December 2026 WITA):
+- `extensions` has schema USAGE for anon/authenticated; `pg_stat_statements` and `pg_stat_statements_info` views are selectable by those roles, and many installed extension functions have EXECUTE grants. If `extensions` were exposed through PostgREST, the API could expose query-statistics views and extension RPCs. Do not expose it without a documented need.
+- `storage` has schema USAGE and some table/function grants for anon/authenticated. Do not expose the internal Storage schema through PostgREST. Supabase Storage APIs use their own service layer.
+- `vault` denies schema USAGE and inspected secret/function privileges to anon/authenticated; service_role access remains.
+- Count-only inventory: one Auth user, one public Storage bucket, one Storage object metadata row, and zero Vault secrets. The object bytes are not included in CLI database dumps. Bucket/object content was not fetched or backed up.
+- These are PostgreSQL grants and object counts, not effective PostgREST configuration. The actual `db_schema` and `db_extra_search_path` remain unknown until the GET /postgrest result is captured.
+
 No production setting was changed.
 
 ## Gate 1 — base migrations (reviewed, not approved/applied)
