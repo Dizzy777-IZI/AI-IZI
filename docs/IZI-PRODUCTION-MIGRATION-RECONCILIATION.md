@@ -1,6 +1,6 @@
 # PROJECT IZI — production migration reconciliation
 
-**Audit basis:** source branch `chore/runtime-source-reconcile-v13`, reviewed head `e81fc62856eb52be9416ad293a4d40836a2dac44`; Supabase project `uwbcujjekbxtieockjyd`, Singapore (`ap-southeast-1`), PostgreSQL 17.12.  
+**Audit basis:** source branch `chore/runtime-source-reconcile-v13`, reviewed source/test head `8d05addc312ee8a17f885189bf29f796459f8148`; Supabase project `uwbcujjekbxtieockjyd`, Singapore (`ap-southeast-1`), PostgreSQL 17.12.  
 **Production inspection:** read-only, 24 December 2026 WITA. This document records a preflight review, not deployment authorization.
 
 ## Decision
@@ -99,13 +99,13 @@ CI currently runs PostgreSQL migration/RLS tests with a minimal Auth/Vault/cron/
 
 ## Checksums
 
-GitHub Contents API blob SHA-1 values for the reviewed migration files at source baseline `e81fc62856eb52be9416ad293a4d40836a2dac44`:
+GitHub Contents API blob SHA-1 values for the reviewed migration files at source/test baseline `8d05addc312ee8a17f885189bf29f796459f8148`:
 
 | File | Git blob SHA-1 |
 |---|---|
 | `20261223000050_helius_free_vault.sql` | `efd34ebb41b3d8039f163fc0835ab9552da2647e` |
 | `20261223000300_izi_free_pipeline.sql` | `be0143ceb1eb9bc7cf4b1b65647ccc0d57405b52` |
-| `20261223000400_izi_free_scheduler.sql` | `b6444b7a3e06f687ef9cfd68a8450457afb7f7cd` |
+| `20261223000400_izi_free_scheduler.sql` | `dbd513edaa8e749ed1cdf13f22650c5098f2504f` |
 
 Re-fetch and recompute all file checksums at the final PR head before any future approval. These are Git blob SHA-1 identifiers, not SHA-256 file digests.
 
