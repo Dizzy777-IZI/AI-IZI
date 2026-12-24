@@ -56,20 +56,25 @@ This means there is no plan-provided daily recovery point or PITR guarantee for 
 ### Owner-side evidence collectors added
 
 1. scripts/windows/get-izi-gate0-evidence.ps1
-   - Performs GET-only requests to /v1/projects/{ref}/database/backups and /v1/projects/{ref}/postgrest.
-   - Requires a scoped Management API PAT entered with Read-Host -AsSecureString.
-   - Required token permissions: database:read + backups_read and rest:read + data_api_config_read.
-   - Stores only backup metadata and db_schema / db_extra_search_path / nonsecret pool settings. It deliberately omits jwt_secret and never makes a write request.
+   - Fixed to project ref uwbcujjekbxtieockjyd and Singapore region ap-southeast-1; it has no caller-overridable project/output parameters.
+   - Uses a secure local prompt for a scoped Supabase PAT. It first GETs the project endpoint and validates exact id/region, then GETs /database/backups and /postgrest. Redirects are disabled; errors are reduced to HTTP status only.
+   - Required fine-grained PAT permissions, limited to this project and Read only: Project settings (identity preflight), Backups (backup inventory), and Data API config (PostgREST settings). Corresponding OAuth scope families are database:read and rest:read. Data API config secret-read is not needed.
+   - Saves only allowlisted backup metadata and db_schema / db_extra_search_path / max_rows / nonsecret pool settings; it deliberately omits PostgREST jwt_secret, token and credential values.
+   - Output is fixed under %LOCALAPPDATA%\PROJECT-IZI\Gate0\Evidence, ACL-restricted to the current Windows user, SYSTEM and Administrators; the repository path is rejected.
 
 2. scripts/windows/export-izi-manual-database-backup.ps1
-   - Uses Supabase CLI to export application schema, application data, and custom roles to a private local folder.
-   - Writes a SHA-256 manifest.
-   - Does not claim to be a full Supabase project backup: CLI db dump excludes managed schemas such as auth, storage, and extension-owned schemas. Schema dump does not include table data by default; the script requests data and role exports separately.
-   - Does not export Auth users/passwords/sessions, Storage object bytes, Vault secrets, deployed Edge Functions, Auth settings, PostgREST settings, or project secrets.
+   - Fixed to the same project and region; it performs a Management API project identity read and verifies ACTIVE_HEALTHY + PostgreSQL 17.x before any dump.
+   - Does not run supabase link. It calls the CLI with explicit --remote=<project-ref> and --workdir=<repository> and requires an existing Supabase CLI plus a running Docker engine.
+   - Secure local prompts obtain a scoped token with Project settings Read permission and the database password. They are supplied to the CLI child process as environment variables, not command-line arguments or files.
+   - Exports application schema, data and custom roles separately; hashes each output twice, saves file sizes/SHA-256 in manifest.json, creates manifest.sha256, and re-reads/verifies the manifest digest.
+   - Output is fixed under %LOCALAPPDATA%\PROJECT-IZI\Backups, outside the repository, with restrictive Windows ACL. Partial artifacts are deleted on failure.
+   - Does not claim to be a full Supabase project backup: CLI db dump excludes managed schemas such as auth, storage, and extension-created schemas. It does not capture Auth identities/settings, Storage object bytes, Vault secrets, Edge Function runtime secrets, PostgREST settings, project settings, network restrictions or Realtime configuration.
 
 ### Restore result and Gate 0 decision
 
 **Restore not tested.** There is no backup/export artifact in this environment to restore. The helper scripts are source-prepared; they do not prove a backup exists or that restore works.
+
+The Supabase connector currently available to this session does not expose the Management API backup-list or PostgREST-configuration GET endpoints. SQL current_setting('pgrst.db_schemas', true), current_setting('pgrst.db_extra_search_path', true), and current_setting('pgrst.db_max_rows', true) returned NULL on the connector's database session; these NULL values are not evidence of an empty or safe exposed schema list. No scoped PAT or database password is available to this execution session. The hardened local collector is therefore the required path to retrieve the effective remote settings and produce the dump. No credential is requested through chat.
 
 Gate 0 remains blocked until the owner has:
 - captured the Management API JSON report;
