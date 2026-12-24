@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { readBoundedText } from "../_shared/bounded-response.ts";
 import { heliusCredentialErrorCode } from "../_shared/provider-errors.ts";
+import { verifyHeliusApiKey } from "../_shared/helius-http.ts";
 
 type JsonObject = Record<string, unknown>;
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -44,16 +46,30 @@ function json(body: JsonObject, status: number, origin: string | null): Response
   });
 }
 
+function ownerSessionErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  const safe = new Set(["OWNER_SESSION_REQUIRED","OWNER_SESSION_INVALID","PROJECT_IZI_OWNER_REQUIRED","OWNER_SESSION_RESPONSE_TOO_LARGE","OWNER_SESSION_RESPONSE_INVALID"]);
+  return safe.has(message) ? message : "OWNER_SESSION_VERIFICATION_FAILED";
+}
 async function resolveOwner(req: Request): Promise<string> {
   const authorization = req.headers.get("authorization") ?? "";
-  const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
+  const match = authorization.match(/^Bearer\\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) throw new Error("OWNER_SESSION_REQUIRED");
   const response = await fetch(PROJECT_URL + "/auth/v1/user", {
-    method: "GET",
-    headers: { apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + match[1] },
+    method:"GET",
+    headers:{apikey:PUBLISHABLE_KEY,Authorization:"Bearer "+match[1]},
   });
   if (!response.ok) throw new Error("OWNER_SESSION_INVALID");
-  const user = await response.json() as JsonObject;
+  let user: JsonObject;
+  try {
+    const raw = await readBoundedText(response,32_768,"OWNER_SESSION_RESPONSE_TOO_LARGE");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("OWNER_SESSION_RESPONSE_INVALID");
+    user = parsed as JsonObject;
+  } catch (error) {
+    if (error instanceof Error && ["OWNER_SESSION_RESPONSE_TOO_LARGE","OWNER_SESSION_RESPONSE_INVALID"].includes(error.message)) throw error;
+    throw new Error("OWNER_SESSION_RESPONSE_INVALID");
+  }
   const app = user.app_metadata && typeof user.app_metadata === "object" ? user.app_metadata as JsonObject : {};
   const meta = user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata as JsonObject : {};
   if (app.project_role !== "izi_owner_console" || meta.workspace !== "PROJECT-IZI" || typeof user.id !== "string") {
@@ -68,45 +84,12 @@ async function rpc(
 ): Promise<unknown> {
   if (!PROJECT_URL) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
   const response = await fetch(PROJECT_URL + "/rest/v1/rpc/" + name, {
-    method: "POST",
-    headers: serviceHeaders(),
-    body: JSON.stringify(body),
+    method:"POST",headers:serviceHeaders(),body:JSON.stringify(body),
   });
   if (!response.ok) throw new Error("VAULT_OPERATION_FAILED_" + response.status);
   if (response.status === 204) return null;
-  return await response.json();
-}
-
-async function verifyHeliusKey(apiKey: string): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(
-      "https://mainnet.helius-rpc.com/?api-key=" + encodeURIComponent(apiKey),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
-        signal: controller.signal,
-      },
-    );
-    let payload: JsonObject = {};
-    try { payload = await response.json(); } catch { /* report a safe status below */ }
-    if (!response.ok || payload.result !== "ok") {
-      const rawCode = payload.error && typeof payload.error === "object"
-        ? (payload.error as JsonObject).code
-        : null;
-      const code = typeof rawCode === "number" && Number.isInteger(rawCode) && Math.abs(rawCode) <= 99_999_999
-        ? String(rawCode)
-        : "unknown";
-      throw new Error("HELIUS_KEY_VERIFICATION_FAILED_HTTP_" + response.status + "_CODE_" + code);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw new Error("HELIUS_VERIFY_TIMEOUT");
-    throw new Error(heliusCredentialErrorCode(error));
-  } finally {
-    clearTimeout(timeout);
-  }
+  const raw = await readBoundedText(response,65_536,"VAULT_RESPONSE_TOO_LARGE");
+  try { return JSON.parse(raw); } catch { throw new Error("VAULT_RESPONSE_INVALID"); }
 }
 
 Deno.serve(async (req: Request) => {
@@ -118,8 +101,8 @@ Deno.serve(async (req: Request) => {
   let sessionOwner: string;
   try { sessionOwner = await resolveOwner(req); }
   catch (error) {
-    const message = error instanceof Error ? error.message : "OWNER_SESSION_INVALID";
-    return json({ ok: false, code: message }, message === "PROJECT_IZI_OWNER_REQUIRED" ? 403 : 401, origin);
+    const code = ownerSessionErrorCode(error);
+    return json({ ok:false, code }, code === "PROJECT_IZI_OWNER_REQUIRED" ? 403 : 401, origin);
   }
 
   let ownerId: string;
@@ -149,10 +132,9 @@ Deno.serve(async (req: Request) => {
     if (apiKey.length < 16 || apiKey.length > 256 || !/^[A-Za-z0-9_-]+$/.test(apiKey)) {
       return json({ ok: false, code: "HELIUS_API_KEY_FORMAT_INVALID" }, 400, origin);
     }
-    try { await verifyHeliusKey(apiKey); }
+    try { await verifyHeliusApiKey(apiKey); }
     catch (error) {
-      const message = error instanceof Error ? error.message : "HELIUS_KEY_VERIFICATION_FAILED";
-      return json({ ok: false, code: message }, 400, origin);
+      return json({ ok:false, code:heliusCredentialErrorCode(error) }, 400, origin);
     }
     try {
       await rpc("izi_set_helius_api_key", { p_owner_id: ownerId, p_api_key: apiKey });

@@ -3,11 +3,11 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
-import { assertHeliusHttpOk } from "../_shared/helius-http.ts";
+import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
 import { normalizeGeckoNewPoolCandidates } from "../_shared/geckoterminal-discovery.ts";
-import { heliusErrorCode, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
+import { heliusFailureResult, isHeliusAccessBlocked, providerErrorCode } from "../_shared/provider-errors.ts";
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
 import { mergeDiscoveryCandidates } from "../_shared/discovery-candidates.ts";
 
@@ -167,51 +167,6 @@ async function fetchJson(url: string, maxBytes = MAX_RESPONSE_BYTES, extraHeader
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("UPSTREAM_TIMEOUT");
     throw error;
-  } finally { clearTimeout(timer); }
-}
-async function postJson(url: string, body: JsonObject, maxBytes = MAX_RESPONSE_BYTES): Promise<JsonObject> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    // HTTP failures are classified before reading untrusted or potentially
-    // non-JSON bodies. This guarantees 401/403/429 stop optional wallet calls.
-    await assertHeliusHttpOk(response);
-    let raw: string;
-    try {
-      raw = await readBoundedText(response, maxBytes);
-    } catch (error) {
-      if (error instanceof Error && error.message === "UPSTREAM_RESPONSE_TOO_LARGE") {
-        throw new Error("HELIUS_RESPONSE_TOO_LARGE");
-      }
-      throw new Error("HELIUS_REQUEST_FAILED");
-    }
-    let payload: JsonObject;
-    try {
-      payload = asObject(JSON.parse(raw)) ?? {};
-    } catch {
-      throw new Error("HELIUS_INVALID_JSON");
-    }
-    if (payload.error) {
-      const rpcError = asObject(payload.error) ?? {};
-      const rawCode = rpcError.code;
-      const safeCode = (typeof rawCode === "number" && Number.isInteger(rawCode) && Math.abs(rawCode) <= 99_999_999)
-        ? String(rawCode)
-        : "unknown";
-      throw new Error("HELIUS_HTTP_" + response.status + "_RPC_" + safeCode);
-    }
-    const result = asObject(payload.result);
-    if (!result) throw new Error("HELIUS_RESULT_MISSING");
-    return result;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw new Error("HELIUS_TIMEOUT");
-    if (error instanceof Error && /^(HELIUS_|UPSTREAM_RESPONSE_TOO_LARGE)/.test(error.message)) throw error;
-    throw new Error("HELIUS_REQUEST_FAILED");
   } finally { clearTimeout(timer); }
 }
 function profileCandidates(payload: unknown): JsonObject[] {
@@ -436,16 +391,16 @@ async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonO
   return output;
 }
 async function heliusRpc(apiKey: string, method: string, params: unknown): Promise<JsonObject> {
-  return await postJson(
-    HELIUS_BASE + "?api-key=" + encodeURIComponent(apiKey),
-    { jsonrpc: "2.0", id: "izi", method, params: [params] } as JsonObject,
-  );
+  const result = await requestHeliusJsonRpc(apiKey,{jsonrpc:"2.0",id:"izi",method,params:[params]});
+  const object = asObject(result);
+  if (!object) throw new Error("HELIUS_RESULT_MISSING");
+  return object;
 }
 async function heliusRpcArray(apiKey: string, method: string, params: unknown[]): Promise<JsonObject> {
-  return await postJson(
-    HELIUS_BASE + "?api-key=" + encodeURIComponent(apiKey),
-    { jsonrpc: "2.0", id: "izi", method, params } as JsonObject,
-  );
+  const result = await requestHeliusJsonRpc(apiKey,{jsonrpc:"2.0",id:"izi",method,params});
+  const object = asObject(result);
+  if (!object) throw new Error("HELIUS_RESULT_MISSING");
+  return object;
 }
 function transactionTime(tx: JsonObject): number | null {
   const time = toNumber(tx.blockTime);
@@ -870,13 +825,7 @@ Deno.serve(async (req: Request) => {
           summaries: summaryCount,
         });
       } catch (error) {
-        results.push({
-          dataset: "wallet_analysis",
-          provider: "helius",
-          token_address: candidate.token_address,
-          ok: false,
-          error_code: heliusErrorCode(error),
-        });
+        results.push(heliusFailureResult(String(candidate.token_address ?? ""), error));
         if (isHeliusAccessBlocked(error)) {
           heliusAccessBlocked = true;
           break;

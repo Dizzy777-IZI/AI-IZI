@@ -24,11 +24,19 @@ export function heliusErrorCode(error: unknown): string {
 
 export function heliusCredentialErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (/^HELIUS_KEY_VERIFICATION_FAILED_HTTP_[1-5]\d{2}_CODE_(?:-?\d{1,8}|unknown)$/.test(message)) {
-    return message;
-  }
-  if (message === "HELIUS_VERIFY_TIMEOUT") return message;
-  return "HELIUS_VERIFY_FAILED";
+  if (/^HELIUS_KEY_VERIFICATION_FAILED_HTTP_[1-5]\d{2}_CODE_(?:-?\d{1,8}|unknown)$/.test(message)) return message;
+  const safe = new Set(["HELIUS_VERIFY_TIMEOUT","HELIUS_VERIFY_RESPONSE_TOO_LARGE","HELIUS_VERIFY_INVALID_RESPONSE"]);
+  return safe.has(message) ? message : "HELIUS_VERIFY_FAILED";
+}
+
+export function heliusFailureResult(tokenAddress: string, error: unknown): Record<string, unknown> {
+  return {
+    dataset: "wallet_analysis",
+    provider: "helius",
+    token_address: tokenAddress,
+    ok: false,
+    error_code: heliusErrorCode(error),
+  };
 }
 
 export function isHeliusAccessBlocked(error: unknown): boolean {
