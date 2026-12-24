@@ -1,0 +1,8 @@
+# Isolated first-deployment rollback package. Both functions require a valid user JWT.
+# The code then checks trusted app_metadata and returns FUNCTION_DISABLED without
+# calling database, Vault, providers, scheduler or trading services.
+[functions.izi-free-ingest]
+verify_jwt = true
+
+[functions.izi-provider-credentials]
+verify_jwt = true
