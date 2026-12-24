@@ -73,8 +73,13 @@ jobs:
           }
           if ($backup -notmatch 'Get-FileHash' -or
               $backup -notmatch 'manifest\.sha256' -or
-              $backup -notmatch 'icacls\.exe') {
-            throw "Backup helper must verify hashes and restrict local artifact permissions."
+              $backup -notmatch 'icacls\.exe' -or
+              $backup -notmatch '--use-copy' -or
+              $backup -notmatch 'MFA factors' -or
+              $backup -notmatch 'refresh-token' -or
+              $backup -notmatch 'local_storage_encryption' -or
+              $backup -notmatch 'does NOT encrypt the output volume') {
+            throw "Backup helper must hash files, restrict ACLs, use COPY export, disclose Auth-data sensitivity, and not imply ACL equals encryption."
           }
 
       - name: Verify launcher has no credentials or trading commands
