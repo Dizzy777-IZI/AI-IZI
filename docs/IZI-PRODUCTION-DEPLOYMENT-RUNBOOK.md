@@ -1,6 +1,6 @@
 # PROJECT IZI — zero-cost production deployment runbook
 
-**Review source baseline:** `e81fc62856eb52be9416ad293a4d40836a2dac44` on `chore/runtime-source-reconcile-v13`.  
+**Review source baseline:** `8d05addc312ee8a17f885189bf29f796459f8148` on `chore/runtime-source-reconcile-v13`.  
 **Production target:** `PROJECT-IZI-Singapore` / `uwbcujjekbxtieockjyd` / `ap-southeast-1` / PostgreSQL 17.12.  
 **Review date:** 24 December 2026 WITA. **Budget:** Rp0.
 
