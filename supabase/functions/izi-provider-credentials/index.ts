@@ -53,7 +53,7 @@ function ownerSessionErrorCode(error: unknown): string {
 }
 async function resolveOwner(req: Request): Promise<string> {
   const authorization = req.headers.get("authorization") ?? "";
-  const match = authorization.match(/^Bearer\\s+([A-Za-z0-9._-]+)$/i);
+  const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) throw new Error("OWNER_SESSION_REQUIRED");
   const response = await fetch(PROJECT_URL + "/auth/v1/user", {
     method:"GET",

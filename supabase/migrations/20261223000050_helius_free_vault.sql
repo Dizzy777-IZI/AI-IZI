@@ -58,8 +58,6 @@ grant execute on function public.izi_set_helius_api_key(uuid,text) to service_ro
 grant execute on function public.izi_get_helius_api_key(uuid) to service_role;
 grant execute on function public.izi_delete_helius_api_key(uuid) to service_role;
 
-commit;
-
 
 -- Owner lookup is required for authenticated manual ingestion before the
 -- optional scheduler is activated. The scheduler migration repeats it safely.
@@ -77,3 +75,5 @@ $function$;
 
 revoke all on function public.izi_get_project_izi_owner_id() from public, anon, authenticated;
 grant execute on function public.izi_get_project_izi_owner_id() to service_role;
+
+commit;
