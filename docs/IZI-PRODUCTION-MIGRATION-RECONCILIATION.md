@@ -223,3 +223,34 @@ Before activating any scheduler, create a separately reviewed cleanup policy ret
 6. **Leaked Password Protection:** separately decide whether to enable; currently disabled and unchanged.
 
 **Status:** Gate 0 not closed; Gate 1 source reviewed and disposable rollback-tested; Gate 2 rollback source package unit-tested but not end-to-end deployed; scheduler remains NO-GO. No production changes.
+
+
+## Source archive and SHA-256 provenance
+
+A recovery-source snapshot was taken at branch commit `2ffe22c885b016879e4baf56c57a77e668121408`. The commit contains:
+- `recovery-archive/SHA256SUMS.json` and `recovery-archive/SHA256SUMS.txt`: 30 source/config/script artifacts with SHA-256 calculated over exact UTF-8 bytes.
+- `recovery-archive/deployed-edge-functions/manifest.json`: production version, `verify_jwt`, creation/update metadata, and Supabase platform `ezbr_sha256` for the four deployed Edge Functions.
+- Archived deployed entrypoints under `recovery-archive/deployed-edge-functions/{slug}/v{version}/index.ts`.
+
+The Supabase platform digest (`ezbr_sha256`) is retained separately from the SHA-256 of the archived raw `index.ts` source. These digests have different subjects and are not interchangeable. The four archived deployed sources were scanned for literal service-role keys, JWTs, `sb_secret` values and hard-coded GMGN X-APIKEY values; none were detected by the source scan. This is a source recovery copy, not a full Edge Function deployment bundle (runtime secrets/configuration are intentionally excluded).
+
+Primary file checksum table:
+
+| File | SHA-256 | Gate / purpose |
+|---|---|---|
+| `20261223000050_helius_free_vault.sql` | `bd2a435376dbeb1c0e0789b1f7544c39d628505298a0744005f050830a9b8c74` | Gate 1 — Vault RPCs |
+| `20261223000300_izi_free_pipeline.sql` | `1aeae794ce328a00c6b526827d2f629e5f1a15f6a1e685c5105f9384638e17f4` | Gate 1 — pipeline tables |
+| `20261223000400_izi_free_scheduler.sql` | `fba81ba6ca9ca40c7e67f952d1feb2bd1acdbf0bd6fea8e3e20936e7f146e2e0` | Future scheduler gate; DO NOT APPLY |
+| `izi-provider-credentials/index.ts` | `db360075179f5e49f5bcc8dd560e06fb1bb132e0bb944098d3f806a351082f4c` | Gate 2 |
+| `izi-free-ingest/index.ts` | `849647fe83b10a50f4d2498c41c976ade260df6c54862faea9df10438c016942` | Gate 2 / manual ingestion |
+| `rollback-package/supabase/functions/_shared/fail-closed.ts` | `36c068ac1fe3d76da56a5d7ed4114b8168672265a9cfeff28ccbdefa2d095326` | Gate 2 rollback |
+
+The full transitive runtime dependencies, rollback tests/config, Gate 0 helper scripts and four deployed Edge Function source files are listed in the machine-readable manifest. The checksums describe files as they existed at source snapshot commit `2ffe22c...`; later documentation/manifest commits do not change those source bytes. Re-fetch and recompute before any future approval if source files change.
+
+## CI evidence on source snapshot
+
+Commit `2ffe22c885b016879e4baf56c57a77e668121408` completed both GitHub workflows successfully:
+- Repository checks run `51528183537`: Python migration/RLS + drift and complete offline tests **Success**; Windows SQLCipher/encryption and Solana journal history tests **Success**; Deno Edge Function type-check and rollback handler tests **Success**.
+- Windows smoke run `51528183555`: PowerShell syntax parsing of both Gate 0 scripts, launcher safety checks, and deterministic offline collector smoke **Success**.
+
+These are CI/disposable evidence, not live restore, PostgREST Management API, real extension-binary, hosted Edge rollback, or production ingestion evidence.
