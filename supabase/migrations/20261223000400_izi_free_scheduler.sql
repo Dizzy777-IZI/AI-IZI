@@ -2,15 +2,34 @@
 -- The random token is generated only when this migration is applied and stored in Vault.
 begin;
 
+-- Existing extension installs must match Supabase's documented layout.
+-- pg_net's extension catalog namespace is extensions, while its API/queue
+-- objects live in the dedicated net schema. A mock schema alone is not proof.
+do $
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_net'
+             and extnamespace <> to_regnamespace('extensions')) then
+    raise exception 'pg_net is installed in an unexpected extension namespace';
+  end if;
+  if exists (select 1 from pg_extension where extname = 'pg_cron'
+             and extnamespace <> to_regnamespace('pg_catalog')) then
+    raise exception 'pg_cron is installed in an unexpected extension namespace';
+  end if;
+  if exists (select 1 from cron.job where jobname = 'izi-free-ingest-30m') then
+    raise exception 'IZI scheduler job already exists; inspect owner, command and schedule before applying';
+  end if;
+end
+$;
+
 create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 
-create or replace function public.izi_get_helius_ingest_cron_token()
+create function public.izi_get_helius_ingest_cron_token()
 returns text
 language sql
 security definer
-set search_path = pg_catalog, vault
+set search_path = pg_catalog, vault, pg_temp
 as $function$
   select decrypted_secret
   from vault.decrypted_secrets
@@ -22,7 +41,7 @@ create or replace function public.izi_get_project_izi_owner_id()
 returns uuid
 language sql
 security definer
-set search_path = pg_catalog, auth
+set search_path = pg_catalog, auth, pg_temp
 as $function$
   select case when count(*) = 1 then (array_agg(id))[1] else null end
   from auth.users
@@ -49,11 +68,21 @@ begin
 end
 $$;
 
--- Do not grant application roles access to queue tables or scheduler functions.
-revoke all on schema cron, net from public, anon, authenticated;
-revoke all on all tables in schema cron, net from public, anon, authenticated;
-revoke all on all sequences in schema cron, net from public, anon, authenticated;
-revoke execute on all functions in schema cron, net from public, anon, authenticated;
+-- Supabase-managed pg_net objects are owned by supabase_admin. Supabase
+-- documents that REVOKE as postgres is ineffective and PUBLIC grants are
+-- platform-managed; do not claim this migration secures the queue. Treat every
+-- database LOGIN role as able to inspect queued headers. Keep net outside the
+-- Data API exposed schemas and do not grant direct DB LOGIN to untrusted users.
+do $$
+begin
+  if to_regnamespace('net') is null
+     or to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null
+     or to_regclass('net.http_request_queue') is null
+     or to_regclass('net._http_response') is null then
+    raise exception 'pg_net runtime objects missing or incompatible; stop scheduler activation';
+  end if;
+end
+$$;
 
 do $$
 begin
