@@ -5,7 +5,7 @@ begin;
 -- Existing extension installs must match Supabase's documented layout.
 -- pg_net's extension catalog namespace is extensions, while its API/queue
 -- objects live in the dedicated net schema. A mock schema alone is not proof.
-do $
+do $izi_extension_preflight$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_net'
              and extnamespace <> to_regnamespace('extensions')) then
@@ -15,11 +15,8 @@ begin
              and extnamespace <> to_regnamespace('pg_catalog')) then
     raise exception 'pg_cron is installed in an unexpected extension namespace';
   end if;
-  if exists (select 1 from cron.job where jobname = 'izi-free-ingest-30m') then
-    raise exception 'IZI scheduler job already exists; inspect owner, command and schedule before applying';
-  end if;
 end
-$;
+$izi_extension_preflight$;
 
 create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
