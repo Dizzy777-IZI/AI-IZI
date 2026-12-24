@@ -125,3 +125,37 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 **Next highest-priority task:** obtain an official owner-controlled Windows PowerShell 7 execution path (without opening a remote shell to the internet), then run the existing read-only Gate 0 collector and private exporter locally. Do not rebuild these scripts or repeat their passing static CI; first capture their real owner-machine outputs. Follow with a nonproduction PostgreSQL 17 restore test.
 
 **Continuation rule:** when returning, fetch PR #8 and its current head again, read this file and `AGENTS.md`, check CI only for that exact head, compare actual file/status changes, and resume the first unresolved dependency above. Do not rerun completed tests unless relevant code changed or their evidence is stale.
+
+## 8. Follow-up checkpoint — 2026-12-24 23:22 WITA
+
+### Exact-head verification
+
+- Inspected PR #8 at head `e296b1d423a4af4943507e21274a1f406a649db0` (commit message: `docs(izi): add persistent execution state checkpoint`).
+- PR confirmed Open, Draft, Unmerged, and mergeable; base remains `feat/supabase-paper-ledgers`.
+- Exact-head repository workflow run [51600063238](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51600063238): completed / success. Jobs: `deno-edge-function-check`, `python-tests`, and `windows-gmgn-encryption` — all success.
+- Exact-head Windows smoke run [51600063249](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51600063249): completed / success. Job: `windows-powershell-smoke` — success.
+- No failed jobs or logs require root-cause analysis. These are CI checks only, not owner-machine script execution or Gate 0 evidence.
+- Re-fetched and confirmed the following tracked files have unchanged blob SHAs: Gate 0 collector `5a894284494dc1f4097e319a38818fbcced41198`; database exporter `85b02ff978d1ed642ed3358334cc82acf7f26372`; public-data launcher `ef04faead89dacc7707ecb518ab7a3448d5b958f`; Windows smoke workflow `7b8f3debaee1744c8708c18d15b00e2c8e48ed9b`.
+
+### Current execution host — rechecked
+
+- Host is Linux x86_64, not the owner's Windows device.
+- Present: `git`, `python3`, `node`, `npm`.
+- Absent: `pwsh`, `powershell`, Supabase CLI, Docker, Podman, `psql`, `pg_dump`, `pg_restore`, PostgreSQL server/`initdb`, Deno, GitHub CLI, Codex CLI, Cursor, Aider, OpenCode, and VS Code CLI.
+- No environment variable names with Supabase/database/PostgreSQL/Docker/GitHub prefixes were present; values were not inspected.
+- No owner-PC filesystem, PowerShell session, local terminal bridge, or Computer Use action is exposed to this browser session. The cloud terminal is not the owner machine.
+
+### Official local execution options assessed
+
+1. **Preferred when available — ChatGPT Desktop Computer Use on Windows.** OpenAI documents Windows/macOS desktop support in supported regions. It requires the desktop app, a thinking effort above Instant, and enabling Settings → Computer use → Any App (or following the app's install/setup prompt). Windows operation uses the active foreground desktop. This feature is not connected to the current browser session; availability must be checked in the desktop app. Official guide: https://learn.chatgpt.com/docs/computer-use
+2. **Fallback — local Codex CLI.** OpenAI documents local terminal work and ChatGPT sign-in; Codex is included on Free with limited usage. This is an optional owner-controlled local agent, not a connection currently available to this session and not a reason to redesign the existing scripts. Official guide: https://learn.chatgpt.com/docs/codex/cli and https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan
+3. **Not selected — persistent self-hosted GitHub Actions runner on the owner's everyday PC.** GitHub runners receive and execute assigned workflow jobs; although they communicate outbound to GitHub, this creates a remote job-execution surface on the owner machine. Do not install one on the everyday PC for Gate 0. Reconsider only with an isolated, disposable VM/ephemeral runner and a separate security review. Official reference: https://docs.github.com/en/actions/reference/runners/self-hosted-runners
+
+### Gate 0 status and next execution
+
+- Gate 0 remains **NOT CLOSED**. No Management API backup-list/PostgREST response, private SQL export, owner-machine SHA-256 manifest, or PG17 restore evidence was produced.
+- The two existing Windows scripts remain **VERIFIED BUT NOT LIVE**; their static parsing/safety tests remain DONE for the exact CI head above.
+- Local Windows execution and PG17 restore remain **BLOCKED** by the missing owner-controlled local connection and absent export artifact. Do not repeat CI or recreate scripts.
+- No Supabase production mutation, migration, deployment, secret/Auth/RLS/grant change, scheduler activation, spend, trading, signing, or transaction occurred.
+
+**Next highest-priority task:** connect this same conversation to ChatGPT Desktop Computer Use on the owner's Windows device if the feature is available and authorized. Then inspect the existing PowerShell 7 / Supabase CLI / Docker prerequisites once and execute the existing read-only Gate 0 collector and private exporter through their secure local prompts. If Computer Use is unavailable, use an already-installed owner-approved local terminal agent or existing scripts as the final manual fallback. Restore only after a private export exists, and only into a disposable Supabase-compatible PostgreSQL 17 environment.
