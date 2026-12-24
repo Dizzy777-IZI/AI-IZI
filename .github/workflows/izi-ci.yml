@@ -138,6 +138,7 @@ jobs:
           deno test supabase/functions/_shared/ingestion-status_test.ts
           deno test supabase/functions/_shared/discovery-candidates_test.ts
           deno test supabase/functions/_shared/market-proxy-security_test.ts
+          deno test supabase/functions/_shared/owner-session_test.ts
 
   windows-gmgn-encryption:
     runs-on: windows-latest
