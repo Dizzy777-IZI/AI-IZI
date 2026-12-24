@@ -25,6 +25,20 @@ create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 
+do $
+begin
+  if exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'izi_get_helius_ingest_cron_token'
+  ) then
+    raise exception 'PROJECT IZI cron token RPC already exists; reconcile its owner and grants before applying';
+  end if;
+  if exists (select 1 from cron.job where jobname = 'izi-free-ingest-30m') then
+    raise exception 'IZI scheduler job already exists; inspect owner, command and schedule before applying';
+  end if;
+end
+$;
+
 create function public.izi_get_helius_ingest_cron_token()
 returns text
 language sql
@@ -37,22 +51,8 @@ as $function$
   limit 1;
 $function$;
 
-create or replace function public.izi_get_project_izi_owner_id()
-returns uuid
-language sql
-security definer
-set search_path = pg_catalog, auth, pg_temp
-as $function$
-  select case when count(*) = 1 then (array_agg(id))[1] else null end
-  from auth.users
-  where raw_app_meta_data ->> 'project_role' = 'izi_owner_console'
-    and raw_user_meta_data ->> 'workspace' = 'PROJECT-IZI';
-$function$;
-
 revoke all on function public.izi_get_helius_ingest_cron_token() from public, anon, authenticated;
-revoke all on function public.izi_get_project_izi_owner_id() from public, anon, authenticated;
 grant execute on function public.izi_get_helius_ingest_cron_token() to service_role;
-grant execute on function public.izi_get_project_izi_owner_id() to service_role;
 
 do $$
 begin
