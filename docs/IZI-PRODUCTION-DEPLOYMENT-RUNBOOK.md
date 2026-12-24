@@ -1,174 +1,216 @@
-# PROJECT IZI — zero-cost production deployment runbook
+# PROJECT IZI — Gate 0–2 deployment and recovery runbook
 
-**Review source baseline:** `8d05addc312ee8a17f885189bf29f796459f8148` on `chore/runtime-source-reconcile-v13`.  
-**Production target:** `PROJECT-IZI-Singapore` / `uwbcujjekbxtieockjyd` / `ap-southeast-1` / PostgreSQL 17.12.  
-**Review date:** 24 December 2026 WITA. **Budget:** Rp0.
+**Project:** uwbcujjekbxtieockjyd · Singapore ap-southeast-1 · PostgreSQL 17.12  
+**Branch:** chore/runtime-source-reconcile-v13 · PR #8 Open / Draft / Unmerged  
+**Cost target:** Rp0.  
+**Purpose:** evidence and explicit owner decisions only. This runbook does not authorize production actions.
 
 ## Authorization boundary
 
-PR #8 must remain Open, Draft and Unmerged. This runbook is a review package only.
+- Gate 0 evidence collection is read-only, except the manual logical-export script creates files on the owner's local computer.
+- Gate 1 migration apply requires its own explicit owner approval after Gate 0 is complete.
+- Gate 2 first deployment requires a separate explicit owner approval and reviewed rollback artifact.
+- Manual ingestion and scheduler activation are later, separate decisions.
+- No migration, function deploy/delete, extension, scheduler, secret, Auth setting, API schema, grant, policy, or production data was changed in this review.
 
-- Gate 0 is read-only and does not need permission to change production because it makes no changes.
-- Gate 1 requires a separate explicit owner approval for exactly the two base migrations listed below.
-- Gate 2 requires a separate explicit owner approval for exactly the two new Edge Functions listed below.
-- Scheduler activation is a separate later gate and is currently NO-GO.
-- No approval is implied by completing a checklist. No production action is authorized by this document.
+## Current production baseline
 
-No production changes have been made during this review.
+| Item | Verified state |
+|---|---|
+| Plan | Free |
+| Project/region | uwbcujjekbxtieockjyd / ap-southeast-1 |
+| PostgreSQL | 17.12 |
+| Migration ledger | 12 entries; ten historical SQL sources missing |
+| Public app tables | 13, all RLS enabled |
+| New IZI ingestion tables | Absent |
+| Vault | Zero secrets |
+| pg_cron / pg_net | Not installed |
+| cron / net schemas | Absent |
+| New Edge Functions | Not deployed |
+| Existing functions | izi-gmgn-console v7, gmgn-readonly v13, izi-market-free v1, izi-owner-bootstrap v2 |
+| Leaked Password Protection | Disabled; not changed |
+| Backup inventory / PITR | Not verified via Management API |
+| PostgREST exposed schemas | Not verified via Management API |
 
-## Current state
+## Gate 0 — backup/recovery and API configuration
 
-- Production migration ledger: 12 historical entries. Ten historical SQL files remain unavailable and must not be recreated or replayed.
-- 13 existing public tables have RLS enabled; new ingestion tables are absent.
-- Vault exists, has zero secret rows, and is managed by `supabase_admin`.
-- `pg_cron`, `pg_net`, `cron` and `net` are absent.
-- Existing Edge Functions: `izi-gmgn-console` v7, `gmgn-readonly` v13, `izi-market-free` v1, `izi-owner-bootstrap` v2.
-- `izi-provider-credentials` and `izi-free-ingest` are not deployed.
-- Leaked Password Protection is disabled (Auth warning); unchanged.
-- Backup/recovery point is not verified. No backup inventory or restore-test evidence was available through the connected project tools. This is a Gate 1 blocker.
-- The effective PostgREST exposed-schema list was not available through SQL. It must be checked in project API settings before any future pg_net activation.
+### What Free plan actually provides
 
-## Gate 0 — read-only production preflight
+Supabase's current published guidance says Free projects do **not** receive automatic daily backups. Automated daily backups are available on Pro/Team/Enterprise; PITR is an add-on for paid plans. For Free projects, Supabase recommends manual CLI database exports kept off-site.
 
-**Purpose:** capture a factual production baseline and verify recoverability before owner considers any write.
+Therefore:
+- There is no plan-guaranteed daily backup or automatic retention window to rely on for this Free project.
+- PITR cannot be assumed available on the current plan.
+- No actual backup ID, last backup timestamp, physical-backup range, PITR status, retention duration, or restore point was verified in this review.
+- No dump or restore test was performed. Gate 0 remains NOT CLOSED.
 
-Checklist:
-1. Confirm project ref, region, engine version and ACTIVE_HEALTHY state.
-2. Export/read the 12-row migration ledger. Preserve all ten missing historical entries as unreconstructed history.
-3. Inventory all public tables, columns/types, primary/foreign/unique/check constraints, indexes, owners, identity sequences, RLS flags and policies.
-4. Inventory public SECURITY DEFINER functions: signature, owner, pinned search_path, EXECUTE ACL, and whether PUBLIC/anon/authenticated can execute.
-5. Inventory Vault schema/table/view ownership, grants and secret names/counts only; never select or print secret values.
-6. Inventory extension names, versions and extnamespace; inspect extension-owned schemas, relations, functions, grantors and ACLs.
-7. Inventory `cron.job`, `cron.job_run_details`, `net.http_request_queue`, `net._http_response`, pg_net worker role and all current jobs. Current project has none because both extensions are absent.
-8. Inventory Edge Function slugs, versions, verify_jwt flags and source digests. Preserve `izi-market-free` v1; do not overwrite it.
-9. Record Auth Security Advisor findings. Leaked Password Protection is currently disabled; owner decides whether to change it separately.
-10. Obtain a verified backup/recovery point and documented restore procedure from Supabase project backup controls. If backup availability or restore evidence cannot be verified, stop before Gate 1.
-11. Verify PostgREST exposed schemas using project API settings/Management API. Do not infer this from `pg_namespace`.
-12. Record exact PR head, CI run IDs, migration Git blob SHA-1s, and final source bundle digests.
+### Step A — read-only Management API evidence
 
-**Gate 0 result this review:** production inventory is substantially read, but backup/recovery evidence and exposed-schema configuration remain unverified. Gate 0 is therefore **partially complete**, not green.
+Run from Windows PowerShell in a trusted local checkout:
 
-## Gate 1 — base migration approval
+    .\scripts\windows\get-izi-gate0-evidence.ps1
 
-**Exact scope:** only these files, in this order:
+The script asks for a **scoped Supabase Personal Access Token** via secure prompt, then makes GET-only requests:
+- GET /v1/projects/uwbcujjekbxtieockjyd/database/backups
+- GET /v1/projects/uwbcujjekbxtieockjyd/postgrest
 
-1. `supabase/migrations/20261223000050_helius_free_vault.sql`
-2. `supabase/migrations/20261223000300_izi_free_pipeline.sql`
+Required scopes:
+- database:read plus backups_read
+- rest:read plus data_api_config_read
 
-Before applying:
-- Gate 0 backup/recovery blocker must be cleared.
-- Re-fetch exact source at the approved PR head and verify checksums.
-- Re-run catalog drift checks immediately before apply. The migration fails closed if Vault RPC names, pipeline tables, identity sequences or index names already exist.
-- Confirm the ten missing historical migrations are not being replayed.
-- Confirm no PAPER or Bybit table, policy, function, data, or extension is in the migration target list.
+The resulting JSON contains backup metadata and the effective db_schema / db_extra_search_path / selected nonsecret pool configuration. It deliberately omits jwt_secret, PAT, database password, and all secret values. It performs no POST/PATCH/PUT/DELETE.
 
-Expected changes if approved:
-- Four new public SECURITY DEFINER RPCs for optional Helius key storage/status and owner lookup. Their search_path is pinned; EXECUTE is restricted to service_role. An end-user cannot call Vault RPCs directly.
-- Two new public tables: ingestion run summaries and provider/on-chain snapshots, with owner FK, composite run FK, unique/check constraints and supporting indexes.
-- RLS enabled on both tables. Authenticated gets owner-scoped SELECT only. service_role receives worker write/retention permissions.
-- No Helius key is created or required. No scheduler, pg_cron or pg_net is installed by Gate 1.
+Review these values:
+- Does the API list any actual backup rows? Is status COMPLETED?
+- Is pitr_enabled true or false?
+- Are physical backup earliest/latest timestamps present?
+- Is net, cron, or vault present in db_schema (must not be exposed)?
+- Is extensions included? If so, document why and whether needed.
+- What is db_extra_search_path? This is not identical to the exposed schema list.
+- A successful backup-list response proves metadata only, not that a restore works.
 
-After apply, verify:
-- Exact table columns/types, constraints, indexes, sequences and owners.
-- RLS and owner SELECT isolation for two distinct users.
-- Authenticated cannot INSERT/UPDATE/DELETE; anon cannot SELECT.
-- service_role has only the required worker grants.
-- Four RPC signatures, SECURITY DEFINER, owners, search_path and ACLs.
-- Existing PAPER/Bybit tables, policies, data and functions are unchanged.
+If a 401/403 is returned, the PAT is missing the exact scope or project access. Do not broaden scopes; grant only the listed permissions on this one project and rerun.
 
-**Rollback:** before any ingestion rows exist, use a separately reviewed rollback migration after checking dependencies. After data exists, preserve data and disable the worker; do not drop or truncate automatically.
+### Step B — manual Free-tier application database export
 
-## Gate 2 — Edge Function deployment approval
+Run:
 
-**Exact scope and order:**
+    .\scripts\windows\export-izi-manual-database-backup.ps1
 
-1. `izi-provider-credentials` — `verify_jwt=true`.
-2. `izi-free-ingest` — `verify_jwt=false`, because the handler performs its own owner-session verification and supports a later scheduler token. With the scheduler disabled, only a verified owner session should be accepted.
+The script:
+1. Locally links the Supabase CLI workspace to the exact project reference (it may ask for the database password interactively; never place it in chat or Git).
+2. Exports schema, data, and custom roles as separate SQL files.
+3. Creates a SHA-256 manifest and writes everything into a private local folder under the owner's Documents directory.
 
-Source dependencies:
-- Both functions import shared modules from `supabase/functions/_shared/`.
-- Re-fetch all transitive imports and `supabase/config.toml` at the exact approved SHA. Deploy the same source bytes that passed Deno CI.
-- Do not deploy over `izi-market-free` v1 or any other existing function.
+**Critical scope warning:** Supabase CLI db dump excludes managed schemas, including auth, storage, and extension-created schemas. The default schema dump contains no table data or custom roles, so the helper separately requests data-only and role-only exports. Even the three files together are an application database export, not a full Supabase project backup. They do not preserve:
+- Auth users, passwords, sessions, MFA, providers or Auth configuration;
+- Storage object bytes (the database stores Storage metadata, not object contents);
+- Vault secrets and managed extension schemas;
+- deployed Edge Function source/version or Edge Function secrets;
+- PostgREST exposed schema configuration, project settings, and API keys.
 
-Security/runtime checks:
-- Owner session is validated through Supabase Auth; the resulting session user must match the unique PROJECT IZI owner resolved server-side.
-- Credential writes accept only the intended action, validate and verify Helius keys, and return only configured status—not the key.
-- The ingestion worker requires owner authentication or a future cron token; no unauthenticated public ingestion path is intended.
-- CORS allows only the expected null/file origin and project Supabase origin; verify the actual owner UI origin before production use.
-- Request bodies and Auth/Vault responses are byte-bounded. Helius and market provider responses are bounded.
-- Auth/Vault/database internal fetches now have explicit 8-second abort timeouts; market/Helius requests have bounded timeouts.
-- Public error codes are allowlisted. Raw provider messages, credential-bearing Helius URLs and runtime exception messages must not be returned or persisted.
-- Runtime prerequisites: `SUPABASE_URL` and server-side `SUPABASE_SECRET_KEYS` (preferred) or legacy `SUPABASE_SERVICE_ROLE_KEY`. Never expose or print their values. The publishable key embedded in the source is public, not a service secret.
-- No Helius key is required for market ingestion. Do not add one during Gate 2.
+Current Vault is verified empty, but deployed older Edge Functions and the single owner Auth user still need a separate recovery/reprovisioning plan. Do not export or share passwords, tokens, API keys or Vault values.
 
-Rollback prerequisite:
-- These two functions do not currently exist in production, so there is no previous deployed version to restore.
-- Before Gate 2 approval, prepare and test a fail-closed rollback artifact (or a documented supported disable/delete procedure) for both slugs. Record the exact source/version digest and operator steps.
-- If deploy verification fails, immediately disable or replace the new endpoint with the fail-closed artifact. Do not relax JWT, owner checks, CORS or error handling.
+### Step C — restore validation
 
-After deploy, verify:
-- Deployed versions and source digest match the approved bundle.
-- `verify_jwt` flags match the values above.
-- Runtime environment variable names are present without displaying values.
-- Authenticated owner can read status; non-owner and missing-session requests are denied.
-- No Helius key is configured.
-- Do not run ingestion yet; that is Gate 3.
+A backup is not validated until it is restored into a nonproduction target and inspected. Once the owner has an export:
+- Restore only into a local Supabase stack or disposable PostgreSQL target, never into the Singapore production project.
+- Reconcile dependencies that the CLI intentionally excludes; in particular Auth schema/functions and extension prerequisites.
+- Verify the application schema, columns/types, primary/foreign/unique/check constraints, indexes, owners, grants, RLS policies, and application data row counts.
+- Verify that owner authentication and configuration recovery procedures are separately documented.
+- Preserve the SHA-256 manifest and record the restore target/version/date.
 
-## Manual ingestion readiness — Gate 3, not authorized here
+No restore command is run by this review because no actual export artifact is available. Until a restore test passes, Gate 0 is NOT CLOSED.
 
-After separate approval for Gate 1 and Gate 2, perform one manual ingestion with no Helius key and scheduler still off.
+## Gate 0 — PostgREST schema review
 
-Expected evidence:
-1. Owner session is accepted; another user and no-session request are denied.
-2. DexScreener real discovery executes and is attributed as the primary market source.
-3. DexPaprika and GeckoTerminal outcomes are recorded as cross-check/fallback, not mislabeled as primary data.
-4. Each stored row includes provider, dataset, event key, observed epoch and captured timestamp.
-5. Missing/invalid provider values remain null; no synthetic fixture is marked live.
-6. A missing Helius key yields `awaiting_free_helius_key` and does not block market discovery.
-7. Run status reflects real provider success/partial/failure and candidate count.
-8. Persisted rows, response JSON and logs contain no API key, bearer, credential URL or raw provider body.
-9. Database row counts and run summary reconcile to actual provider outcomes.
-10. Zero candidates or failed market discovery is not reported as a successful run.
+Do not infer remote exposed schemas from pg_namespace or from the local supabase/config.toml. The effective remote values must come from the Management API/Dashboard.
 
-No live provider request or production ingestion was performed during this review.
+After Step A, verify:
+- public is the only application schema exposed unless another schema is intentionally required.
+- net, cron, and vault are not in exposed schemas.
+- extensions is not exposed without a documented API requirement.
+- Every table in exposed schemas has RLS and correct object grants.
+- Extra search path does not introduce privileged internal schemas into an unsafe function-resolution path.
+- Database grants and Data API exposure are reviewed independently.
 
-## Scheduler activation — later Gate 4, currently NO-GO
+No production setting was changed.
 
-The scheduler migration is not included in Gate 1 or Gate 2.
+## Gate 1 — base migrations (reviewed, not approved/applied)
 
-Supabase's pg_net implementation creates its runtime API/queue in schema `net` even when the extension is registered under `extensions`. Supabase also documents that pg_net objects are owned by `supabase_admin`; REVOKE as `postgres` cannot remove platform-issued PUBLIC grants. The request queue stores headers until send, so bearer headers must be treated as readable by database LOGIN roles.
+Exact order and scope:
 
-Before any future scheduler approval:
-- Validate actual `pg_extension.extnamespace`, `net.http_post` signature, queue relations, object owners, ACL grantors, worker role and `cron` catalog on a disposable environment with the real extension binaries.
-- Confirm `net` is not exposed through the Data API.
-- Ensure no untrusted direct database LOGIN roles exist.
-- Explicitly accept the transient queued bearer exposure or design a safer authentication approach.
-- Confirm no unrelated Database Webhooks/jobs depend on pg_net/pg_cron.
-- Only after a successful manual ingestion and separate owner approval may a 30-minute schedule be considered.
+1. supabase/migrations/20261223000050_helius_free_vault.sql
+2. supabase/migrations/20261223000300_izi_free_pipeline.sql
 
-Supabase-managed pg_cron objects are owned by `supabase_admin`; PUBLIC grants exist on job/history tables and schedule/unschedule functions, but PUBLIC has no `cron` schema USAGE. The default schema access is for `postgres`. Jobs execute as the role that scheduled them; `postgres` cannot unschedule another role's job. To stop this worker safely, disable it with `cron.alter_job(job_id, active := false)`, then call `cron.unschedule(job_id)` as the owning role (`postgres` for this migration). Unscheduling leaves `cron.job_run_details` history behind.
+Expected effects:
+- Four new SECURITY DEFINER RPCs for optional Helius key set/get/delete and unique owner resolution.
+- Owner identity uses only trusted raw_app_meta_data.project_role=izi_owner_console; user-editable raw_user_meta_data is no longer an authorization input.
+- RPC search paths are pinned; PUBLIC/anon/authenticated EXECUTE revoked; service_role EXECUTE granted.
+- Two new public tables, owner FK, composite run FK, unique/check constraints, six indexes, RLS.
+- Authenticated has owner-scoped SELECT only, no application write permission; service_role has worker CRUD permissions.
+- No PAPER/Bybit table or data is altered. No Helius key or scheduler is created by Gate 1.
 
-The current CI mock models these documented owner/grant semantics and verifies the job owner, active state, disable and unschedule path. It does not install real pg_net/pg_cron and is not evidence of actual hosted extension catalog, worker, or ACL behavior.
+Disposable validation:
+- Migrations execute in PostgreSQL 16 CI against a minimal Auth/Vault mock.
+- RLS tests prove owner A cannot read owner B snapshots and authenticated cannot write.
+- Drift test creates conflicting RPC/table/index names in separate temporary databases. The migration must fail and leave no migration-created objects or mutate the pre-existing sentinel. This is a real disposable PostgreSQL transaction test, not production.
 
-## Recovery and no-go rules
+Gate 1 approval requires Gate 0 export/recovery evidence and the final source SHA/checksum review. No production migration has been applied.
 
-- No backup/recovery evidence: no Gate 1.
-- Schema drift, unknown existing object, unexpected grants or function signature: stop; do not force migration.
-- Failed RLS isolation or unexpected authenticated write access: stop.
-- Function source digest mismatch or missing runtime secrets: do not deploy.
-- No known rollback artifact/version: do not approve Gate 2.
-- Provider failures, zero candidates, missing timestamps or mock-as-live data: stop ingestion.
-- Scheduler queue exposure not mitigated/accepted: scheduler remains off.
-- Never remove existing extensions without checking webhooks and unrelated jobs.
-- Do not delete historical migration records or reconstruct missing historical SQL.
+## Gate 2 — Edge Functions (reviewed, rollback package prepared)
 
-## Owner decision package
+Exact production source:
+- supabase/functions/izi-provider-credentials/index.ts — intended verify_jwt=true.
+- supabase/functions/izi-free-ingest/index.ts — currently configured verify_jwt=false in root config because handler validates owner session itself and a future scheduler token is planned. Scheduler remains disabled. This is a separate decision; the rollback package deliberately forces verify_jwt=true for both functions.
 
-The owner decisions are separate and specific:
+Security fix:
+- Both functions authenticate session with Auth /auth/v1/user.
+- Owner check uses only server-managed app_metadata.project_role, not user-editable user_metadata.workspace.
+- The session user UUID must equal the unique database owner lookup result.
+- Both use bounded Auth/Vault/DB requests, timeouts, CORS restrictions, allowlisted public errors, and no key in public responses.
 
-1. **Gate 1:** approve or reject applying only the two base migrations after backup evidence and final catalog preflight are green.
-2. **Gate 2:** approve or reject deploying only `izi-provider-credentials` and `izi-free-ingest` after rollback artifacts and source digest verification are complete.
-3. **Auth setting:** separately decide whether to enable Leaked Password Protection; no change is bundled into Gate 1 or Gate 2.
-4. **Scheduler:** no approval requested now; it remains NO-GO pending a separate queue-security review.
+### First-deployment rollback
 
-**Current disposition:** deployment reviewed with blockers; not production-live. No gate executed.
+There is no previous production version for these new functions. The rollback source is archived separately at rollback-package/.
+
+**Strategy A — delete function (CLI-supported; not executed):**
+
+    supabase --workdir .\rollback-package functions delete izi-free-ingest --remote=uwbcujjekbxtieockjyd --yes
+    supabase --workdir .\rollback-package functions delete izi-provider-credentials --remote=uwbcujjekbxtieockjyd --yes
+
+Supabase CLI documents function deletion. Deletion removes the deployed function but leaves local source. A separate pause command is not listed in the current CLI reference. A deleted endpoint should be verified with a fresh request and supabase functions list; this operation has not been executed/tested against a hosted disposable project.
+
+**Strategy B — fail-closed redeployment (unit-tested):**
+
+    supabase --workdir .\rollback-package functions deploy izi-free-ingest --remote=uwbcujjekbxtieockjyd --use-api --yes
+    supabase --workdir .\rollback-package functions deploy izi-provider-credentials --remote=uwbcujjekbxtieockjyd --use-api --yes
+
+Both rollback entries require JWT, recheck the Auth session, allow only trusted app_metadata owner, and return 503 FUNCTION_DISABLED for the owner. They never read body or access database/Vault/provider/Helius/scheduler/trading code.
+
+CI runs deno check on both entrypoints and unit tests with mocked Auth fetch:
+- no JWT → 401;
+- invalid JWT/Auth user → 401;
+- nonowner even with forged user_metadata → 403;
+- owner → 503 FUNCTION_DISABLED;
+- only Auth /user fetch is performed, no database/RPC request;
+- bad Origin/method rejected;
+- request error details do not escape;
+- Auth body-read timeout remains active until bounded response completes.
+
+**Verification boundary:** unit tests do not deploy a real function, exercise the hosted Edge JWT gateway, call live Supabase Auth, or validate remote CLI deletion. Gate 2 rollback is source- and unit-test-reviewed, not end-to-end verified. The owner must not treat this as a tested remote rollback.
+
+### Restore original source after a rollback
+
+After a separate owner decision to restore application behavior:
+
+    supabase --workdir . functions deploy izi-provider-credentials --remote=uwbcujjekbxtieockjyd --use-api --yes
+    supabase --workdir . functions deploy izi-free-ingest --remote=uwbcujjekbxtieockjyd --use-api --yes
+
+Then verify deployed versions, JWT settings, source checksums and endpoint behavior. Do not deploy scheduler.
+
+## Scheduler — separate Gate 4, NO-GO
+
+Current project has no pg_cron/pg_net, no net/cron schema and no jobs. No production activation.
+
+Supabase's documented managed extension behavior:
+- pg_net extension registration resides in extensions, while runtime functions/request queue reside in net.
+- queued request rows contain URL, headers and body until the worker processes them. Responses are retained for a bounded period (default 6 hours); the queue's processing time is not a fixed guaranteed TTL.
+- pg_net extension objects are managed by supabase_admin; app owner postgres cannot revoke grants granted by that owner. The queue is not protected by RLS.
+- net is not Data-API exposed by default, but database LOGIN roles with schema access can inspect queue headers. This Data API property must be verified against the project's effective PostgREST configuration.
+- pg_cron has managed grants: PUBLIC object grants on jobs/history and schedule/unschedule functions, while schema USAGE remains restricted by default. Jobs run as the scheduling role; ownership controls unschedule. cron.job_run_details remains after unscheduling and is not automatically retained/cleaned.
+
+Future retention design: preserve at least 30 days of IZI job run history, then use a narrowly scoped cleanup for IZI job IDs only. Test the retention query against a disposable pg_cron-compatible database before adding any cleanup job. Do not delete unrelated job history. This retention job is not in production or current migration.
+
+The CI pg_net/cron mock is not real extension evidence. A real extension binary/hosted catalog audit remains a future blocker. Queue bearer-token exposure has not been accepted or mitigated; keep scheduler NO-GO.
+
+## Owner decision list — separate approvals
+
+1. **Gate 0 evidence:** run the read-only Management API collector and manual export helper. Share only JSON metadata and SHA-256 manifest, not credentials or dump contents. Restore the export in nonproduction and provide the result.
+2. **Gate 1:** decide whether to apply only the two base migrations after backup/restore evidence and the immediate production drift preflight are green.
+3. **Gate 2:** decide whether to deploy only the two Edge Functions after source archive/checksum and rollback package review. Delete/fail-closed commands remain owner-only.
+4. **Manual ingestion:** separate approval after successful Gate 1 and Gate 2 verification; one run, no Helius key required, scheduler still off.
+5. **Scheduler:** no approval requested; remain NO-GO pending effective exposed-schema config, real extension/ACL evidence, queue credential risk decision, and retention plan.
+6. **Leaked Password Protection:** separately decide whether to enable; currently disabled and unchanged.
+
+**Current decision:** Gate 0 is open; Gate 1 is source/disposable-test reviewed; Gate 2 rollback is unit-tested only; scheduler remains NO-GO. No production actions were taken.
