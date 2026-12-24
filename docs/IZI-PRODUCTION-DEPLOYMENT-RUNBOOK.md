@@ -146,7 +146,9 @@ Before any future scheduler approval:
 - Confirm no unrelated Database Webhooks/jobs depend on pg_net/pg_cron.
 - Only after a successful manual ingestion and separate owner approval may a 30-minute schedule be considered.
 
-The current CI mock does not install real pg_net/pg_cron and is not evidence of actual hosted extension ACL behavior.
+Supabase-managed pg_cron objects are owned by `supabase_admin`; PUBLIC grants exist on job/history tables and schedule/unschedule functions, but PUBLIC has no `cron` schema USAGE. The default schema access is for `postgres`. Jobs execute as the role that scheduled them; `postgres` cannot unschedule another role's job. To stop this worker safely, disable it with `cron.alter_job(job_id, active := false)`, then call `cron.unschedule(job_id)` as the owning role (`postgres` for this migration). Unscheduling leaves `cron.job_run_details` history behind.
+
+The current CI mock models these documented owner/grant semantics and verifies the job owner, active state, disable and unschedule path. It does not install real pg_net/pg_cron and is not evidence of actual hosted extension catalog, worker, or ACL behavior.
 
 ## Recovery and no-go rules
 
