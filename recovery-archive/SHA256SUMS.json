@@ -1,10 +1,10 @@
 {
   "algorithm": "SHA-256",
   "encoding": "UTF-8",
-  "source_commit": "2ffe22c885b016879e4baf56c57a77e668121408",
+  "source_commit": "eaf4d42b5e2acac18f80af122cf50ce7f4ff7ebc",
   "branch": "chore/runtime-source-reconcile-v13",
   "verified_at": "2026-12-24 WITA",
-  "method": "Computed over exact UTF-8 text returned by GitHub repository file API; values refer to this commit only.",
+  "method": "Computed with a SHA-256 implementation over the exact UTF-8 text returned by the GitHub repository file API; values refer to source_commit only.",
   "entries": [
     {
       "path": "supabase/migrations/20261223000050_helius_free_vault.sql",
@@ -152,13 +152,13 @@
     },
     {
       "path": "scripts/windows/get-izi-gate0-evidence.ps1",
-      "sha256": "aa40a4ce2f64fff74f5e3c20435bc92003916b3cdeb983aaefe0dd2c652640b8",
+      "sha256": "d7960d38f589b63efd0178022e391c101346d709d92022c38348807ca4908a3f",
       "gate": "Gate 0 evidence",
       "purpose": "Read-only Management API metadata collector"
     },
     {
       "path": "scripts/windows/export-izi-manual-database-backup.ps1",
-      "sha256": "22a9f28a558ec0d4c246e9ef68d4e9081244cd0a3aaa0b9dd60b8ec38e51d468",
+      "sha256": "41a8971e7ded6f6e44b87c6c960bf760b00f5d3ccecc3ccd28002bf20592d4c9",
       "gate": "Gate 0 evidence",
       "purpose": "Manual application schema/data/role export helper"
     },
