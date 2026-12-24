@@ -103,6 +103,13 @@ Required post-report review:
 - Extra search path must not make privileged internal schemas an unsafe name-resolution surface.
 - Confirm effective role grants separately from PostgREST schema settings.
 
+Read-only PostgreSQL catalog recheck (24 December 2026 WITA):
+- The public schema contains 13 ordinary tables and no public views/materialized views in the inspected relation inventory.
+- All 13 tables have RLS enabled; none has FORCE ROW LEVEL SECURITY. The table owner is postgres, so owner-role access can bypass RLS as normal PostgreSQL behavior.
+- anon has no SELECT privilege on these 13 tables. authenticated has SELECT and INSERT privileges, with both policies owner-scoped to auth.uid() = owner_id; no UPDATE/DELETE privileges were present. service_role has worker-level full table privileges and bypasses RLS by design.
+- Schema USAGE: anon/authenticated/service_role have USAGE on public, extensions, auth and storage. anon/authenticated do not have USAGE on vault; service_role does. The net and cron schemas are absent. Extensions installed are pgcrypto, pg_stat_statements, uuid-ossp, plpgsql and supabase_vault; pg_cron and pg_net are not installed.
+- These are PostgreSQL catalog grants, not PostgREST exposure settings. The effective db_schema/db_extra_search_path/max_rows are still unverified until the Management API response is captured. In particular, auth/storage/extensions USAGE grants do not prove those schemas are exposed, and must not be treated as proof they are hidden either.
+
 No production API config was changed.
 
 ## Historical migration reconciliation
