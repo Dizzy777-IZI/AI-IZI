@@ -30,6 +30,8 @@ begin
   if has_schema_privilege('anon', 'cron', 'USAGE')
      or has_schema_privilege('authenticated', 'cron', 'USAGE')
      or not has_table_privilege('anon', 'cron.job', 'SELECT')
+     or not has_table_privilege('anon', 'cron.job_run_details', 'SELECT')
+     or not has_table_privilege('anon', 'cron.job_run_details', 'DELETE')
      or not has_function_privilege('anon', 'cron.schedule(text,text,text)', 'EXECUTE')
      or not has_function_privilege('anon', 'cron.unschedule(text)', 'EXECUTE')
      or has_function_privilege('anon', 'cron.alter_job(bigint,boolean)', 'EXECUTE') then
