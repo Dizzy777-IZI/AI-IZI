@@ -102,8 +102,11 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("izi_set_helius_api_key", smoke)
         self.assertIn("izi_get_helius_api_key", smoke)
         self.assertIn("service_role", smoke)
-        self.assertIn("anon can execute Helius key setter", smoke)
-        self.assertIn("authenticated can execute Helius key getter", smoke)
+        self.assertIn("untrusted role can execute Vault RPC", smoke)
+        self.assertIn("authenticated", smoke)
+        self.assertIn("SECURITY DEFINER", VAULT_DDL)
+        self.assertIn("search_path=pg_catalog,%pg_temp", smoke)
+        self.assertIn("untrusted role can directly read Vault storage", smoke)
 
     def test_helius_errors_never_leak_request_urls_or_credentials(self):
         self.assertIn('heliusFailureResult(String(candidate.token_address ?? ""), error)', FN)
@@ -185,7 +188,11 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         mock = (ROOT / "supabase/tests/cron_ci_mock.sql").read_text(encoding="utf-8")
         self.assertIn("izi-free-ingest-30m", smoke)
         self.assertIn("izi_helius_ingest_cron_token", smoke)
-        self.assertIn("application roles can access the internal scheduler schemas", smoke)
+        self.assertIn("application roles can read the internal cron token RPC", smoke)
+        self.assertIn("cron.alter_job", smoke)
+        self.assertIn("cron.unschedule", smoke)
+        self.assertIn("v_username <> 'postgres'", smoke)
+        self.assertIn("cron.job_run_details", mock)
         self.assertIn("create schema cron", mock)
         self.assertIn("create schema net", mock)
 
@@ -195,7 +202,10 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("'*/30 * * * *'", CRON_DDL)
         self.assertIn("izi-free-ingest", CRON_DDL)
         self.assertIn("izi_helius_ingest_cron_token", CRON_DDL)
-        self.assertIn("revoke all on schema cron, net from public, anon, authenticated", CRON_DDL.lower())
+        self.assertIn("revoke as postgres cannot remove platform-issued", CRON_DDL.lower())
+        self.assertNotIn("revoke all on schema cron, net", CRON_DDL.lower())
+        self.assertIn("to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)')", CRON_DDL)
+        self.assertIn("username = current_user", CRON_DDL)
 
     def test_rls_and_owner_scope(self):
         self.assertIn("enable row level security", DDL.lower())
