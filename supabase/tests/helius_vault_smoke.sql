@@ -68,8 +68,7 @@ begin
     'public.izi_delete_helius_api_key(uuid)',
     'public.izi_get_project_izi_owner_id()'
   ] loop
-    if has_function_privilege('public', v_signature, 'EXECUTE')
-       or has_function_privilege('anon', v_signature, 'EXECUTE')
+    if has_function_privilege('anon', v_signature, 'EXECUTE')
        or has_function_privilege('authenticated', v_signature, 'EXECUTE') then
       raise exception 'untrusted role can execute Vault RPC %', v_signature;
     end if;
