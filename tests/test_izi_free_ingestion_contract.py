@@ -106,9 +106,12 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("authenticated can execute Helius key getter", smoke)
 
     def test_helius_errors_never_leak_request_urls_or_credentials(self):
-        self.assertIn("heliusErrorCode(error)", FN)
+        self.assertIn('heliusFailureResult(String(candidate.token_address ?? ""), error)', FN)
         self.assertIn("isHeliusAccessBlocked(error)", FN)
-        self.assertIn("assertHeliusHttpOk(response)", FN)
+        self.assertIn("requestHeliusJsonRpc(", FN)
+        helius_http = (ROOT / "supabase/functions/_shared/helius-http.ts").read_text(encoding="utf-8")
+        self.assertIn("assertHeliusHttpOk(response)", helius_http)
+        self.assertIn("readBoundedText", helius_http)
         self.assertIn("normalizeGeckoFallback(payload, mint", FN)
         self.assertIn("providerErrorCode(paprikaError)", FN)
         self.assertIn("providerErrorCode(geckoError)", FN)
@@ -124,8 +127,11 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("izi_set_helius_api_key", CREDENTIALS)
         self.assertIn("izi_set_helius_api_key", VAULT_DDL)
         self.assertIn("izi_delete_helius_api_key", VAULT_DDL)
-        self.assertIn("await verifyHeliusKey(apiKey)", CREDENTIALS)
-        self.assertIn("getHealth", CREDENTIALS)
+        self.assertIn("await verifyHeliusApiKey(apiKey)", CREDENTIALS)
+        helius_http = (ROOT / "supabase/functions/_shared/helius-http.ts").read_text(encoding="utf-8")
+        self.assertIn('method:"getHealth"', helius_http)
+        self.assertIn("maxResponseBytes:32_768", helius_http)
+        self.assertIn("HELIUS_VERIFY_FAILED", helius_http)
         self.assertNotIn("return json({ ok: true, api_key:", CREDENTIALS)
 
     def test_wallet_analysis_uses_documented_read_only_methods(self):
