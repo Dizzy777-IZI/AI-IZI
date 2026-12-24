@@ -5,6 +5,7 @@ create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
 create role supabase_admin noinherit;
+grant create on database postgres to supabase_admin;
 set role supabase_admin;
 
 create schema cron authorization supabase_admin;
