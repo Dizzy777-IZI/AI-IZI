@@ -24,8 +24,8 @@ begin
     end if;
     select proconfig into v_config from pg_proc where oid = to_regprocedure(v_signature);
     if v_config is null or not exists (
-      select 1 from unnest(v_config) setting
-      where setting like 'search_path=pg_catalog,%pg_temp'
+      select 1 from unnest(v_config) as cfg(setting)
+      where cfg.setting like 'search_path=pg_catalog,%pg_temp'
     ) then
       raise exception 'Vault RPC has no pinned safe search_path: %', v_signature;
     end if;
