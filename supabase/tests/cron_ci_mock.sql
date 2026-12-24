@@ -12,6 +12,11 @@ create table cron.job (
   schedule text not null,
   command text not null
 );
+create table cron.job_run_details (
+  runid bigserial primary key,
+  jobid bigint,
+  status text
+);
 
 create function cron.schedule(job_name text, schedule text, command text)
 returns bigint
