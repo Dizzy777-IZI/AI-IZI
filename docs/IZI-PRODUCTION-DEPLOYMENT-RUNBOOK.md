@@ -225,16 +225,16 @@ The CI pg_net/cron mock is not real extension evidence. A real extension binary/
 
 ## Recovery source archive and SHA-256 verification
 
-The exact source recovery snapshot is commit `2ffe22c885b016879e4baf56c57a77e668121408` on the PR branch. Review:
+The refreshed source recovery snapshot is commit `eaf4d42b5e2acac18f80af122cf50ce7f4ff7ebc` on the PR branch. Review:
 - `recovery-archive/SHA256SUMS.json` or `recovery-archive/SHA256SUMS.txt` for SHA-256 of 30 migration, Edge source, shared dependency, rollback, script, and archived deployed function files.
 - `recovery-archive/deployed-edge-functions/manifest.json` for the deployed versions, `verify_jwt`, platform `ezbr_sha256`, and capture timestamps of the four currently deployed Edge Functions.
 - Archived original function source by slug/version under `recovery-archive/deployed-edge-functions/`.
 
 The platform `ezbr_sha256` and the SHA-256 for the stored raw entrypoint file are distinct hashes. The manifest keeps both; do not compare them as if they were the same object. This archive intentionally does not include secrets or runtime environment values. It is source for recovery/reprovisioning, not a restorable Supabase project backup.
 
-### CI at the source archive snapshot
+### CI at the original source-code snapshot
 
-Exact source snapshot commit: `2ffe22c885b016879e4baf56c57a77e668121408`.
+Exact original code snapshot commit: `2ffe22c885b016879e4baf56c57a77e668121408`. Later Gate 0 script hardening has its own Windows smoke run and refreshed checksums; it is not the same code snapshot.
 
 - Repository workflow `51528183537`: all three jobs Success (Python tests including drift/RLS and full offline suite; Windows SQLCipher/encryption plus idempotent history sync; Deno type checks and fail-closed rollback tests).
 - Windows workflow `51528183555`: Success (both PowerShell Gate 0 scripts parsed, launcher checks, offline PowerShell collector smoke).
