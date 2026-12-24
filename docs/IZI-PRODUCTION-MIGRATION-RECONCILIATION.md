@@ -239,7 +239,7 @@ Before activating any scheduler, create a separately reviewed cleanup policy ret
 
 ## Source archive and SHA-256 provenance
 
-A recovery-source snapshot was taken at branch commit `2ffe22c885b016879e4baf56c57a77e668121408`. The commit contains:
+A refreshed recovery-source snapshot was recorded at branch commit `eaf4d42b5e2acac18f80af122cf50ce7f4ff7ebc`. The commit contains:
 - `recovery-archive/SHA256SUMS.json` and `recovery-archive/SHA256SUMS.txt`: 30 source/config/script artifacts with SHA-256 calculated over exact UTF-8 bytes.
 - `recovery-archive/deployed-edge-functions/manifest.json`: production version, `verify_jwt`, creation/update metadata, and Supabase platform `ezbr_sha256` for the four deployed Edge Functions.
 - Archived deployed entrypoints under `recovery-archive/deployed-edge-functions/{slug}/v{version}/index.ts`.
