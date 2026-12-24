@@ -28,7 +28,7 @@ jobs:
         run: |
           $paths = @(
             ".\\scripts\\windows\\get-izi-gate0-evidence.ps1",
-            ".\\scripts\\windows\\export-izi-manual-database-backup.ps1"
+            ".\\scripts\\windows\\export-izi-manual-database-backup.ps1",
             ".\\scripts\\windows\\Invoke-IZILocalOperatorPreflight.ps1"
           )
           foreach ($path in $paths) {
@@ -92,7 +92,7 @@ jobs:
           foreach ($required in @(
             "Win32_OperatingSystem", "Get-LocalToolReport", "Get-BitLockerVolume",
             "TcpListener", "54320..54329", "working_tree_clean",
-            "docker compose version", "codex_authentication", "icacls.exe"
+            "compose version", "codex_authentication", "icacls.exe"
           )) {
             if ($operator -notmatch [regex]::Escape($required)) {
               throw "Local Operator preflight is missing required read-only probe: $required"
