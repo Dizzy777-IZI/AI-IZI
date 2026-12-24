@@ -89,14 +89,16 @@ The script is pinned to the exact Singapore project; it does **not** run `supaba
 5. Calculates and re-reads SHA-256 for each file, writes a JSON manifest and a separate manifest SHA-256 file, then verifies the manifest hash.
 6. Stores the export under `%LOCALAPPDATA%\PROJECT-IZI\Backups` with a restrictive Windows ACL. Failed partial exports are removed. No dump or manifest is written to the Git repository.
 
-**Critical scope warning:** Supabase CLI db dump excludes managed schemas, including auth, storage, and extension-created schemas. The default schema dump contains no table data or custom roles, so the helper separately requests data-only and role-only exports. Even the three files together are an application database export, not a full Supabase project backup. They do not preserve:
-- Auth users, passwords, sessions, MFA, providers or Auth configuration;
-- Storage object bytes (the database stores Storage metadata, not object contents);
-- Vault secrets and managed extension schemas;
-- deployed Edge Function source/version or Edge Function secrets;
-- PostgREST exposed schema configuration, project settings, and API keys.
+**Critical scope warning — schema and data are different:**
+- The schema-only dump omits definitions/migrations for Supabase-managed schemas such as `auth`, `storage`, `cron`, `vault`, and extension-owned schemas. The target Supabase local stack provides its own managed schemas.
+- The CLI `--data-only` export can still include rows from managed schemas. Supabase's current platform-to-self-hosted restore guide explicitly states that the data dump includes Auth user/identity data (password hashes, MFA factors, sessions/refresh tokens) and Storage database metadata. Treat `application-data.sql` as highly sensitive even when public application tables are empty.
+- Storage object bytes are stored by the Storage service/object store, not in PostgreSQL; the SQL dump cannot restore the file contents.
+- The role-only dump includes supported custom role definitions, but passwords for custom LOGIN roles are not included. Supabase's reserved roles are managed by the target stack.
+- Vault secret values, Auth provider/service configuration, JWT/API keys, SMTP settings, Edge runtime secrets, PostgREST configuration, project/network settings, and Realtime settings require separate recovery. Managed-schema policies/triggers that the owner custom-created on `auth`/`storage` tables also need separate review/recovery if any exist.
 
-Current Vault is verified empty, but deployed older Edge Functions and the single owner Auth user still need a separate recovery/reprovisioning plan. Do not export or share passwords, tokens, API keys or Vault values.
+Therefore the three SQL files are a logical database export, not a full-project backup. The current owner's Auth and Storage data may be in the data-only file; its actual contents and coverage must be confirmed by a successful export and restore. Never share the raw files.
+
+Current Vault is verified empty. Four deployed older Edge Functions have a source-only archive, but their runtime secrets/configuration are separate. Do not export or share tokens, passwords, API keys or Vault values.
 
 ### Step C — restore validation
 
@@ -125,7 +127,7 @@ Additional read-only catalog risk findings (24 December 2026 WITA):
 - `extensions` has schema USAGE for anon/authenticated; `pg_stat_statements` and `pg_stat_statements_info` views are selectable by those roles, and many installed extension functions have EXECUTE grants. If `extensions` were exposed through PostgREST, the API could expose query-statistics views and extension RPCs. Do not expose it without a documented need.
 - `storage` has schema USAGE and some table/function grants for anon/authenticated. Do not expose the internal Storage schema through PostgREST. Supabase Storage APIs use their own service layer.
 - `vault` denies schema USAGE and inspected secret/function privileges to anon/authenticated; service_role access remains.
-- Count-only inventory: one Auth user, one public Storage bucket, one Storage object metadata row, and zero Vault secrets. The object bytes are not included in CLI database dumps. Bucket/object content was not fetched or backed up.
+- Count-only inventory: one Auth user, one public Storage bucket, one Storage object metadata row, and zero Vault secrets. Auth data and Storage metadata may be carried by the CLI data-only dump (treat the data file as highly sensitive); Storage object bytes are not included. Bucket/object content was not fetched or separately backed up.
 - These are PostgreSQL grants and object counts, not effective PostgREST configuration. The actual `db_schema` and `db_extra_search_path` remain unknown until the GET /postgrest result is captured.
 
 No production setting was changed.
@@ -260,3 +262,10 @@ Both Gate 0 scripts were tightened on the PR branch:
 - backup export uses explicit --remote reference without supabase link, verifies PostgreSQL 17.x and project ACTIVE_HEALTHY, and records per-file + manifest SHA-256;
 - backup export requires an existing Docker engine because the Supabase CLI runs pg_dump in a container; it stops before database access if Docker is unavailable.
 The latest Windows smoke workflow adds static contracts for these protections. These checks do not constitute execution of the scripts against the owner's machine, Management API, or production database.
+
+
+### Important recovery correction — CLI data-only semantics
+
+The schema-only dump excludes Supabase-managed schema definitions, but the CLI data-only export is not limited to `public`. Supabase's current platform-to-self-hosted restore guide says the data dump includes Auth and Storage records, including Auth password hashes/MFA/session-refresh data and Storage metadata. This is distinct from the schema dump's managed-schema exclusions. The export helper's manifest now records that sensitivity explicitly, and its console warning states that ACL restriction is not encryption.
+
+For restore testing, use a disposable local Supabase stack (PostgreSQL 17 by default), not a bare PostgreSQL container lacking Auth/Storage managed schemas. Follow the current official restore sequence: reset target default privileges for `anon`, `authenticated`, and `service_role`; restore roles; restore schema; set `session_replication_role = replica` for the data import where appropriate; then verify object grants/RLS. The source dump is plain SQL and is compatible across PostgreSQL versions, but service-managed schema versions/extensions can still differ, so a disposable test is mandatory. See [Supabase restore-from-platform guide](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/self-hosting/restore-from-platform.mdx).
