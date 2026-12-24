@@ -220,6 +220,14 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertNotIn("grant insert on public.izi_onchain_snapshots to authenticated", DDL)
         self.assertIn("from public, anon, authenticated", DDL)
 
+    def test_gate1_migrations_fail_closed_and_rollback_on_catalog_drift(self):
+        drift_test = (ROOT / "scripts/ci/test-izi-migration-drift.sh").read_text(encoding="utf-8")
+        self.assertIn("20261223000050_helius_free_vault.sql", drift_test)
+        self.assertIn("20261223000300_izi_free_pipeline.sql", drift_test)
+        self.assertIn("EXPECTED_DRIFT_FAILURE", drift_test)
+        self.assertIn("izi_onchain_snapshots", drift_test)
+        self.assertIn("ROLLBACK", drift_test.upper())
+
     def test_pipeline_has_no_transaction_execution_routes(self):
         forbidden = ("/v1/trade/swap", "/v1/trade/strategy/create", "sendTransaction", "sendBundle")
         for item in forbidden:
