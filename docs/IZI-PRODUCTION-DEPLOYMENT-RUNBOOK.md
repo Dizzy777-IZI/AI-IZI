@@ -62,6 +62,10 @@ Grant the token only these fine-grained permissions, all **Read only**, limited 
 
 The corresponding OAuth scope families documented by Supabase are `database:read` for backup inventory and `rest:read` for PostgREST configuration. Do not grant the Data API config secret-read permission. The script's saved JSON allowlists the nonsecret fields and deliberately omits the PostgREST `jwt_secret`, token, and all credential values. HTTP errors are reduced to status codes; response bodies are not saved or logged. Redirects are disabled. It performs no POST/PATCH/PUT/DELETE.
 
+The documented backup response provides `region`, `walg_enabled`, `pitr_enabled`, a `backups[]` list with `id`, `is_physical_backup`, `status`, and `inserted_at`, plus earliest/latest physical-backup Unix timestamps. It does not define an explicit retention-days field or an explicit "manual vs automatic" label; do not infer either from the list. A missing/empty list means the endpoint returned no listed backup rows at collection time, not that a manual export file cannot exist.
+
+The documented PostgREST response includes `db_schema`, `max_rows`, `db_extra_search_path`, pool settings, and `jwt_secret`. The helper records `max_rows` as `db_max_rows` in its sanitized report and omits `jwt_secret`.
+
 Output location is fixed to `%LOCALAPPDATA%\PROJECT-IZI\Gate0\Evidence` and its ACL is restricted to the current Windows account, SYSTEM, and local Administrators. It refuses an output path within the repository and refuses to continue if the project id or region differs from the expected Singapore project.
 
 Review these values:
