@@ -104,7 +104,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("service_role", smoke)
         self.assertIn("untrusted role can execute Vault RPC", smoke)
         self.assertIn("authenticated", smoke)
-        self.assertIn("SECURITY DEFINER", VAULT_DDL)
+        self.assertIn("security definer", VAULT_DDL.lower())
         self.assertIn("search_path=pg_catalog,%pg_temp", smoke)
         self.assertIn("untrusted role can directly read Vault storage", smoke)
 
