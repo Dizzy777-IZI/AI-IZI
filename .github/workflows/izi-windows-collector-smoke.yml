@@ -75,6 +75,9 @@ jobs:
               $backup -notmatch 'manifest\.sha256' -or
               $backup -notmatch 'icacls\.exe' -or
               $backup -notmatch '--use-copy' -or
+              $backup -notmatch 'storage\.buckets_vectors' -or
+              $backup -notmatch 'storage\.vector_indexes' -or
+              $backup -notmatch 'storage\.buckets_analytics' -or
               $backup -notmatch 'MFA factors' -or
               $backup -notmatch 'refresh-token' -or
               $backup -notmatch 'local_storage_encryption' -or
