@@ -1,0 +1,127 @@
+# PROJECT IZI — Execution State
+
+> Persistent execution checkpoint. Read this file together with `AGENTS.md` before choosing the next task.
+> Never store credentials, tokens, JWTs, API keys, database passwords, raw dumps, private data, or secret values here.
+> Status vocabulary: DONE · VERIFIED BUT NOT LIVE · IN PROGRESS · BLOCKED · FAILED · NOT STARTED.
+
+## 1. Project baseline
+
+**Checkpoint timestamp:** 2026-12-24 21:58 WITA  
+**Repository:** `Dizzy777-IZI/AI-IZI`  
+**Default branch:** `main`  
+**Primary PR:** [#8](https://github.com/Dizzy777-IZI/AI-IZI/pull/8)  
+**Working branch:** `chore/runtime-source-reconcile-v13`  
+**Base branch:** `feat/supabase-paper-ledgers`  
+**Verified baseline head:** `244511b14945939dba6827f137c4ddebf98b3248`  
+**PR status:** Open · Draft · Unmerged · Mergeable  
+**Production project:** `uwbcujjekbxtieockjyd` · Singapore `ap-southeast-1` · PostgreSQL `17.12.0.009` · Free organization · engineering budget Rp0.
+
+The SHA above is the exact PR head inspected before this execution-state file was created. The file-creation commit will advance the branch and trigger new PR CI. Do not create another documentation-only commit merely to chase a self-referential SHA; on the next material implementation/checkpoint change, roll this record forward to the then-current head and its exact CI results.
+
+### CI on verified baseline head
+
+All four jobs below completed successfully for `244511b14945939dba6827f137c4ddebf98b3248`:
+
+| Workflow run | Job | Result | Scope |
+|---|---|---|---|
+| [51538753608](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51538753608) | `python-tests` | Success | PostgreSQL migration/RLS and repository/offline tests |
+| [51538753608](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51538753608) | `deno-edge-function-check` | Success | Edge Function type checks and unit tests |
+| [51538753608](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51538753608) | `windows-gmgn-encryption` | Success | Windows SQLCipher/encryption and offline tests |
+| [51538753616](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51538753616) | `windows-powershell-smoke` | Success | PowerShell parsing, safety contracts, offline launcher smoke |
+
+These are CI/disposable-environment results, not proof of a production deployment, live ingestion, a production database backup, or a PostgreSQL 17 restore. Re-check CI for the new head after this file is committed.
+
+## 2. Product and operating decisions
+
+- GMGN OpenAPI is not a dependency; the paid/minimum-balance route is excluded.
+- Free market path: DexScreener discovery, DexPaprika keyless cross-check, bounded GeckoTerminal fallback.
+- Helius is optional for on-chain wallet/holder enrichment, never a prerequisite for market discovery.
+- IZI heuristics must remain explicitly IZI-derived; never fabricate data or relabel heuristics as GMGN Smart Money/KOL/Sniper/Insider/Bundled.
+- Engineering and maintenance budget remains Rp0. No paid provider, VPS, proxy, paid plan, subscription, or card.
+- Keep work on `chore/runtime-source-reconcile-v13` and PR #8 Open/Draft/Unmerged unless the owner explicitly changes that instruction.
+- Production is read-only unless a specific production mutation is separately approved. No trading, signing, orders, scheduler activation, or automated execution.
+
+## 3. Completed work and evidence
+
+| Work item | Status | Result and evidence | Code / evidence reference |
+|---|---|---|---|
+| Repository instruction and continuity inspection | DONE | Read `AGENTS.md`, `docs/AI_OPERATOR_PROMPT.md`, `docs/IZI-FREE-PIPELINE.md`, and `docs/IZI-FREE-ONCHAIN-INGESTION.md`; confirmed this state file did not exist at the baseline head. | Baseline head `244511b14945939dba6827f137c4ddebf98b3248` |
+| PR #8 and branch baseline | DONE | Confirmed working branch, base, latest head, and Open/Draft/Unmerged state through GitHub. | PR #8 metadata; baseline head above |
+| Current-head CI verification | DONE | All 4 jobs listed above passed on the exact baseline head. | Runs `51538753608`, `51538753616` |
+| Free provider pipeline | VERIFIED BUT NOT LIVE | Source/docs and offline tests exist for DexScreener, DexPaprika, GeckoTerminal, and optional Helius. Do not infer production ingestion from this. | `docs/IZI-FREE-PIPELINE.md`; `docs/IZI-FREE-ONCHAIN-INGESTION.md` |
+| Gate 0 read-only evidence collector | VERIFIED BUT NOT LIVE | Fixed project/region, GET-only Management API calls, allowlisted nonsecret PostgREST fields, and protected local output are implemented. The script has not run on the owner's Windows machine. | `scripts/windows/get-izi-gate0-evidence.ps1`; blob `5a894284494dc1f4097e319a38818fbcced41198` |
+| Gate 0 logical database exporter | VERIFIED BUT NOT LIVE | Fixed target and PostgreSQL 17 preflight; secure local prompts; isolated CLI workspace; `--remote`; COPY data export; Storage table exclusions; SHA-256 manifest; restrictive ACL; explicit warning that ACL is not encryption and Auth data is sensitive. No owner-machine export has been produced. | `scripts/windows/export-izi-manual-database-backup.ps1`; blob `85b02ff978d1ed642ed3358334cc82acf7f26372` |
+| Windows collector launcher | VERIFIED BUT NOT LIVE | Existing launcher runs the public-data collector with no API key/secret or trading commands. | `scripts/windows/start-izi-collector.ps1`; blob `ef04faead89dacc7707ecb518ab7a3448d5b958f` |
+| Windows static/offline validation | DONE (CI scope only) | PowerShell parser, Gate 0 safety assertions, launcher credential/trading scan, and deterministic offline collector smoke passed. This does not execute against the owner's workstation or production. | `.github/workflows/izi-windows-collector-smoke.yml`; blob `7b8f3debaee1744c8708c18d15b00e2c8e48ed9b`; run `51538753616` |
+| Gate 1 source/migration review | DONE (source/disposable test scope) | Vault and free-pipeline migrations are staged; transaction/drift/atomicity and RLS tests are reported passing in disposable CI. No production migration was applied. | Current PR head; run `51538753608` |
+| Gate 2 rollback handler | VERIFIED BUT NOT LIVE | Fail-closed handler/package and Deno unit tests exist and pass. No hosted Edge Gateway end-to-end test, deployment, or remote delete/redeploy was performed. | Current PR head; run `51538753608` |
+| Production catalog review | DONE (read-only snapshot) | PR evidence records 13 public application tables, zero rows in each at audit time, RLS enabled for all, no anon SELECT, authenticated owner-scoped SELECT/INSERT, and no UPDATE/DELETE grants. Internal schema grants and object counts are documented separately. | PR #8 evidence; read-only snapshot dated 2026-12-24 WITA |
+| Source checksum reconciliation | DONE (source files only) | Source-script byte hashes were checked against the recovery archive manifests. These are not database dump checksums. | `recovery-archive/SHA256SUMS.json`, `recovery-archive/SHA256SUMS.txt` |
+
+## 4. Pending work
+
+| Work item | Status | Why it is pending | Dependency / next step | Success condition |
+|---|---|---|---|---|
+| Capture actual Supabase backup metadata | BLOCKED | The current Supabase connector does not expose the required Management API GET endpoint; no owner-scoped PAT is present in this session. | Run the existing Gate 0 collector locally using a short-lived scoped read-only token entered only at its secure prompt. | Sanitized report records project identity and actual backup-list fields/status. |
+| Capture effective PostgREST configuration | BLOCKED | Actual `db_schema`, extra search path, row limit and pool settings remain unverified; database-session `current_setting` NULL is not proof of exposure state. | Same Gate 0 collector; allow only Project settings Read + Data API config Read; no secret-read permission. | Sanitized report includes allowlisted nonsecret values and excludes `jwt_secret`. |
+| Produce private logical database export | BLOCKED | No owner-machine export, SQL files, or database backup manifest exist in this session. | Run the existing exporter locally with approved scoped token and database password secure prompts, after verifying the target and encrypted output volume. | Export files created outside the repository; each file re-read and SHA-256 verified; manifest exists; raw dump stays private. |
+| Restore test on compatible local/disposable stack | BLOCKED | No export artifact or PostgreSQL 17-compatible restore environment is available in this session. A bare PostgreSQL container alone is not a complete substitute for Supabase-managed Auth/Storage schemas. | Restore only after export, into a fresh local/disposable Supabase-compatible PostgreSQL 17 stack; never production. | Verify schema, types, row counts, constraints, indexes, sequences, grants, RLS/policies and extension compatibility. |
+| Build a unified local operator harness | NOT STARTED | Existing Windows scripts are separate; there is no confirmed local terminal bridge or connected coding agent in this session. | First establish an official, owner-controlled Windows execution path. Then design a no-auto-install preflight/operator entrypoint that reports tools and versions before optional tasks. | Runs locally with least privilege, deterministic exit codes, safe logs, no secret persistence, and Windows CI coverage. |
+| Gate 1 production migration | BLOCKED / NOT AUTHORIZED | Passing source tests do not authorize production writes. | Requires Gate 0 recovery evidence, drift preflight, and separate explicit owner approval for the exact migration and target. | Approved migration applied once with before/after evidence and rollback path. |
+| Gate 2 hosted rollback end-to-end verification | BLOCKED | No disposable Supabase branch/project is available; hosted deployment/deletion mutates project state. | Requires a suitable disposable environment and separate explicit owner approval. | Verify gateway/auth behavior and rollback lifecycle without affecting production. |
+| Manual live ingestion | NOT STARTED | Depends on Gate 1/Gate 2 and a separate owner decision; live data must not be inferred from CI. | Only proceed after gates and separate approval. | Actual ingested records with provider provenance and owner-scoped security verified. |
+| Scheduler / automatic ingestion | BLOCKED — NO-GO | `pg_cron`/`pg_net` are absent; queue credential exposure, real extension ACLs and retention plan are unresolved. | Keep disabled. Review schema exposure, real extension behavior, least-privilege role and at least 30-day job-history retention before asking for approval. | Separate security review and explicit owner approval; otherwise remain off. |
+
+## 5. Blockers and available execution paths
+
+### Verified execution environment in this session
+
+- Container OS: Linux x86_64.
+- Available: Git, Python 3, Node.js/npm, GitHub connector, Supabase connector.
+- Not installed: PowerShell 7, Supabase CLI, Docker/Podman, `psql`, `pg_dump`, `pg_restore`, PostgreSQL server/initdb, Deno, GitHub CLI (`gh`), Codex/Claude/Aider/OpenCode/Gemini/Cursor/VS Code CLI.
+- No environment-variable names for Supabase, database, Docker, or GitHub credentials were present; no credential values were inspected or logged.
+- No owner Windows filesystem/terminal session or Computer Use connection is exposed to this execution session. Do not imply cloud shell access equals owner-PC access.
+
+### Safe fallback order
+
+1. Use an officially connected owner-controlled local Windows terminal if one becomes available.
+2. Use ChatGPT Desktop/Computer Use only when an actual supported connection is exposed and explicitly authorized for the specific local task.
+3. Use an already-installed, owner-approved local coding agent with PowerShell access.
+4. Use GitHub/Supabase connectors for actions they explicitly support; keep production operations read-only.
+5. Use existing reviewed PowerShell scripts with secure local prompts.
+6. Manual owner steps only when no automated path exists.
+
+Do not install unknown agents, run unverified installers, expose remote-shell ports, or request administrator rights when standard-user permissions suffice. Do not put credentials into command-line arguments, files, repository commits, logs, or chat.
+
+### Material blockers
+
+- **Local execution access:** no attached Windows environment; prevents actual PowerShell execution, local Supabase CLI/Docker export, and PG17 restore.
+- **Management API access:** current connector surface does not supply the backup-list and PostgREST configuration GET operations; actual values remain unknown until owner-side scoped read-only collector runs.
+- **Backup/restore evidence:** code and CI are not a backup; no real export file or restore verification exists.
+- **Disposable Supabase environment:** branches list was empty at last project audit; do not create a paid branch/project or change plan to work around this.
+
+## 6. Owner decisions and approval ledger
+
+### Confirmed project constraints
+
+- Rp0 engineering/maintenance budget; no paid API/provider, VPS, proxy, plan upgrade, subscription or card.
+- GMGN paid API route rejected; Helius remains optional.
+- Keep PR #8 Open/Draft/Unmerged.
+- No production mutation, live trading, wallet signing, or scheduler activation by default.
+- Credentials must never be sent through chat. Use official authorization and local secure prompts.
+
+### Approved intent vs. still requiring separate approval
+
+- **Requested/authorized scope:** read-only Management API evidence collection and a private local logical export/restore test, provided credentials stay in local secure prompts and restore target is nonproduction. This is not evidence that either operation has already run.
+- **Not approved by general access authorization:** production migrations/deployments, data deletion or mutation, Auth changes, RLS/grant/policy changes, production secrets, scheduler activation, spending, wallet signing, or trades.
+- Every production mutation requires a new decision naming the exact action, target, impact, risks and recovery path.
+
+## 7. Session execution checkpoint
+
+**Last completed checkpoint:** inspected the current PR baseline and exact-head CI; confirmed the permanent state file was missing; read repository operating instructions and required product/operator docs; checked existing Windows scripts and current execution environment; initialized this file.
+
+**Current result:** baseline is verified. No production, Auth, RLS, secrets, scheduler, migration, deployment, ingestion, restore, or trading change was made.
+
+**Next highest-priority task:** obtain an official owner-controlled Windows PowerShell 7 execution path (without opening a remote shell to the internet), then run the existing read-only Gate 0 collector and private exporter locally. Do not rebuild these scripts or repeat their passing static CI; first capture their real owner-machine outputs. Follow with a nonproduction PostgreSQL 17 restore test.
+
+**Continuation rule:** when returning, fetch PR #8 and its current head again, read this file and `AGENTS.md`, check CI only for that exact head, compare actual file/status changes, and resume the first unresolved dependency above. Do not rerun completed tests unless relevant code changed or their evidence is stale.
