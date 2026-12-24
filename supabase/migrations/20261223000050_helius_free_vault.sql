@@ -2,7 +2,7 @@
 begin;
 
 -- Fail closed instead of replacing an existing RPC with unknown ownership/ACL.
-do $
+do $izi_vault_preflight$
 begin
   if exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -14,7 +14,7 @@ begin
     raise exception 'PROJECT IZI Vault RPC name already exists; reconcile signature, owner and grants before applying';
   end if;
 end
-$;
+$izi_vault_preflight$;
 
 create function public.izi_set_helius_api_key(p_owner_id uuid, p_api_key text)
 returns void
