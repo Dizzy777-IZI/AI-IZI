@@ -1,7 +1,7 @@
 {
   "algorithm": "SHA-256",
   "encoding": "UTF-8",
-  "source_commit": "55e58c760f38dd84f080cd5256b770ca6765af64",
+  "source_commit": "fef98fc9e14ffa77239b8faf38529055bc00023d",
   "branch": "chore/runtime-source-reconcile-v13",
   "verified_at": "2026-12-24 WITA",
   "method": "Computed over exact decoded Git blob bytes using SHA-256; entries refer to source_commit only.",
@@ -158,7 +158,7 @@
     },
     {
       "path": "scripts/windows/export-izi-manual-database-backup.ps1",
-      "sha256": "636fa6812b4662b8635ae1d39aae5374d56e7c54ad0218e1140f703316b8216f",
+      "sha256": "fc0386cb528351e0b15ec927f1e0747981ab8f9bd45357e8a3f29782bc149c28",
       "gate": "Gate 0 evidence",
       "purpose": "Manual application schema/data/role export helper"
     },
