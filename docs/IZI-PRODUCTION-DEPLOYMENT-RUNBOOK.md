@@ -107,6 +107,34 @@ Current Vault is verified empty. Four deployed older Edge Functions have a sourc
 ### Step C — restore validation
 
 A backup is not validated until it is restored into a nonproduction target and inspected. Once the owner has an export:
+Use a fresh local Supabase stack with PostgreSQL 17.x, not a bare PostgreSQL container: the data-only file can contain rows from managed Auth/Storage schemas, and those schemas must already exist on the target. Keep the local stack bound to localhost/private Docker networking and never expose it publicly.
+
+After verifying the backup manifest, perform the following only against the disposable local target:
+
+1. Save these privilege-reset statements as a temporary `privileges.sql` file. They apply only to the local disposable target and must be run before the dump files:
+   ```sql
+   alter default privileges for role postgres in schema public
+     revoke all on tables from anon, authenticated, service_role;
+   alter default privileges for role postgres in schema public
+     revoke all on sequences from anon, authenticated, service_role;
+   alter default privileges for role postgres in schema public
+     revoke all on functions from anon, authenticated, service_role;
+   ```
+2. Restore in order: privilege reset, custom roles, schema, then data. The command below must point to a local target through IZI_RESTORE_DATABASE_URL. It must never contain the production connection string:
+   ```powershell
+   psql --single-transaction --set ON_ERROR_STOP=1 `
+     --file privileges.sql `
+     --file custom-roles.sql `
+     --file application-schema.sql `
+     --command 'SET session_replication_role = replica' `
+     --file application-data.sql `
+     --dbname $env:IZI_RESTORE_DATABASE_URL
+   ```
+3. Verify the target PG version, CLI/local Supabase image versions, schema and column/type inventory, constraints, foreign keys, indexes, sequences, functions, extensions, grants, RLS/policies, and row counts for every exported public table. Compare counts with the source inventory collected immediately before the export. Also count Auth users and Storage metadata without printing personal fields, hashes, tokens, or object names.
+4. Record exit status and follow with SQL checks. A successful `psql` exit code alone is not restore evidence. Investigate missing Auth/Storage tables or columns as a managed-service version mismatch; do not silently delete COPY sections or suppress errors.
+5. The data-only dump excludes `storage.buckets_vectors`, `storage.vector_indexes`, and `storage.buckets_analytics` per the official guide. Storage object bytes, Vault secret values, custom policies/triggers on managed Auth/Storage tables, Edge runtime secrets, PostgREST configuration, and project-level settings still require separate recovery.
+
+Supabase documentation recommends PostgreSQL 17 for the self-hosted stack and describes this exact roles/schema/data restore order. Follow its version-mismatch and managed-schema caveats before treating the local target as a valid recovery test: [Restore a Platform Project to Self-Hosted](https://supabase.com/docs/guides/self-hosting/restore-from-platform).
 - Restore only into a local Supabase stack or disposable PostgreSQL target, never into the Singapore production project.
 - Reconcile dependencies that the CLI intentionally excludes; in particular Auth schema/functions and extension prerequisites.
 - Verify the application schema, columns/types, primary/foreign/unique/check constraints, indexes, owners, grants, RLS policies, and application data row counts.
