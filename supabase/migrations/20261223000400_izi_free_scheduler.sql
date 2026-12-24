@@ -22,7 +22,7 @@ create schema if not exists extensions;
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 
-do $
+do $izi_scheduler_preflight$
 begin
   if exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -34,7 +34,7 @@ begin
     raise exception 'IZI scheduler job already exists; inspect owner, command and schedule before applying';
   end if;
 end
-$;
+$izi_scheduler_preflight$;
 
 create function public.izi_get_helius_ingest_cron_token()
 returns text
