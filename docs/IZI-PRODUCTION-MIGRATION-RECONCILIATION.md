@@ -110,6 +110,16 @@ Read-only PostgreSQL catalog recheck (24 December 2026 WITA):
 - Schema USAGE: anon/authenticated/service_role have USAGE on public, extensions, auth and storage. anon/authenticated do not have USAGE on vault; service_role does. The net and cron schemas are absent. Extensions installed are pgcrypto, pg_stat_statements, uuid-ossp, plpgsql and supabase_vault; pg_cron and pg_net are not installed.
 - These are PostgreSQL catalog grants, not PostgREST exposure settings. The effective db_schema/db_extra_search_path/max_rows are still unverified until the Management API response is captured. In particular, auth/storage/extensions USAGE grants do not prove those schemas are exposed, and must not be treated as proof they are hidden either.
 
+Additional internal grant and non-database inventory audit (read-only, 24 December 2026 WITA):
+- `auth`: anon/authenticated have no SELECT/INSERT on the inspected Auth tables. The Auth helper functions `auth.uid()`, `auth.jwt()`, `auth.role()`, and `auth.email()` are executable by anon/authenticated, as expected for Supabase JWT helpers. Do not expose the Auth schema through PostgREST.
+- `extensions`: schema USAGE is granted to anon/authenticated. Both `pg_stat_statements` and `pg_stat_statements_info` views have SELECT for anon/authenticated; numerous installed extension functions also have EXECUTE. If `extensions` is listed in PostgREST `db_schema`, this grants an unnecessary API surface, including query-statistics views and extension RPC functions. Effective exposure is **not confirmed** until the Management API result is captured. Treat `extensions` as not suitable for Data API exposure.
+- `storage`: schema USAGE is granted to anon/authenticated. Several storage relations (including `buckets` and `objects`) have anon/authenticated grants, and various storage helper functions are executable. This is the internal Storage service schema; it must not be added to PostgREST exposed schemas. Actual Data API exposure remains unknown.
+- `vault`: anon/authenticated have no schema USAGE and no SELECT/EXECUTE on inspected Vault secrets/functions; service_role-only access remains in effect.
+- A count-only inventory found one Auth user, one Storage bucket marked public, one Storage object metadata row, and zero Vault secrets. The object bytes are held by Storage service and are not in a database SQL dump. The bucket/object content was not fetched or copied. Because the bucket is marked public, its existing access intent should be reviewed by the owner separately; no bucket setting was changed.
+- No `net`/`cron` schema, queue/job relations, or installed `pg_net`/`pg_cron` extension was found.
+
+This is PostgreSQL privilege and object inventory, not proof that any of those schemas are exposed through PostgREST. Keep the effective schema configuration unknown until its Management API response is read.
+
 No production API config was changed.
 
 ## Historical migration reconciliation
