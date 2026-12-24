@@ -159,3 +159,54 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - No Supabase production mutation, migration, deployment, secret/Auth/RLS/grant change, scheduler activation, spend, trading, signing, or transaction occurred.
 
 **Next highest-priority task:** connect this same conversation to ChatGPT Desktop Computer Use on the owner's Windows device if the feature is available and authorized. Then inspect the existing PowerShell 7 / Supabase CLI / Docker prerequisites once and execute the existing read-only Gate 0 collector and private exporter through their secure local prompts. If Computer Use is unavailable, use an already-installed owner-approved local terminal agent or existing scripts as the final manual fallback. Restore only after a private export exists, and only into a disposable Supabase-compatible PostgreSQL 17 environment.
+
+## 9. Local Operator bootstrap and Gate 0 security hardening — 2026-12-25 WITA
+
+### Baseline and current-head CI
+
+- Inspected PR #8 after the previous checkpoint. Implementation parent head: `42ed71256973075f3ad585896de3fd2c9561ec6c`.
+- PR #8 remains Open / Draft / Unmerged; base `feat/supabase-paper-ledgers).
+- Exact-head repository run [51621951125](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51621951125): `python-tests`, `deno-edge-function-check`, `windows-gmgn-encryption` all Success.
+- Exact-head Windows smoke run [51621950958](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51621950958): `windows-powershell-smoke` Success.
+- Total exact-head CI: **4/4 Success**. The Windows smoke parsed all three scripts, passed Local Operator and BitLocker static assertions, and completed the deterministic offline launcher smoke. This is CI evidence, not actual execution on the owner's computer.
+
+### Local Operator implementation (source committed; not yet run locally)
+
+- Added `scripts/windows/Invoke-IZILocalOperatorPreflight.ps1`, blob `b7cc88b1b7cefdbc9532e83fb47e967e28f1ae3e`.
+- Read-only inventory covers Windows/PowerShell, Git, Node/npm, Codex, Supabase CLI, Docker, PostgreSQL client/server utilities, Deno and GitHub CLI version/presence; Docker Engine reachability via the local Windows named pipe; Docker Compose version; Git branch/head and dirty-path count (without listing local file names); ChatGPT/Codex app/process presence without reading auth stores; IPv4 loopback bind availability for ports 54320–54329; LOCALAPPDATA disk capacity and BitLocker.
+- The preflight performs no installation, network request, credential-store inspection, database connection or data access. It writes a timestamped JSON report outside the repository at `%LOCALAPPDATA%\PROJECT-IZI\Operator\Reports`, with restrictive ACL.
+- Status: **VERIFIED BUT NOT LIVE** — PowerShell parsing and static safety contract pass in Windows CI; the preflight has not run on the owner's Windows device and no local inventory report exists.
+
+### Export encryption fail-closed guard
+
+- Updated `scripts/windows/export-izi-manual-database-backup.ps1`, blob `e454a00d7fd08bff90ac48a092130986877d63a3`.
+- Before backup-directory creation, credentials prompts, API access, or CLI execution, it now requires `Get-BitLockerVolume` on the exact fixed backup volume and verifies `VolumeStatus=FullyEncrypted`, `ProtectionStatus=On`, and `EncryptionPercentage=100`. Missing cmdlet, access/query errors, absent result, or any other state stops export with an explicit no-export error.
+- Existing collector is unchanged: `scripts/windows/get-izi-gate0-evidence.ps1`, blob `5a894284494dc1f4097e319a38818fbcced41198`.
+- Windows workflow updated to parse and statically verify the preflight and the exporter guard, blob `c6f45b0fcc5736195c0f0628488b35c33bbc6c77`.
+- Status: source/CI safety contract **DONE**; owner-volume BitLocker state **BLOCKED / NOT CHECKED** because no local Windows connection is available. Exporter is fail-closed; do not bypass it.
+
+### Live Supabase read-only recheck
+
+- Supabase connector rechecked project `uwbcujjekbxtieockjyd`: `ACTIVE_HEALTHY`, Singapore `ap-southeast-1`, PostgreSQL `17.12.0.009).
+- Organization `jxithxxmdsfjwrowpcgd` remains Free (`tier_free`); branches list remains empty.
+- Connector tool list does not include the Management API backup-list or PostgREST-configuration GET operations. No PAT was available in this session.
+- No actual backup metadata or PostgREST settings were captured. No private SQL dump or database backup SHA-256 manifest exists. No restore was run.
+
+### Official local-agent availability correction
+
+- Current OpenAI documentation says the new ChatGPT desktop app is available globally on Windows/macOS and includes Chat, Work and Codex. Codex is included in Free with limited usage; **Codex Cloud is not included in Free**. The previous section's Computer Use setup/menu text is historical and should not be treated as the only current path.
+- The intended Windows path is the official new ChatGPT desktop app → Codex mode → open the existing local repository. An already-installed official Codex CLI is an alternative. Current official Codex CLI release shown by the OpenAI changelog on 2026-12-23 is `0.180.0`; its documented npm package is `@openai/codex@0.180.0). **No installation or authentication was performed.** The owner's Windows software state is unknown; do not install until local access and current prerequisites are visible and the per-user installation impact is explained.
+- Official references:
+  - New desktop app: https://help.openai.com/en/articles/20001276-moving-to-the-new-chatgpt-desktop-app
+  - Codex plan availability: https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan
+  - Codex CLI: https://learn.chatgpt.com/docs/codex/cli
+  - Codex CLI version changelog: https://learn.chatgpt.com/docs/changelog
+  - BitLocker query fields and mount-point syntax: https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume
+
+### Execution host and blockers
+
+- This session remains a Linux cloud execution environment, not the owner's Windows machine. No owner-PC terminal/filesystem or connected Computer Use/Codex-local bridge is exposed. No PowerShell, Docker, Supabase CLI, PG17 local tools or BitLocker report can be run here.
+- Local Operator is **VERIFIED BUT NOT LIVE**. Gate 0 metadata/export/restore remain **BLOCKED**.
+- No credential was read or printed; no software was installed; no production mutation, deployment, migration, Auth/RLS/grant/config/secret change, scheduler action, spending, trading, signing or transaction occurred.
+
+**Next priority:** connect this conversation to the owner-controlled Windows ChatGPT desktop Codex workspace (or an already-installed official Codex CLI) with access restricted to the repository folder. Run the new read-only local preflight first; preserve any dirty working tree. Proceed to the existing Management API collector only after confirming the actual tools and token scope. Run the exporter only after its BitLocker guard passes. Restore only after a real private export exists, and only in a fresh disposable Supabase-compatible PostgreSQL 17 environment.
