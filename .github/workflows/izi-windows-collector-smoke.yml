@@ -40,6 +40,40 @@ jobs:
             }
           }
 
+          $gate0 = Get-Content .\scripts\windows\get-izi-gate0-evidence.ps1 -Raw
+          $backup = Get-Content .\scripts\windows\export-izi-manual-database-backup.ps1 -Raw
+          foreach ($script in @($gate0, $backup)) {
+            if ($script -notmatch 'uwbcujjekbxtieockjyd' -or $script -notmatch 'ap-southeast-1') {
+              throw "Gate 0 scripts must be pinned to the Singapore PROJECT-IZI reference and region."
+            }
+            if ($script -match '(?im)^\s*\[string\]\$ProjectRef\s*=') {
+              throw "Gate 0 scripts must not permit an operator-supplied project reference."
+            }
+            if ($script -notmatch '\$env:LOCALAPPDATA') {
+              throw "Gate 0 artifacts must be written to the local application-data directory."
+            }
+          }
+          if ($gate0 -notmatch 'Invoke-RestMethod\s+-Method\s+Get' -or
+              $gate0 -notmatch '/database/backups' -or
+              $gate0 -notmatch '/postgrest' -or
+              $gate0 -notmatch 'MaximumRedirection\s+0') {
+            throw "Gate 0 evidence collector must use explicit GET-only Management API requests without redirects."
+          }
+          if ($gate0 -match '(?im)^\s*jwt_secret\s*=') {
+            throw "The PostgREST JWT secret must never be included in the evidence report."
+          }
+          if ($backup -match '(?i)supabase\s+link' -or
+              $backup -match '(?i)--password(?:=|\s)' -or
+              $backup -notmatch '--remote=\$ExpectedProjectRef' -or
+              $backup -notmatch 'SUPABASE_DB_PASSWORD') {
+            throw "Backup helper must use the explicit remote reference and process environment, not link state or credential command-line arguments."
+          }
+          if ($backup -notmatch 'Get-FileHash' -or
+              $backup -notmatch 'manifest\.sha256' -or
+              $backup -notmatch 'icacls\.exe') {
+            throw "Backup helper must verify hashes and restrict local artifact permissions."
+          }
+
       - name: Verify launcher has no credentials or trading commands
         shell: pwsh
         run: |
