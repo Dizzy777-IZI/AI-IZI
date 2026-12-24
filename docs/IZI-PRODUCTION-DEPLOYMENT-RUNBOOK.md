@@ -85,7 +85,7 @@ The script is pinned to the exact Singapore project; it does **not** run `supaba
 1. Requires an existing Supabase CLI and running Docker engine; it does not install tools or upgrade any plan.
 2. Uses a secure local prompt for a scoped token with Project settings Read permission (identity preflight only) and a separate secure prompt for the database password. Credentials are passed to the CLI process through environment variables, not command-line arguments or files.
 3. Verifies project id, region, ACTIVE_HEALTHY status, and PostgreSQL 17.x before export.
-4. Exports schema, data, and custom roles as separate SQL files using the explicit `--remote=uwbcujjekbxtieockjyd` target.
+4. Copies only the reviewed `supabase/config.toml` into a temporary CLI workspace with no linked-project metadata, then exports schema, data, and custom roles using explicit `--remote=uwbcujjekbxtieockjyd` and `--workdir=<isolated-temp-workspace>`. This avoids CLI v3 behavior that can ignore `SUPABASE_DB_PASSWORD` when the repository is linked to a different project. The temporary workspace is removed after the export attempt.
 5. Calculates and re-reads SHA-256 for each file, writes a JSON manifest and a separate manifest SHA-256 file, then verifies the manifest hash.
 6. Stores the export under `%LOCALAPPDATA%\PROJECT-IZI\Backups` with a restrictive Windows ACL. Failed partial exports are removed. No dump or manifest is written to the Git repository.
 
