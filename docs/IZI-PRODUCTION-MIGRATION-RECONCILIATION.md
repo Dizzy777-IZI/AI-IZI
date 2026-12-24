@@ -64,7 +64,7 @@ This means there is no plan-provided daily recovery point or PITR guarantee for 
 
 2. scripts/windows/export-izi-manual-database-backup.ps1
    - Fixed to the same project and region; it performs a Management API project identity read and verifies ACTIVE_HEALTHY + PostgreSQL 17.x before any dump.
-   - Does not run supabase link. It calls the CLI with explicit --remote=<project-ref> and --workdir=<repository> and requires an existing Supabase CLI plus a running Docker engine.
+   - Does not run supabase link. It copies only the reviewed supabase/config.toml into a temporary CLI workspace with no linked-project metadata, then calls the CLI with explicit --remote=<project-ref> and --workdir=<isolated-temp-workspace>. This avoids CLI v3 ignoring SUPABASE_DB_PASSWORD when the source checkout is linked to a different project. The temporary workspace is removed after the export attempt. Existing Supabase CLI and running Docker engine are required.
    - Secure local prompts obtain a scoped token with Project settings Read permission and the database password. They are supplied to the CLI child process as environment variables, not command-line arguments or files.
    - Exports application schema, data and custom roles separately; hashes each output twice, saves file sizes/SHA-256 in manifest.json, creates manifest.sha256, and re-reads/verifies the manifest digest.
    - Output is fixed under %LOCALAPPDATA%\PROJECT-IZI\Backups, outside the repository, with restrictive Windows ACL. Partial artifacts are deleted on failure.
