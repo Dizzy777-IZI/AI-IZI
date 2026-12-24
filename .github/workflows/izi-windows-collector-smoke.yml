@@ -65,8 +65,11 @@ jobs:
           if ($backup -match '(?i)supabase\s+link' -or
               $backup -match '(?i)--password(?:=|\s)' -or
               $backup -notmatch '--remote=\$ExpectedProjectRef' -or
-              $backup -notmatch 'SUPABASE_DB_PASSWORD') {
-            throw "Backup helper must use the explicit remote reference and process environment, not link state or credential command-line arguments."
+              $backup -notmatch 'SUPABASE_DB_PASSWORD' -or
+              $backup -notmatch '--workdir\s+\$cliWorkspace' -or
+              $backup -match '--workdir\s+\$repoRoot' -or
+              $backup -notmatch 'Copy-Item.*config\.toml') {
+            throw "Backup helper must use the explicit remote reference, an isolated non-linked CLI workspace, and process environment credentials."
           }
           if ($backup -notmatch 'Get-FileHash' -or
               $backup -notmatch 'manifest\.sha256' -or
