@@ -214,3 +214,22 @@ The CI pg_net/cron mock is not real extension evidence. A real extension binary/
 6. **Leaked Password Protection:** separately decide whether to enable; currently disabled and unchanged.
 
 **Current decision:** Gate 0 is open; Gate 1 is source/disposable-test reviewed; Gate 2 rollback is unit-tested only; scheduler remains NO-GO. No production actions were taken.
+
+
+## Recovery source archive and SHA-256 verification
+
+The exact source recovery snapshot is commit `2ffe22c885b016879e4baf56c57a77e668121408` on the PR branch. Review:
+- `recovery-archive/SHA256SUMS.json` or `recovery-archive/SHA256SUMS.txt` for SHA-256 of 30 migration, Edge source, shared dependency, rollback, script, and archived deployed function files.
+- `recovery-archive/deployed-edge-functions/manifest.json` for the deployed versions, `verify_jwt`, platform `ezbr_sha256`, and capture timestamps of the four currently deployed Edge Functions.
+- Archived original function source by slug/version under `recovery-archive/deployed-edge-functions/`.
+
+The platform `ezbr_sha256` and the SHA-256 for the stored raw entrypoint file are distinct hashes. The manifest keeps both; do not compare them as if they were the same object. This archive intentionally does not include secrets or runtime environment values. It is source for recovery/reprovisioning, not a restorable Supabase project backup.
+
+### CI at the source archive snapshot
+
+Exact source snapshot commit: `2ffe22c885b016879e4baf56c57a77e668121408`.
+
+- Repository workflow `51528183537`: all three jobs Success (Python tests including drift/RLS and full offline suite; Windows SQLCipher/encryption plus idempotent history sync; Deno type checks and fail-closed rollback tests).
+- Windows workflow `51528183555`: Success (both PowerShell Gate 0 scripts parsed, launcher checks, offline PowerShell collector smoke).
+
+The current source review and rollback test passed CI. No remote backup export, restore, Edge function delete/redeploy, production migration, or manual ingestion was performed. Later documentation-only/checksum-manifest commits may trigger new CI; use the actual latest PR head/status before any owner decision.
