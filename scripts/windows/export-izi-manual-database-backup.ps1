@@ -44,6 +44,17 @@ if (Test-Path -LiteralPath $outputDirectory) {
 }
 New-Item -ItemType Directory -Path $outputDirectory | Out-Null
 
+# Use an isolated temporary CLI workspace containing only the reviewed config.
+# This guarantees there is no supabase/.temp linked-project metadata that could
+# cause CLI v3 to ignore SUPABASE_DB_PASSWORD when --remote points elsewhere.
+$cliWorkspace = Join-Path $env:TEMP ("izi-db-dump-workspace-" + [guid]::NewGuid().ToString("N"))
+$cliSupabaseDir = Join-Path $cliWorkspace "supabase"
+New-Item -ItemType Directory -Path $cliSupabaseDir -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot "supabase\config.toml") -Destination (Join-Path $cliSupabaseDir "config.toml")
+if (Test-Path -LiteralPath (Join-Path $cliSupabaseDir ".temp")) {
+  throw "Temporary CLI workspace unexpectedly contains linked-project metadata."
+}
+
 $secureToken = $null
 $secureDbPassword = $null
 $tokenPointer = [IntPtr]::Zero
@@ -102,15 +113,15 @@ try {
   $roleDump = Join-Path $outputDirectory "custom-roles.sql"
 
   Write-Host "Export 1/3: schema from $ExpectedProjectRef ($ExpectedRegion, PostgreSQL $postgresVersion)."
-  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" "--file=$schemaDump"
+  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" "--file=$schemaDump"
   if ($LASTEXITCODE -ne 0) { throw "Schema export failed. Partial output will be removed." }
 
   Write-Host "Export 2/3: application data."
-  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" --data-only "--file=$dataDump"
+  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --data-only "--file=$dataDump"
   if ($LASTEXITCODE -ne 0) { throw "Data export failed. Partial output will be removed." }
 
   Write-Host "Export 3/3: custom roles."
-  & $cli.Source --workdir $repoRoot db dump "--remote=$ExpectedProjectRef" --role-only "--file=$roleDump"
+  & $cli.Source --workdir $cliWorkspace db dump "--remote=$ExpectedProjectRef" --role-only "--file=$roleDump"
   if ($LASTEXITCODE -ne 0) { throw "Role export failed. Partial output will be removed." }
 
   $manifestFiles = @()
@@ -191,6 +202,9 @@ finally {
   if ($passwordPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
   if ($secureToken) { $secureToken.Dispose() }
   if ($secureDbPassword) { $secureDbPassword.Dispose() }
+  if (Test-Path -LiteralPath $cliWorkspace) {
+    Remove-Item -LiteralPath $cliWorkspace -Recurse -Force -ErrorAction SilentlyContinue
+  }
   if (-not $success -and (Test-Path -LiteralPath $outputDirectory)) {
     Remove-Item -LiteralPath $outputDirectory -Recurse -Force -ErrorAction SilentlyContinue
   }
