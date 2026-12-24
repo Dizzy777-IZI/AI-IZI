@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [string]$ProjectRef = "uwbcujjekbxtieockjyd",
-  [string]$OutputPath = (Join-Path $HOME ("Documents\PROJECT-IZI-Gate0-Evidence-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".json")
+  [string]$OutputPath = (Join-Path $HOME ("Documents\PROJECT-IZI-Gate0-Evidence-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".json"))
 )
 
 $ErrorActionPreference = "Stop"
