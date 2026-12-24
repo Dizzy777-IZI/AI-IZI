@@ -17,6 +17,34 @@ if ($backupRoot.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -
   throw "Backup output must remain outside the Git repository."
 }
 
+# Fail closed before creating the backup directory, prompting for credentials,
+# contacting Management API, or invoking the Supabase CLI.
+$backupVolume = Split-Path -Path $backupRoot -Qualifier
+if ([string]::IsNullOrWhiteSpace($backupVolume)) {
+  throw "Could not determine the backup volume. No export was attempted."
+}
+$bitLockerCommand = Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue
+if (-not $bitLockerCommand) {
+  throw "BitLocker status cannot be verified for $backupVolume because Get-BitLockerVolume is unavailable. No export was attempted."
+}
+try {
+  $bitLockerVolume = Get-BitLockerVolume -MountPoint $backupVolume -ErrorAction Stop
+}
+catch {
+  throw "BitLocker status could not be verified for $backupVolume (error type: $($_.Exception.GetType().Name)). No export was attempted."
+}
+if (-not $bitLockerVolume) {
+  throw "BitLocker returned no volume information for $backupVolume. No export was attempted."
+}
+$bitLockerVolumeStatus = [string]$bitLockerVolume.VolumeStatus
+$bitLockerProtectionStatus = [string]$bitLockerVolume.ProtectionStatus
+$bitLockerEncryptionPercentage = [int]$bitLockerVolume.EncryptionPercentage
+if ($bitLockerVolumeStatus -ne "FullyEncrypted" -or
+    $bitLockerProtectionStatus -ne "On" -or
+    $bitLockerEncryptionPercentage -ne 100) {
+  throw "Backup volume $backupVolume is not verified as FullyEncrypted / ProtectionStatus On / 100 percent. Actual status: $bitLockerVolumeStatus / $bitLockerProtectionStatus / $bitLockerEncryptionPercentage percent. No export was attempted."
+}
+
 $cli = Get-Command supabase -ErrorAction SilentlyContinue
 if (-not $cli) {
   throw "Supabase CLI is not installed. Install/use the official CLI locally; this script does not install software or change production."

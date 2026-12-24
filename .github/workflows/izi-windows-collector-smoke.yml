@@ -29,6 +29,7 @@ jobs:
           $paths = @(
             ".\\scripts\\windows\\get-izi-gate0-evidence.ps1",
             ".\\scripts\\windows\\export-izi-manual-database-backup.ps1"
+            ".\\scripts\\windows\\Invoke-IZILocalOperatorPreflight.ps1"
           )
           foreach ($path in $paths) {
             $tokens = $null
@@ -42,6 +43,8 @@ jobs:
 
           $gate0 = Get-Content .\scripts\windows\get-izi-gate0-evidence.ps1 -Raw
           $backup = Get-Content .\scripts\windows\export-izi-manual-database-backup.ps1 -Raw
+
+          $operator = Get-Content .\scripts\windows\Invoke-IZILocalOperatorPreflight.ps1 -Raw
           foreach ($script in @($gate0, $backup)) {
             if ($script -notmatch 'uwbcujjekbxtieockjyd' -or $script -notmatch 'ap-southeast-1') {
               throw "Gate 0 scripts must be pinned to the Singapore PROJECT-IZI reference and region."
@@ -83,6 +86,37 @@ jobs:
               $backup -notmatch 'local_storage_encryption' -or
               $backup -notmatch 'does NOT encrypt the output volume') {
             throw "Backup helper must hash files, restrict ACLs, use COPY export, disclose Auth-data sensitivity, and not imply ACL equals encryption."
+          }
+
+
+          foreach ($required in @(
+            "Win32_OperatingSystem", "Get-LocalToolReport", "Get-BitLockerVolume",
+            "TcpListener", "54320..54329", "working_tree_clean",
+            "docker compose version", "codex_authentication", "icacls.exe"
+          )) {
+            if ($operator -notmatch [regex]::Escape($required)) {
+              throw "Local Operator preflight is missing required read-only probe: $required"
+            }
+          }
+          if ($operator -match '(?im)^\s*(winget|choco|scoop|npm)\s+install\b' -or
+              $operator -match '(?i)Invoke-RestMethod|Invoke-WebRequest|Start-BitsTransfer') {
+            throw "Local Operator preflight must not install software or make network requests."
+          }
+          if ($operator -notmatch 'Credential stores are not read' -or
+              $operator -notmatch 'loopback_bind_available') {
+            throw "Local Operator preflight must avoid credential stores and restrict port probes to loopback."
+          }
+
+          $bitLockerIndex = $backup.IndexOf("Get-BitLockerVolume", [StringComparison]::Ordinal)
+          $tokenPromptIndex = $backup.IndexOf('Read-Host "Scoped Supabase token', [StringComparison]::Ordinal)
+          $exportDirectoryIndex = $backup.IndexOf('New-Item -ItemType Directory -Path $outputDirectory', [StringComparison]::Ordinal)
+          if ($bitLockerIndex -lt 0 -or $tokenPromptIndex -lt 0 -or $exportDirectoryIndex -lt 0 -or
+              $bitLockerIndex -gt $tokenPromptIndex -or $bitLockerIndex -gt $exportDirectoryIndex -or
+              $backup -notmatch 'FullyEncrypted' -or
+              $backup -notmatch 'ProtectionStatus' -or
+              $backup -notmatch 'EncryptionPercentage' -or
+              $backup -notmatch 'No export was attempted') {
+            throw "Database exporter must verify fully enabled BitLocker before output creation, credential prompts, or export."
           }
 
       - name: Verify launcher has no credentials or trading commands
