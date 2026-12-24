@@ -107,6 +107,12 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("security definer", VAULT_DDL.lower())
         self.assertIn("search_path=pg_catalog,%pg_temp", smoke)
         self.assertIn("untrusted role can directly read Vault storage", smoke)
+        self.assertIn("raw_app_meta_data ->> 'project_role' = 'izi_owner_console'", VAULT_DDL)
+        self.assertNotIn("raw_user_meta_data", VAULT_DDL)
+        self.assertIn("isProjectIziOwnerUser", CREDENTIALS)
+        self.assertIn("isProjectIziOwnerUser", FN)
+        self.assertNotIn("user_metadata", CREDENTIALS)
+        self.assertNotIn("user_metadata", FN)
 
     def test_helius_errors_never_leak_request_urls_or_credentials(self):
         self.assertIn('heliusFailureResult(String(candidate.token_address ?? ""), error)', FN)
