@@ -35,3 +35,49 @@ export async function readBoundedText(
   }
   return new TextDecoder().decode(combined);
 }
+
+
+export type BoundedTextFetcher = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+export interface BoundedTextFetchResult {
+  response: Response;
+  text: string;
+}
+
+/**
+ * Fetch and consume a bounded successful response body under one timeout.
+ * Non-2xx bodies are cancelled without reading or retaining provider details.
+ */
+export async function fetchBoundedText(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  maxBytes: number,
+  errorCode = "UPSTREAM_RESPONSE_TOO_LARGE",
+  timeoutMs = 8_000,
+  fetcher: BoundedTextFetcher = fetch,
+): Promise<BoundedTextFetchResult> {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
+    throw new RangeError("TIMEOUT_MS_INVALID");
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetcher(input, { ...init, signal: controller.signal });
+    if (!response.ok || response.status === 204) {
+      try { await response.body?.cancel(); } catch { /* cancellation is best-effort */ }
+      return { response, text: "" };
+    }
+    const text = await readBoundedText(response, maxBytes, errorCode);
+    return { response, text };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("UPSTREAM_TIMEOUT");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}

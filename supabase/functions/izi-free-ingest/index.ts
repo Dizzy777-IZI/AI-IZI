@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
 import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
-import { readBoundedText } from "../_shared/bounded-response.ts";
+import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 import { aggregateLargestOwners, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
@@ -82,28 +82,37 @@ async function rpcService(
   body: JsonObject = {},
 ): Promise<unknown> {
   if (!PROJECT_URL) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
-  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/rpc/" + name, {
-    method: "POST",
-    headers: serviceHeaders(),
-    body: JSON.stringify(body),
-  });
+  const { response, text } = await fetchBoundedText(
+    PROJECT_URL + "/rest/v1/rpc/" + name,
+    {
+      method: "POST",
+      headers: serviceHeaders(),
+      body: JSON.stringify(body),
+    },
+    65_536,
+    "INTERNAL_RPC_RESPONSE_TOO_LARGE",
+  );
   if (!response.ok) throw new Error("INTERNAL_RPC_FAILED_" + response.status);
   if (response.status === 204) return null;
-  const raw = await readBoundedText(response, 65_536, "INTERNAL_RPC_RESPONSE_TOO_LARGE");
+  const raw = text;
   try { return JSON.parse(raw); } catch { throw new Error("INTERNAL_RPC_INVALID_JSON"); }
 }
 async function resolveSessionOwner(req: Request): Promise<string | null> {
   const authorization = req.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) return null;
-  const response = await fetchWithTimeout(PROJECT_URL + "/auth/v1/user", {
-    method: "GET",
-    headers: { apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + match[1] },
-  });
+  const { response, text } = await fetchBoundedText(
+    PROJECT_URL + "/auth/v1/user",
+    {
+      method: "GET",
+      headers: { apikey: PUBLISHABLE_KEY, Authorization: "Bearer " + match[1] },
+    },
+    32_768,
+    "OWNER_SESSION_RESPONSE_TOO_LARGE",
+  );
   if (!response.ok) return null;
   try {
-    const raw = await readBoundedText(response, 32_768, "OWNER_SESSION_RESPONSE_TOO_LARGE");
-    const user = asObject(JSON.parse(raw));
+    const user = asObject(JSON.parse(text));
     if (!user) return null;
     if (!isProjectIziOwnerUser(user)) return null;
     return user.id;
