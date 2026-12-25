@@ -185,6 +185,8 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("historical_analysis_completeness", FN)
         self.assertIn("recent_analysis_completeness", FN)
         self.assertIn("net_raw_token_delta_in_recent_sample", FN)
+        self.assertIn("hasMoreHeliusWalletHistory(historyResult.paginationToken)", FN)
+        self.assertIn('historical.hasMore ? await fetchWalletWindow("desc") : historical', FN)
         self.assertIn("const SOURCE_RETENTION_DAYS = 14;", FN)
         self.assertIn("const RUN_RETENTION_DAYS = 90;", FN)
         self.assertIn("const MAX_RECORD_BYTES = 4_096;", FN)

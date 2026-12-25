@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { aggregateLargestOwners, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
+import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
 
 function parsedAccount(owner: string, amount: string) {
   return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
@@ -122,4 +122,12 @@ Deno.test("accepts only positive safe-integer Solana slots", () => {
   assertEquals(safeSolanaSlot(300_000_000.25), null);
   assertEquals(safeSolanaSlot("300000000"), null);
   assertEquals(safeSolanaSlot(Number.MAX_SAFE_INTEGER + 1), null);
+});
+
+Deno.test("validates Helius wallet history pagination cursors before deciding whether a recent sample is needed", () => {
+  assertEquals(hasMoreHeliusWalletHistory(null), false);
+  assertEquals(hasMoreHeliusWalletHistory("123:45"), true);
+  assertEquals(hasMoreHeliusWalletHistory(""), null);
+  assertEquals(hasMoreHeliusWalletHistory(undefined), null);
+  assertEquals(hasMoreHeliusWalletHistory(123), null);
 });

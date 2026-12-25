@@ -22,6 +22,13 @@ export function safeSolanaSlot(value: unknown): number | null {
   return positiveSafeInteger(value);
 }
 
+// null means the provider omitted or malformed the cursor field; callers must fail closed.
+export function hasMoreHeliusWalletHistory(paginationToken: unknown): boolean | null {
+  if (paginationToken === null) return false;
+  if (typeof paginationToken === "string" && paginationToken.length > 0) return true;
+  return null;
+}
+
 export function rawAmount(value: unknown): bigint {
   if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);

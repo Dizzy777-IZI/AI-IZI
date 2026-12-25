@@ -3,7 +3,7 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
 import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
-import { aggregateLargestOwners, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
+import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
@@ -529,6 +529,8 @@ async function analyzeCandidate(
         },
       ]);
       if (!Array.isArray(historyResult.data)) throw new Error("HELIUS_HISTORY_RESPONSE_SCHEMA_INVALID");
+      const hasMore = hasMoreHeliusWalletHistory(historyResult.paginationToken);
+      if (hasMore === null) throw new Error("HELIUS_HISTORY_PAGINATION_SCHEMA_INVALID");
       const transactions = historyResult.data.map(asObject).filter((x): x is JsonObject => !!x);
       const evaluated = transactions.map((tx) => ({
         tx, delta: transactionTokenDelta(tx, String(holder.owner), mint),
@@ -538,13 +540,13 @@ async function analyzeCandidate(
       const effective = evaluated.filter(
         (item): item is { tx: JsonObject; delta: bigint } => item.delta !== null && item.delta !== 0n,
       );
-      return { transactions, effective, unusableMetadata, returned: historyResult.data.length };
+      return { transactions, effective, unusableMetadata, returned: historyResult.data.length, hasMore, sortOrder };
     };
 
-    // The oldest window anchors launch timing; the newest window checks
-    // recent repeated balance inflows. Each has an independent completeness gate.
+    // The oldest window anchors launch timing. Fetch a separate newest window only
+    // when the oldest page reports more history; short histories are already complete.
     const historical = await fetchWalletWindow("asc");
-    const recent = await fetchWalletWindow("desc");
+    const recent = historical.hasMore ? await fetchWalletWindow("desc") : historical;
     const firstPositive = historical.effective.find((item) => item.delta > 0n);
     const market = asObject(candidate.market) ?? {};
     const pairCreatedAt = Math.floor(toNumber(market.pair_created_at_ms) / 1000);
@@ -591,9 +593,11 @@ async function analyzeCandidate(
       historical_window_newest_time: historical.transactions.length
         ? transactionTime(historical.transactions[historical.transactions.length - 1])
         : null,
-      recent_window_newest_time: recent.transactions.length ? transactionTime(recent.transactions[0]) : null,
+      recent_window_newest_time: recent.transactions.length
+        ? transactionTime(recent.sortOrder === "asc" ? recent.transactions[recent.transactions.length - 1] : recent.transactions[0])
+        : null,
       recent_window_oldest_time: recent.transactions.length
-        ? transactionTime(recent.transactions[recent.transactions.length - 1])
+        ? transactionTime(recent.sortOrder === "asc" ? recent.transactions[0] : recent.transactions[recent.transactions.length - 1])
         : null,
       evidence_signatures: recent.transactions.slice(0, 10).map(signature).filter(Boolean),
       candidate_tags: candidateTags,
