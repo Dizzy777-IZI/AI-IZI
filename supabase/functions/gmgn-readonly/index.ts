@@ -818,7 +818,7 @@ Deno.serve(async (req: Request) => {
 
   // Keep the verified user token for RLS-scoped writes; the service-role key
   // remains server-side and is used only for the Vault RPC.
-  const userJwtMatch = authorizationHeader.match(/^Bearer\\s+([A-Za-z0-9._-]+)$/i);
+  const userJwtMatch = authorizationHeader.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!userJwtMatch) {
     return jsonResponse({ ok: false, code: "INVALID_USER_AUTHORIZATION", message: "A valid Supabase user session is required." }, 401);
   }

@@ -12,12 +12,12 @@ export async function resolveSupabaseUserFromBearer(
   publishableKey: string,
   fetcher: BoundedTextFetcher = fetch,
 ): Promise<JsonObject | null> {
-  const match = authorization?.match(/^Bearer\\s+([A-Za-z0-9._-]+)$/i);
+  const match = authorization?.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !projectUrl || !publishableKey) return null;
 
   try {
     const { response, text } = await fetchBoundedText(
-      projectUrl.replace(/\\/+$/, "") + "/auth/v1/user",
+      projectUrl.replace(/\/+$/, "") + "/auth/v1/user",
       {
         method: "GET",
         headers: {
