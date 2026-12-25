@@ -36,7 +36,8 @@ With an optional free API key, DexPaprika currently advertises 100K credits/mont
 
 - Downstream ranking accepts only records with `status = WATCH`, `score_eligible = true`, `evidence_complete = true`, `formula_version = izi_market_v2`, and a finite numeric score from 0 through 100. Eligible records are sorted by descending score with stable input-order tie-breaking. INCOMPLETE, malformed, non-finite, out-of-range, or wrong-version records remain unranked after the eligible group in their original discovery order; a null score is never converted to zero. If pair lookup is unavailable, malformed, or has no matching base-token pair, the fallback screening contract is `INCOMPLETE`, `score: null`, `score_eligible: false`.
 - The `izi-free-ingest` response and persisted run summary expose `market_screening_summary` with total, eligible WATCH, incomplete, and unranked counts plus the active formula version. Only eligible WATCH candidates are considered for the bounded DexPaprika/GeckoTerminal validation and Helius wallet-analysis selections.
-- No first-party UI in this repository currently consumes the new `izi_market_v2` or `candidate_tags` wallet contract directly. The legacy `apps/gmgn_screener` views its separate GMGN read-only data feed and must not be treated as a consumer of the new IZI wallet heuristics.
+- A first-party IZI consumer dashboard is staged under `apps/izi_dashboard`. It reads owner-scoped ingestion runs and snapshots through the authenticated Supabase Data API, revalidates the strict `izi_market_v2` eligibility contract, and displays `WATCH`, `INCOMPLETE`, and `UNRANKED` separately. Wallet labels are displayed only as bounded-sample IZI heuristics. The dashboard is source-only and not deployed; it remains unavailable for live data until a separate nonproduction/production deployment gate is completed.
+- The legacy `apps/gmgn_screener` remains a separate GMGN read-only feed and must not be treated as a consumer of IZI market or wallet snapshots; its code is unchanged.
 
 ## Optional on-chain layer
 
@@ -60,6 +61,14 @@ Each stored `wallet_activity` row exposes `candidate_tags`, aggregate `analysis_
 ## Existing deployed market relay audit
 
 Supabase has an older `izi-market-free` v1 function that proxies DexScreener with JWT verification. The PR now records a hardened source version for review: same-project/local-file CORS only, 4 KiB request-body cap, 1.5 MB response cap, and an 8-second timeout that stays active while the upstream response body is read. The current production v1 remains unchanged until explicit approval; its previous implementation used wildcard CORS, unbounded `req.json()`/`upstream.text()`, and cleared the upstream timeout immediately after response headers arrived. This is a staged hardening, not a live production fix.
+
+
+## First-party local dashboard consumer
+
+- Open `apps/izi_dashboard/index.html` directly in a desktop browser. The staged worker explicitly permits the opaque `null` origin for this local file workflow; no paid hosting or local server is required.
+- Sign-in uses the existing owner account and checks server-managed `app_metadata.project_role = izi_owner_console`. Access is enforced again by owner-scoped RLS; the browser does not send `owner_id` filters as an authorization substitute.
+- The dashboard only reads `izi_ingestion_runs` and `izi_onchain_snapshots`. A single manual ingestion request is available only after those tables are reachable. There is no auto-refresh, signup, role administration, secrets form, or trading control.
+- Browser contract tests cover strict WATCH eligibility, null-score handling, stable rank/tie order, the snapshot `record_json.record` adapter, and the persisted `market_screening_summary` shape. PostgreSQL 17 CI exercises snapshot persistence and owner RLS reads using disposable fixtures; this is not a hosted Edge Function invocation or proof of live provider ingestion.
 
 ## Deployment boundary
 

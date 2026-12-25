@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: postgres
@@ -103,6 +103,11 @@ jobs:
           python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
       - name: Check GMGN dashboard JavaScript syntax
         run: node --check apps/gmgn_screener/static/app.js
+      - name: Verify the IZI local dashboard consumer contract
+        run: |
+          node --check apps/izi_dashboard/contract.js
+          node --check apps/izi_dashboard/app.js
+          node --test apps/izi_dashboard/contract.test.cjs
       - name: Run complete offline test suite
         env:
           PYTHONPATH: src
@@ -169,6 +174,11 @@ jobs:
           python -m unittest discover -s apps/gmgn_screener -p "test_*.py" -v
       - name: Check dashboard JavaScript syntax
         run: node --check apps/gmgn_screener/static/app.js
+      - name: Verify the IZI local dashboard consumer contract
+        run: |
+          node --check apps/izi_dashboard/contract.js
+          node --check apps/izi_dashboard/app.js
+          node --test apps/izi_dashboard/contract.test.cjs
       - name: Run offline PROJECT IZI repository tests on Windows
         env:
           PYTHONPATH: src
