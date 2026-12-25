@@ -17,6 +17,10 @@ function env(environment, projectRef, supabaseUrl, publishableKey = KEY) {
   };
 }
 
+function candidate(environment, projectRef, supabaseUrl, publishableKey = KEY) {
+  return { environment, projectRef, supabaseUrl, publishableKey };
+}
+
 test("development accepts the explicit local Supabase endpoint only", () => {
   const output = buildRuntimeConfig(env("development", "local", "http://127.0.0.1:54321"));
   assert.match(output, /"environment":"development"/);
@@ -46,18 +50,18 @@ test("missing or unknown environment values fail closed", () => {
 
 test("URL and expected project reference must identify the same Supabase project", () => {
   const mismatch = env("staging", STAGING_REF, "https://" + PROD_REF + ".supabase.co");
-  assert.equal(contract.validateRuntimeConfig(mismatch).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
-  assert.equal(contract.validateRuntimeConfig(env("production", PROD_REF, "http://" + PROD_REF + ".supabase.co")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
+  assert.equal(contract.validateRuntimeConfig(candidate("staging", STAGING_REF, "https://" + PROD_REF + ".supabase.co")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
+  assert.equal(contract.validateRuntimeConfig(candidate("production", PROD_REF, "http://" + PROD_REF + ".supabase.co")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
 });
 
 test("non-publishable and secret API keys are rejected", () => {
-  assert.equal(contract.validateRuntimeConfig(env("production", PROD_REF, "https://" + PROD_REF + ".supabase.co", "sb_secret_do_not_use_this")).code, "RUNTIME_PUBLISHABLE_KEY_INVALID");
-  assert.equal(contract.validateRuntimeConfig(env("production", PROD_REF, "https://" + PROD_REF + ".supabase.co", "service_role")).code, "RUNTIME_PUBLISHABLE_KEY_INVALID");
+  assert.equal(contract.validateRuntimeConfig(candidate("production", PROD_REF, "https://" + PROD_REF + ".supabase.co", "sb_secret_do_not_use_this")).code, "RUNTIME_PUBLISHABLE_KEY_INVALID");
+  assert.equal(contract.validateRuntimeConfig(candidate("production", PROD_REF, "https://" + PROD_REF + ".supabase.co", "service_role")).code, "RUNTIME_PUBLISHABLE_KEY_INVALID");
 });
 
 test("arbitrary hosts and non-loopback HTTP development URLs are rejected", () => {
-  assert.equal(contract.validateRuntimeConfig(env("staging", STAGING_REF, "https://example.com")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
-  assert.equal(contract.validateRuntimeConfig(env("development", "local", "http://192.168.1.10:54321")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
+  assert.equal(contract.validateRuntimeConfig(candidate("staging", STAGING_REF, "https://example.com")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
+  assert.equal(contract.validateRuntimeConfig(candidate("development", "local", "http://192.168.1.10:54321")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
 });
 
 test("dashboard runtime config never falls back to a committed project", () => {
