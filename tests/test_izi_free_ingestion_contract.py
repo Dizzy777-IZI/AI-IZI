@@ -7,6 +7,7 @@ ROOT = Path(__file__).parents[1]
 FN = (ROOT / "supabase/functions/izi-free-ingest/index.ts").read_text(encoding="utf-8")
 CREDENTIALS = (ROOT / "supabase/functions/izi-provider-credentials/index.ts").read_text(encoding="utf-8")
 DDL = (ROOT / "supabase/migrations/20261223000300_izi_free_pipeline.sql").read_text(encoding="utf-8")
+DEX = (ROOT / "supabase/functions/_shared/dexscreener.ts").read_text(encoding="utf-8")
 VAULT_DDL = (ROOT / "supabase/migrations/20261223000050_helius_free_vault.sql").read_text(encoding="utf-8")
 PROVIDER_ERRORS = (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8")
 CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").read_text(encoding="utf-8")
@@ -124,7 +125,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("normalizeGeckoFallback(payload, mint", FN)
         self.assertIn("providerErrorCode(paprikaError)", FN)
         self.assertIn("providerErrorCode(geckoError)", FN)
-        self.assertIn("skipped_no_candidates", FN)
+        self.assertIn("skipped_no_eligible_watch_candidates", FN)
         self.assertIn("heliusCredentialErrorCode(error)", CREDENTIALS)
         self.assertIn("HELIUS_REQUEST_FAILED", (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8"))
         self.assertIn("api-key=secret-value", (ROOT / "supabase/functions/_shared/provider-errors_test.ts").read_text(encoding="utf-8"))
@@ -170,7 +171,7 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("early_entry_candidate", helius)
         self.assertIn("repeat_positive_balance_inflow_candidate", helius)
         self.assertIn("same_slot_entry_cluster_candidate", FN)
-        self.assertIn("IZI-derived indicators only; not GMGN labels", FN)
+        self.assertIn("IZI-derived candidates only; not GMGN Smart Money/KOL/Sniper/Insider/Bundled labels", FN)
         self.assertNotIn('"smart_degen"', FN)
         self.assertNotIn('"renowned"', FN)
         self.assertNotIn('"bundler"', FN)
@@ -236,6 +237,42 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("EXPECTED_DRIFT_FAILURE", drift_test)
         self.assertIn("izi_onchain_snapshots", drift_test)
         self.assertIn("ROLLBACK", drift_test.upper())
+
+    def test_market_v2_consumers_require_contract_valid_watch_candidates(self):
+        for reason in (
+            "PAIR_DATA_UNAVAILABLE",
+            "PAIR_DATA_SCHEMA_INVALID",
+            "NO_BASE_TOKEN_PAIR_DATA",
+        ):
+            self.assertIn(f'incompleteDexScreenerScreening("{reason}")', FN)
+        self.assertNotIn('status: "INCOMPLETE", score: 0', FN)
+        self.assertIn("score: null", DEX)
+        self.assertIn("score_eligible: false", DEX)
+        self.assertIn("formula_version === MARKET_FORMULA_VERSION", DEX)
+        self.assertIn("score >= 0 && score <= 100", DEX)
+        self.assertIn("rankEligibleDexScreenerCandidates(result)", FN)
+        self.assertNotIn("toNumber(asObject(b.screening)?.score)", FN)
+        self.assertEqual(FN.count(".filter(isEligibleDexScreenerCandidate)"), 2)
+        self.assertIn("market_screening_summary: marketScreeningSummary", FN)
+        self.assertIn("skipped_no_eligible_watch_candidates", FN)
+
+    def test_wallet_snapshots_expose_bounded_window_scope_and_heuristic_limits(self):
+        for field in (
+            "candidate_tags",
+            "analysis_completeness",
+            "historical_analysis_completeness",
+            "recent_analysis_completeness",
+            "historical_window_has_more",
+            "recent_window_has_more",
+            "analysis_completeness_scope",
+        ):
+            self.assertIn(field, FN)
+        self.assertIn("bounded_sample_only_not_lifetime_history", FN)
+        self.assertIn("positive balance changes may be transfers", FN)
+        self.assertIn("not verified buys or swaps", FN)
+        self.assertIn("Same-slot entries are a coordination candidate, not proof of bundling", FN)
+        self.assertNotIn("repeated_positive_balance_inflow", FN)
+        self.assertNotIn("repeat_positive_inflow_candidate", FN)
 
     def test_pipeline_has_no_transaction_execution_routes(self):
         forbidden = ("/v1/trade/swap", "/v1/trade/strategy/create", "sendTransaction", "sendBundle")
