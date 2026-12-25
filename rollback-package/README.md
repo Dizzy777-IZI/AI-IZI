@@ -1,6 +1,6 @@
 # PROJECT IZI — first-deployment rollback package
 
-This isolated Supabase CLI project contains fail-closed entrypoints for the two new functions that have no prior production version. The rollback CLI commands below are intentionally pinned to the Singapore production project for an explicitly authorized production rollback only; this package is not a staging deployment template. The rollback CLI commands below are intentionally pinned to the Singapore production project for an explicitly authorized production rollback only; this package is not a staging deployment template.
+This isolated Supabase CLI project contains fail-closed entrypoints for the two new functions that have no prior production version. This is a production-only rollback package. Its CLI commands below are intentionally pinned to the Singapore production project for an explicitly authorized production rollback only; it is not a staging deployment template.
 
 ## Behavior
 
