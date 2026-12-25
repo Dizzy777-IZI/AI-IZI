@@ -49,7 +49,7 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
         self.assertIn("MAX_GMGN_RESPONSE_BYTES = 2_000_000", SOURCE)
         self.assertIn("MAX_GMGN_KEY_TEST_RESPONSE_BYTES = 256_000", SOURCE)
         self.assertIn("readBoundedText(new Response(req.body)", SOURCE)
-        self.assertIn("readBoundedText(response", SOURCE)
+        self.assertIn("MAX_GMGN_KEY_TEST_RESPONSE_BYTES,", SOURCE)
         self.assertIn("readBoundedText(upstream", SOURCE)
         self.assertIn("fetchBoundedText(", SOURCE)
         self.assertNotIn("req.json()", SOURCE)
