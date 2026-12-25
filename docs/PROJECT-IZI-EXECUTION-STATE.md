@@ -210,3 +210,19 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - No credential was read or printed; no software was installed; no production mutation, deployment, migration, Auth/RLS/grant/config/secret change, scheduler action, spending, trading, signing or transaction occurred.
 
 **Next priority:** connect this conversation to the owner-controlled Windows ChatGPT desktop Codex workspace (or an already-installed official Codex CLI) with access restricted to the repository folder. Run the new read-only local preflight first; preserve any dirty working tree. Proceed to the existing Management API collector only after confirming the actual tools and token scope. Run the exporter only after its BitLocker guard passes. Restore only after a real private export exists, and only in a fresh disposable Supabase-compatible PostgreSQL 17 environment.
+
+## 10. Discovery provenance cap fix — 2026-12-25 WITA
+
+### Implementation
+- Reviewed the current `mergeDiscoveryCandidates` implementation and found a provenance-loss edge case: once the unique-candidate limit was reached, iteration stopped before later feeds could add source labels or GeckoTerminal pool evidence to an already-selected mint.
+- Updated `supabase/functions/_shared/discovery-candidates.ts` so the unique-mint cap remains strict while already-selected mints continue to collect source provenance/evidence from every feed.
+- Added a regression case in `supabase/functions/_shared/discovery-candidates_test.ts` proving that a later GeckoTerminal feed can enrich an already-selected mint after the cap is full, while a new mint beyond the cap is still rejected.
+- Implementation commit: `b8e9ae4f2766ce6bf9c3cf989403e437a2c914c7` (`fix(izi): preserve discovery provenance at candidate cap`).
+
+### Verification
+- Re-fetched both modified files from the working branch and verified the new implementation and regression test are present.
+- PR #8 remained Open / Draft / Unmerged; branch remained `chore/runtime-source-reconcile-v13`.
+- GitHub Actions for implementation SHA `b8e9ae4f2766ce6bf9c3cf989403e437a2c914c7` were triggered: repository checks run `51708845795` and Windows smoke run `51708845700`. At the time of this checkpoint update, both were still In Progress; do not mark them passed until their exact-head conclusions are verified.
+- No local Windows task, Supabase Production mutation, migration, deployment, scheduler activation, secret change, or trading action was performed.
+
+**Next action:** verify all GitHub Actions against the current PR head after this checkpoint commit. Continue with the next independent remote implementation task; keep owner-PC Gate 0 backup/export/restore work blocked until a supported local Windows execution path is actually attached.
