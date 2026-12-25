@@ -21,6 +21,12 @@ The current worker attempts at most two independent token cross-checks every 30 
 
 With an optional free API key, DexPaprika currently advertises 100K credits/month and 30 requests/minute without a credit card. This key is not required and no credential is stored or used by this design.
 
+## Environment binding
+
+The local dashboard and Edge Function use explicit per-environment configuration. The dashboard project URL/reference and public publishable key are generated into an ignored runtime file; the Edge Function validates its Supabase runtime URL against IZI_EXPECTED_PROJECT_REF and reads the platform-provided publishable-key environment. No Singapore or EU project is selected by source defaults. The EU project remains only a staging candidate until the owner designates it. See [IZI environment configuration](IZI-ENVIRONMENT-CONFIGURATION.md). Missing, malformed, wildcard, or cross-project settings fail closed.
+
+The scheduler migration is deliberately a fail-closed IZI_SCHEDULER_NO_GO guard. It must not be applied as a way to configure environments; it creates no cron/net extension, secret, job, or HTTP request. Scheduler activation requires a separate owner decision.
+
 ## Data handling
 
 - DexScreener screening selects the highest-liquidity pair where the candidate is the base token. A quote-only match stays INCOMPLETE because base-token price and trade direction cannot be attributed to the quote token. Discovery provenance is retained even when pair lookup fails or no base pair exists.

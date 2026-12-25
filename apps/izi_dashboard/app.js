@@ -322,7 +322,7 @@
   $("login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!supabaseUrl || !publishableKey) {
-      setMessage("Dashboard config tidak lengkap. Periksa apps/izi_dashboard/config.js.", "error");
+      setMessage("Environment config belum tersedia atau tidak valid. Buat runtime-config.js melalui build-config.cjs.", "error");
       return;
     }
     setBusy(true);
@@ -380,5 +380,5 @@
     catch (error) { setMessage(error.message || "SNAPSHOT_READ_FAILED", "error"); }
   });
 
-  if (!supabaseUrl || !publishableKey) setMessage("Dashboard config belum tersedia.", "error");
+  if (!supabaseUrl || !publishableKey) setMessage("Environment config belum tersedia atau tidak valid. Buat runtime-config.js melalui build-config.cjs.", "error");
 })();

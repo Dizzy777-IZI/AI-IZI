@@ -10,6 +10,7 @@ DDL = (ROOT / "supabase/migrations/20261223000300_izi_free_pipeline.sql").read_t
 DEX = (ROOT / "supabase/functions/_shared/dexscreener.ts").read_text(encoding="utf-8")
 VAULT_DDL = (ROOT / "supabase/migrations/20261223000050_helius_free_vault.sql").read_text(encoding="utf-8")
 PROVIDER_ERRORS = (ROOT / "supabase/functions/_shared/provider-errors.ts").read_text(encoding="utf-8")
+RUNTIME_CONFIG = (ROOT / "supabase/functions/_shared/project-runtime-config.ts").read_text(encoding="utf-8")
 CRON_DDL = (ROOT / "supabase/migrations/20261223000400_izi_free_scheduler.sql").read_text(encoding="utf-8")
 
 class IziFreeIngestionContractTests(unittest.TestCase):
@@ -199,29 +200,43 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertLess(cleanup, discover)
         self.assertIn('owner_id: "eq." + ownerId', FN)
 
-    def test_scheduler_sql_is_exercised_by_ci_smoke_test(self):
+    def test_scheduler_migration_is_exercised_as_a_fail_closed_no_go_gate(self):
         smoke = (ROOT / "supabase/tests/izi_free_scheduler_smoke.sql").read_text(encoding="utf-8")
-        mock = (ROOT / "supabase/tests/cron_ci_mock.sql").read_text(encoding="utf-8")
-        self.assertIn("izi-free-ingest-30m", smoke)
+        workflow = (ROOT / ".github/workflows/izi-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("IZI_SCHEDULER_NO_GO", CRON_DDL)
+        self.assertIn("IZI_SCHEDULER_NO_GO", workflow)
+        self.assertIn("to_regnamespace('cron')", smoke)
+        self.assertIn("to_regnamespace('net')", smoke)
         self.assertIn("izi_helius_ingest_cron_token", smoke)
-        self.assertIn("application roles can read the internal cron token RPC", smoke)
-        self.assertIn("cron.alter_job", smoke)
-        self.assertIn("cron.unschedule", smoke)
-        self.assertIn("v_username <> 'postgres'", smoke)
-        self.assertIn("cron.job_run_details", mock)
-        self.assertIn("create schema cron", mock)
-        self.assertIn("create schema net", mock)
+        self.assertNotIn("cron_ci_mock.sql", workflow)
 
-    def test_scheduler_is_vault_backed_and_30_minutes(self):
-        self.assertIn("vault.create_secret", CRON_DDL)
-        self.assertIn("vault.decrypted_secrets", CRON_DDL)
-        self.assertIn("'*/30 * * * *'", CRON_DDL)
-        self.assertIn("izi-free-ingest", CRON_DDL)
-        self.assertIn("izi_helius_ingest_cron_token", CRON_DDL)
-        self.assertIn("revoke as postgres cannot remove platform-issued", CRON_DDL.lower())
-        self.assertNotIn("revoke all on schema cron, net", CRON_DDL.lower())
-        self.assertIn("to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)')", CRON_DDL)
-        self.assertIn("username = current_user", CRON_DDL)
+    def test_scheduler_migration_has_no_deployable_target_or_side_effects(self):
+        self.assertIn("RAISE EXCEPTION", CRON_DDL)
+        self.assertIn("IZI_SCHEDULER_NO_GO", CRON_DDL)
+        self.assertNotIn("vault.create_secret", CRON_DDL)
+        self.assertNotIn("cron.schedule", CRON_DDL)
+        self.assertNotIn("uwbcujjekbxtieockjyd", CRON_DDL)
+        self.assertNotIn("sb_publishable_", CRON_DDL)
+
+    def test_runtime_environment_is_project_bound_and_public_key_only(self):
+        self.assertIn("IZI_EXPECTED_PROJECT_REF", RUNTIME_CONFIG)
+        self.assertIn("SUPABASE_PUBLISHABLE_KEYS", RUNTIME_CONFIG)
+        self.assertIn("IZI_ALLOWED_ORIGINS", RUNTIME_CONFIG)
+        self.assertIn('payload.role === "anon"', RUNTIME_CONFIG)
+        self.assertIn("resolveProjectRuntimeConfig", FN)
+        self.assertNotIn("uwbcujjekbxtieockjyd", FN)
+        self.assertNotIn("sb_publishable_", FN)
+        self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", RUNTIME_CONFIG)
+
+    def test_postgresql_17_is_the_documented_and_ci_contract(self):
+        workflow = (ROOT / ".github/workflows/izi-ci.yml").read_text(encoding="utf-8")
+        reconciliation = (ROOT / "docs/IZI-PRODUCTION-MIGRATION-RECONCILIATION.md").read_text(encoding="utf-8")
+        runbook = (ROOT / "docs/IZI-PRODUCTION-DEPLOYMENT-RUNBOOK.md").read_text(encoding="utf-8")
+        self.assertIn("image: postgres:17", workflow)
+        self.assertIn("PostgreSQL 17", reconciliation)
+        self.assertIn("PostgreSQL 17", runbook)
+        self.assertNotIn("PostgreSQL 16", reconciliation)
+        self.assertNotIn("PostgreSQL 16", runbook)
 
     def test_rls_and_owner_scope(self):
         self.assertIn("enable row level security", DDL.lower())

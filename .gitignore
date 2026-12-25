@@ -22,3 +22,6 @@ apps/gmgn_screener/.gmgn_quota_state.*
 
 apps/gmgn_screener/izi_observations.sqlite3*
 apps/gmgn_screener/.*.encrypted.tmp*
+
+# Generated, environment-specific public dashboard runtime config.
+apps/izi_dashboard/runtime-config.js

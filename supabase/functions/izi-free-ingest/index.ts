@@ -20,9 +20,21 @@ import { heliusFailureResult, isHeliusAccessBlocked, providerErrorCode } from ".
 import { deriveIngestionRunStatus } from "../_shared/ingestion-status.ts";
 import { mergeDiscoveryCandidates } from "../_shared/discovery-candidates.ts";
 
+import { resolveProjectRuntimeConfig } from "../_shared/project-runtime-config.ts";
+
 type JsonObject = Record<string, unknown>;
-const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const PUBLISHABLE_KEY = "sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP";
+const PROJECT_RUNTIME_CONFIG = resolveProjectRuntimeConfig({
+  IZI_ENVIRONMENT: Deno.env.get("IZI_ENVIRONMENT") ?? undefined,
+  IZI_EXPECTED_PROJECT_REF: Deno.env.get("IZI_EXPECTED_PROJECT_REF") ?? undefined,
+  IZI_ALLOWED_ORIGINS: Deno.env.get("IZI_ALLOWED_ORIGINS") ?? undefined,
+  SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? undefined,
+  SUPABASE_PUBLISHABLE_KEYS: Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? undefined,
+  SUPABASE_PUBLISHABLE_KEY: Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? undefined,
+  SUPABASE_ANON_KEY: Deno.env.get("SUPABASE_ANON_KEY") ?? undefined,
+});
+const PROJECT_URL = PROJECT_RUNTIME_CONFIG?.projectUrl ?? "";
+const PUBLISHABLE_KEY = PROJECT_RUNTIME_CONFIG?.publishableKey ?? "";
+const ALLOWED_ORIGINS = new Set(PROJECT_RUNTIME_CONFIG?.allowedOrigins ?? []);
 const DEX_BASE = "https://api.dexscreener.com";
 const PAPRIKA_BASE = "https://api.dexpaprika.com";
 const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
@@ -655,7 +667,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   };
-  if (origin === "null" || origin === "https://uwbcujjekbxtieockjyd.supabase.co") {
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-izi-cron-token";
     headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
@@ -672,11 +684,14 @@ function jsonResponse(body: JsonObject, status: number, origin: string | null): 
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
-  if (req.method !== "POST") return jsonResponse({ ok: false, code: "POST_REQUIRED" }, 405, origin);
-  if (origin && origin !== "null" && origin !== "https://uwbcujjekbxtieockjyd.supabase.co") {
+  if (!PROJECT_RUNTIME_CONFIG) {
+    return jsonResponse({ ok: false, code: "SERVER_CONFIGURATION_UNAVAILABLE" }, 503, origin);
+  }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
     return jsonResponse({ ok: false, code: "ORIGIN_NOT_ALLOWED" }, 403, origin);
   }
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  if (req.method !== "POST") return jsonResponse({ ok: false, code: "POST_REQUIRED" }, 405, origin);
   const contentLength = Number(req.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > 4096) {
     return jsonResponse({ ok: false, code: "REQUEST_TOO_LARGE" }, 413, origin);

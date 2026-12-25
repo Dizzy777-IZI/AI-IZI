@@ -180,7 +180,7 @@ Expected effects:
 - No PAPER/Bybit table or data is altered. No Helius key or scheduler is created by Gate 1.
 
 Disposable validation:
-- Migrations execute in PostgreSQL 16 CI against a minimal Auth/Vault mock.
+- Gate 1 migrations execute in disposable PostgreSQL 17 CI against a minimal Auth/Vault mock. The scheduler migration is not applied as an active schedule; CI asserts the deliberate IZI_SCHEDULER_NO_GO failure and verifies no cron/net schema or scheduler token is created.
 - RLS tests prove owner A cannot read owner B snapshots and authenticated cannot write.
 - Drift test creates conflicting RPC/table/index names in separate temporary databases. The migration must fail and leave no migration-created objects or mutate the pre-existing sentinel. This is a real disposable PostgreSQL transaction test, not production.
 
@@ -190,7 +190,7 @@ Gate 1 approval requires Gate 0 export/recovery evidence and the final source SH
 
 Exact production source:
 - supabase/functions/izi-provider-credentials/index.ts — intended verify_jwt=true.
-- supabase/functions/izi-free-ingest/index.ts — currently configured verify_jwt=false in root config because handler validates owner session itself and a future scheduler token is planned. Scheduler remains disabled. This is a separate decision; the rollback package deliberately forces verify_jwt=true for both functions.
+- supabase/functions/izi-free-ingest/index.ts is configured verify_jwt=false in the root config because the handler validates a signed-in owner session itself. The future scheduler-token path is not enabled: the scheduler migration is a fail-closed NO-GO guard and no cron token/job exists. This remains a source-level gateway decision; the rollback package deliberately forces verify_jwt=true for both functions.
 
 Security fix:
 - Both functions authenticate session with Auth /auth/v1/user.
@@ -250,7 +250,7 @@ Supabase's documented managed extension behavior:
 
 Future retention design: preserve at least 30 days of IZI job run history, then use a narrowly scoped cleanup for IZI job IDs only. Test the retention query against a disposable pg_cron-compatible database before adding any cleanup job. Do not delete unrelated job history. This retention job is not in production or current migration.
 
-The CI pg_net/cron mock is not real extension evidence. A real extension binary/hosted catalog audit remains a future blocker. Queue bearer-token exposure has not been accepted or mitigated; keep scheduler NO-GO.
+The previous CI pg_net/cron mock was only an interface simulation, not real extension evidence. It is no longer applied by the current workflow. Current CI expects the scheduler migration to fail with IZI_SCHEDULER_NO_GO and verifies that no cron/net schema, cron-token RPC, or Vault scheduler bearer token is created. This is source/CI evidence only; it does not certify hosted extension ACLs. A future scheduler requires a separate source design, real extension binary/catalog audit, queue-header risk decision, retention policy, and explicit owner approval. Keep scheduler NO-GO.
 
 ## Owner decision list — separate approvals
 

@@ -13,7 +13,7 @@
 | Gate 1 — Vault + pipeline migrations | **SOURCE REVIEWED; WAITING OWNER DECISION** | Forward-only SQL, RLS, Vault grants, and drift-collision atomic rollback are covered by disposable PostgreSQL tests/CI. No production apply. Gate 0 evidence remains a prerequisite. |
 | Gate 2 — first deployment rollback | **PACKAGE PREPARED; UNIT TESTED** | Isolated fail-closed bundle requires JWT and trusted app_metadata, then returns 503 without DB/Vault/provider access. Deno tests cover the handler, not the hosted Edge gateway or real CLI delete/deploy operation. |
 | Manual ingestion | **NOT RUN** | New functions/tables are absent in production; no live provider test. |
-| Scheduler | **NO-GO** | pg_cron/pg_net are absent in production. pg_net queue header exposure is a material risk; no real extension test was available. |
+| Scheduler | **NO-GO — SOURCE MIGRATION FAIL-CLOSED** | The scheduler migration now raises IZI_SCHEDULER_NO_GO before any extension, Vault token, cron job, or HTTP request can be created. Production remains unchanged. Real extension/ACL and queue-header risk review is still outstanding. |
 
 ## Production inventory (read-only)
 
@@ -171,13 +171,13 @@ The migration ledger remains the historical truth. Ten missing SQL sources must 
 
 ### Disposable test coverage
 
-The current repository CI uses disposable PostgreSQL 16 with local minimal Auth/Vault/cron/pg_net contract mocks. It applies Vault and pipeline migrations, performs RLS smoke checks, and runs the new drift script in separate temporary databases:
+The current repository CI uses disposable PostgreSQL 17 with minimal Auth/Vault contract fixtures. It applies Vault and pipeline migrations, performs RLS smoke checks, and runs the drift script in separate temporary databases. The cron/pg_net interface mocks are no longer installed by this workflow because the scheduler migration is intentionally fail-closed:
 - Vault RPC name collision.
 - Pipeline table collision.
 - Pipeline index-name collision independently.
 - Each collision must abort and leave no migration-created partial objects; the pre-existing sentinel object remains unchanged.
 
-This tests transactional rollback and the migration's fail-closed object checks on a real disposable PostgreSQL engine. It does not prove Supabase-hosted catalog compatibility or production behavior. The CI pg_net/pg_cron interfaces are mocks, not real extension binaries.
+This tests transactional rollback and the migration's fail-closed object checks on PostgreSQL 17. It does not prove Supabase-hosted catalog compatibility or production behavior. CI treats the scheduler NO-GO exception as the expected result, then checks that no cron/net schemas, scheduler token RPC, or Vault bearer token were created. No real pg_net/pg_cron extension binary is installed or exercised.
 
 ## Gate 2 — first-deployment rollback package
 
@@ -215,7 +215,7 @@ The README records the CLI commands to deploy reviewed original functions from t
 
 ## pg_net / pg_cron — evidence and residual risk
 
-Current project: both extensions absent; no net/cron schema and no scheduler job. There is no current IZI queue or cron exposure.
+Current production project: both extensions absent; no net/cron schema and no scheduler job. There is no current IZI queue or cron exposure. Separately, the source migration is now an unconditional IZI_SCHEDULER_NO_GO guard. Even a future deployment attempt must stop before creating extensions, secrets, jobs, or HTTP requests. This guard does not imply that any staging project has been designated.
 
 Supabase's current pg_net documentation:
 - extension registration is in extensions, while runtime API and request queue are in net;
@@ -231,7 +231,7 @@ Supabase-managed pg_cron grants:
 - jobs execute as the scheduling role; ownership controls who can unschedule; a role with BYPASSRLS differs from an ordinary role;
 - cron.job_run_details history remains after unscheduling and is not automatically cleaned.
 
-No real pg_net/pg_cron binaries are installed in the disposable CI database. Their real catalog, worker roles and effective grants remain untested. Scheduler remains NO-GO.
+No real pg_net/pg_cron binaries are installed in the disposable CI database. Their real catalog, worker roles and effective grants remain untested. Current CI only verifies the fail-closed source guard has no side effects. Scheduler remains NO-GO.
 
 ### Future job-history retention plan
 
