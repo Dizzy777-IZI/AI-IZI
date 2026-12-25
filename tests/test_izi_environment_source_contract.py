@@ -29,6 +29,17 @@ GATE0_SCRIPTS = (
     "scripts/windows/get-izi-gate0-evidence.ps1",
     "scripts/windows/export-izi-manual-database-backup.ps1",
 )
+LOCAL_OPERATOR_SCRIPTS = (
+    "scripts/windows/Invoke-IZILocalOperatorPreflight.ps1",
+    "scripts/windows/start-izi-collector.ps1",
+)
+CI_WORKFLOWS = (
+    ".github/workflows/izi-bybit-market-data.yml",
+    ".github/workflows/izi-bybit-readonly.yml",
+    ".github/workflows/izi-features.yml",
+    ".github/workflows/izi-market-inference.yml",
+    ".github/workflows/izi-risk-engine.yml",
+)
 
 def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
@@ -105,6 +116,40 @@ class IziEnvironmentSourceContractTests(unittest.TestCase):
         self.assertIn("explicit owner authorization", guide.lower())
         self.assertIn("IZI_EXPECTED_PROJECT_REF", guide)
         self.assertIn("IZI_ALLOWED_ORIGINS", guide)
+
+    def test_python_supabase_client_uses_environment_and_rejects_privileged_credentials(self):
+        source = read("src/izi_supabase/client.py")
+        self.assertNotIn(PRODUCTION_REF, source)
+        self.assertIsNone(re.search(r"https://[a-z0-9]{20}\.supabase\.co", source))
+        self.assertIsNone(re.search(r"sb_publishable_[A-Za-z0-9_-]{20,}", source))
+        self.assertIn("source = os.environ if environ is None else environ", source)
+        self.assertIn('source.get("SUPABASE_URL"', source)
+        self.assertIn('source.get("SUPABASE_PUBLISHABLE_KEY"', source)
+        self.assertIn('if key.startswith("sb_secret_"):', source)
+        self.assertIn('claims.get("role") != "authenticated"', source)
+        tests = read("tests/test_izi_supabase.py")
+        self.assertIn("test_config_rejects_service_role_and_secret_keys", tests)
+        self.assertIn("test_config_rejects_external_http_and_url_credentials", tests)
+        self.assertIn("test_config_allows_loopback_http_for_local_supabase_only", tests)
+
+    def test_local_operator_scripts_have_no_hosted_project_or_credential_defaults(self):
+        for path in LOCAL_OPERATOR_SCRIPTS:
+            with self.subTest(path=path):
+                source = read(path)
+                self.assertNotIn(PRODUCTION_REF, source)
+                self.assertIsNone(re.search(r"https://[a-z0-9]{20}\.supabase\.co", source))
+                self.assertIsNone(re.search(r"sb_publishable_[A-Za-z0-9_-]{20,}", source))
+                self.assertIsNone(re.search(r"sb_secret_[A-Za-z0-9_-]{8,}", source))
+                self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", source)
+
+    def test_ci_workflows_have_no_hosted_project_or_published_key_defaults(self):
+        for path in CI_WORKFLOWS:
+            with self.subTest(path=path):
+                source = read(path)
+                self.assertNotIn(PRODUCTION_REF, source)
+                self.assertIsNone(re.search(r"https://[a-z0-9]{20}\.supabase\.co", source))
+                self.assertIsNone(re.search(r"sb_publishable_[A-Za-z0-9_-]{20,}", source))
+                self.assertIsNone(re.search(r"sb_secret_[A-Za-z0-9_-]{8,}", source))
 
     def test_pg17_and_scheduler_no_go_contract_remains(self):
         workflow = read(".github/workflows/izi-ci.yml")
