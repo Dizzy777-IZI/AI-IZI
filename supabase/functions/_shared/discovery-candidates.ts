@@ -17,22 +17,27 @@ export function mergeDiscoveryCandidates(
 
   const merged = new Map<string, JsonObject>();
   const maxLength = Math.max(0, ...sources.map((source) => source.length));
-  for (let index = 0; index < maxLength && merged.size < limit; index += 1) {
+  for (let index = 0; index < maxLength; index += 1) {
     for (const source of sources) {
       const candidate = source[index];
-      if (!candidate || merged.size >= limit) continue;
+      if (!candidate) continue;
       const address = typeof candidate.token_address === "string"
         ? candidate.token_address.trim()
         : "";
       if (!address || address.length > 128) continue;
 
-      const current = merged.get(address) ?? {
+      const existing = merged.get(address);
+      // Once the unique-candidate cap is reached, continue merging evidence
+      // for candidates already selected, but never admit another mint.
+      if (!existing && merged.size >= limit) continue;
+
+      const current = existing ?? {
         token_address: address,
         discovery_sources: [],
       };
-      const sources = asStringArray(current.discovery_sources);
-      for (const source of asStringArray(candidate.discovery_sources)) {
-        if (!sources.includes(source)) sources.push(source);
+      const sourceLabels = asStringArray(current.discovery_sources);
+      for (const label of asStringArray(candidate.discovery_sources)) {
+        if (!sourceLabels.includes(label)) sourceLabels.push(label);
       }
       const evidence = Array.isArray(current.discovery_evidence)
         ? current.discovery_evidence as JsonObject[]
@@ -52,7 +57,7 @@ export function mergeDiscoveryCandidates(
       }
       merged.set(address, {
         token_address: address,
-        discovery_sources: sources,
+        discovery_sources: sourceLabels,
         discovery_evidence: evidence,
       });
     }

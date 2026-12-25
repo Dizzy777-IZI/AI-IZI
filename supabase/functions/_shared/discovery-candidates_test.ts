@@ -59,3 +59,33 @@ Deno.test("preserves GeckoTerminal pool evidence when discovery feeds are merged
     pool_created_at: "2026-12-24T00:00:00Z",
   }]);
 });
+
+Deno.test("merges provenance for selected tokens after the candidate cap is reached", () => {
+  const actual = mergeDiscoveryCandidates([
+    [{ token_address: "shared", discovery_sources: ["profile"] }],
+    [{ token_address: "boost-only", discovery_sources: ["boost"] }],
+    [
+      {
+        token_address: "shared",
+        discovery_sources: ["geckoterminal_new_pool"],
+        discovery_pool_address: "pool-shared",
+        discovery_pool_created_at: "2026-12-25T00:00:00Z",
+      },
+      {
+        token_address: "late-only",
+        discovery_sources: ["geckoterminal_new_pool"],
+        discovery_pool_address: "pool-late",
+      },
+    ],
+  ], 2);
+
+  assertEquals(actual.length, 2);
+  assertEquals(actual[0].discovery_sources, ["profile", "geckoterminal_new_pool"]);
+  assertEquals(actual[0].discovery_evidence, [{
+    provider: "geckoterminal",
+    pool_address: "pool-shared",
+    pool_created_at: "2026-12-25T00:00:00Z",
+  }]);
+  assertEquals(actual.some((item) => item.token_address === "late-only"), false);
+});
+
