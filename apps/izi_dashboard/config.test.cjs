@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const contract = require("./runtime-config-contract.js");
-const { buildRuntimeConfig } = require("./build-config.cjs");
+const { buildRuntimeConfig, writeRuntimeConfig } = require("./build-config.cjs");
 
 const KEY = "sb_publishable_test_key_0123456789abcdef";
 const DEV_REF = "devprojectref1234567";
@@ -49,7 +52,6 @@ test("missing or unknown environment values fail closed", () => {
 });
 
 test("URL and expected project reference must identify the same Supabase project", () => {
-  const mismatch = env("staging", STAGING_REF, "https://" + PROD_REF + ".supabase.co");
   assert.equal(contract.validateRuntimeConfig(candidate("staging", STAGING_REF, "https://" + PROD_REF + ".supabase.co")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
   assert.equal(contract.validateRuntimeConfig(candidate("production", PROD_REF, "http://" + PROD_REF + ".supabase.co")).code, "RUNTIME_PROJECT_IDENTITY_MISMATCH");
 });
@@ -66,4 +68,17 @@ test("arbitrary hosts and non-loopback HTTP development URLs are rejected", () =
 
 test("dashboard runtime config never falls back to a committed project", () => {
   assert.equal(contract.validateRuntimeConfig(undefined).code, "RUNTIME_CONFIG_MISSING");
+});
+
+
+test("failed environment rebuild removes a stale previously generated runtime file", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izi-runtime-config-"));
+  const outputPath = path.join(directory, "runtime-config.js");
+  try {
+    fs.writeFileSync(outputPath, "window.IZI_RUNTIME_CONFIG = { projectRef: 'old-target' };\n");
+    assert.throws(() => writeRuntimeConfig({}, outputPath), /RUNTIME_ENVIRONMENT_INVALID/);
+    assert.equal(fs.existsSync(outputPath), false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
