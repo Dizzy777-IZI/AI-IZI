@@ -1,6 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
 
 const GMGN_BASE = "https://openapi.gmgn.ai";
+const MAX_REQUEST_BYTES = 32_768;
+const MAX_GMGN_RESPONSE_BYTES = 2_000_000;
+const MAX_GMGN_KEY_TEST_RESPONSE_BYTES = 256_000;
+const MAX_SUPABASE_RPC_RESPONSE_BYTES = 65_536;
+const MAX_SUPABASE_INSERT_RESPONSE_BYTES = 4_096;
 const ALLOWED_CHAINS = new Set(["sol", "bsc", "base", "eth"]);
 const INTERVALS = new Set(["1m", "5m", "1h", "6h", "24h"]);
 const RESOLUTIONS = new Set(["30s", "1m", "5m", "15m", "1h", "4h", "1d"]);
@@ -29,6 +35,22 @@ function jsonResponse(body: JsonObject, status = 200): Response {
 function asObject(value: unknown): JsonObject | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   return value as JsonObject;
+}
+
+function safeGmgnCode(value: unknown): string | number | null {
+  if (typeof value === "number" && Number.isSafeInteger(value)) return value;
+  if (typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(value)) return value;
+  return null;
+}
+
+function safePersistenceErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/^(SUPABASE_INSERT_FAILED|GMGN_VAULT_OPERATION_FAILED)_[0-9]{3}$/.test(message)) return message;
+  if (message === "UPSTREAM_TIMEOUT") return message;
+  if (message === "SUPABASE_INSERT_RESPONSE_TOO_LARGE" ||
+      message === "GMGN_VAULT_RESPONSE_TOO_LARGE" ||
+      message === "GMGN_VAULT_RESPONSE_INVALID") return message;
+  return "GMGN_PERSISTENCE_FAILED";
 }
 
 function asArray(value: unknown): JsonObject[] {
@@ -460,20 +482,23 @@ async function insertRows(
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const publishableKey = getPublishableKey();
   if (!supabaseUrl || !publishableKey) throw new Error("Supabase client environment is unavailable for persistence.");
-  const response = await fetch(supabaseUrl + "/rest/v1/" + table + "?on_conflict=owner_id,event_key", {
-    method: "POST",
-    headers: {
-      apikey: publishableKey,
-      Authorization: "Bearer " + userJwt,
-      "Content-Type": "application/json",
-      Prefer: "resolution=ignore-duplicates,return=minimal",
+  const { response } = await fetchBoundedText(
+    supabaseUrl + "/rest/v1/" + table + "?on_conflict=owner_id,event_key",
+    {
+      method: "POST",
+      headers: {
+        apikey: publishableKey,
+        Authorization: "Bearer " + userJwt,
+        "Content-Type": "application/json",
+        Prefer: "resolution=ignore-duplicates,return=minimal",
+      },
+      body: JSON.stringify(rows),
     },
-    body: JSON.stringify(rows),
-  });
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 1200);
-    throw new Error("Supabase insert failed for " + table + " (" + response.status + "): " + detail);
-  }
+    MAX_SUPABASE_INSERT_RESPONSE_BYTES,
+    "SUPABASE_INSERT_RESPONSE_TOO_LARGE",
+    10_000,
+  );
+  if (!response.ok) throw new Error("SUPABASE_INSERT_FAILED_" + response.status);
   return rows.length;
 }
 
@@ -500,21 +525,24 @@ async function callUserRpc(
   if (!supabaseUrl || !serviceRoleKey) {
     throw new Error("Supabase server-side secret key is unavailable for GMGN Vault operations.");
   }
-  const response = await fetch(supabaseUrl + "/rest/v1/rpc/" + name, {
-    method: "POST",
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: "Bearer " + serviceRoleKey,
-      "Content-Type": "application/json",
+  const { response, text } = await fetchBoundedText(
+    supabaseUrl + "/rest/v1/rpc/" + name,
+    {
+      method: "POST",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: "Bearer " + serviceRoleKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 400);
-    throw new Error("GMGN key Vault operation failed (" + response.status + "): " + detail);
-  }
+    MAX_SUPABASE_RPC_RESPONSE_BYTES,
+    "GMGN_VAULT_RESPONSE_TOO_LARGE",
+    10_000,
+  );
+  if (!response.ok) throw new Error("GMGN_VAULT_OPERATION_FAILED_" + response.status);
   if (response.status === 204) return null;
-  return await response.json();
+  try { return JSON.parse(text); } catch { throw new Error("GMGN_VAULT_RESPONSE_INVALID"); }
 }
 
 async function getUserGmgnApiKey(ownerId: string): Promise<string | null> {
@@ -522,12 +550,22 @@ async function getUserGmgnApiKey(ownerId: string): Promise<string | null> {
   return typeof value === "string" && value.length >= 16 ? value : null;
 }
 
-async function testGmgnApiKey(apiKey: string): Promise<{ ok: boolean; status: number; code: unknown; message: string }> {
+type GmgnKeyFailureReason =
+  | "invalid_key" | "ip_blocked" | "auth_request_rejected" | "rejected"
+  | "timeout" | "response_too_large" | "unavailable";
+
+async function testGmgnApiKey(apiKey: string): Promise<{
+  ok: boolean;
+  status: number;
+  code: string | number | null;
+  failureReason: GmgnKeyFailureReason;
+}> {
   const timestamp = Math.floor(Date.now() / 1000);
   const clientId = crypto.randomUUID();
   const query = new URLSearchParams({ timestamp: String(timestamp), client_id: clientId });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
+  let status = 0;
   try {
     const response = await fetch(GMGN_BASE + "/v1/user/info?" + query.toString(), {
       method: "GET",
@@ -538,25 +576,47 @@ async function testGmgnApiKey(apiKey: string): Promise<{ ok: boolean; status: nu
       },
       signal: controller.signal,
     });
+    status = response.status;
+    const raw = await readBoundedText(
+      response,
+      MAX_GMGN_KEY_TEST_RESPONSE_BYTES,
+      "GMGN_KEY_TEST_RESPONSE_TOO_LARGE",
+    );
     let payload: JsonObject | null = null;
-    try {
-      const raw = await response.text();
-      if (raw.length <= 256_000) payload = asObject(JSON.parse(raw));
-    } catch { payload = null; }
+    try { payload = asObject(JSON.parse(raw)); } catch { payload = null; }
     const success = response.ok && (payload?.code === 0 || payload?.code === "0");
+    const providerMessage = String(payload?.message ?? payload?.error ?? "").toLowerCase();
+    let failureReason: GmgnKeyFailureReason = "rejected";
+    if (status === 401 && (
+      providerMessage.includes("api key invalid") ||
+      providerMessage.includes("auth_key_invalid") ||
+      providerMessage.includes("key does not exist") ||
+      providerMessage.includes("key has been deleted")
+    )) failureReason = "invalid_key";
+    else if (status === 403 && (
+      providerMessage.includes("ip") ||
+      providerMessage.includes("whitelist") ||
+      providerMessage.includes("auth_ip_blocked")
+    )) failureReason = "ip_blocked";
+    else if (status === 401 && (
+      providerMessage.includes("timestamp") ||
+      providerMessage.includes("client_id") ||
+      providerMessage.includes("replay")
+    )) failureReason = "auth_request_rejected";
     return {
       ok: success,
-      status: response.status,
-      code: payload?.code ?? null,
-      message: success
-        ? "GMGN API Key verified."
-        : String(payload?.message ?? payload?.error ?? "GMGN rejected the read-only API Key."),
+      status,
+      code: safeGmgnCode(payload?.code),
+      failureReason: success ? "rejected" : failureReason,
     };
   } catch (error) {
-    const message = error instanceof Error && error.name === "AbortError"
-      ? "GMGN connection test timed out."
-      : "Cannot reach GMGN OpenAPI from Supabase Edge Functions.";
-    return { ok: false, status: 0, code: null, message };
+    const message = error instanceof Error ? error.message : "";
+    const failureReason: GmgnKeyFailureReason = error instanceof Error && error.name === "AbortError"
+      ? "timeout"
+      : message === "GMGN_KEY_TEST_RESPONSE_TOO_LARGE"
+      ? "response_too_large"
+      : "unavailable";
+    return { ok: false, status, code: null, failureReason };
   } finally {
     clearTimeout(timeout);
   }
@@ -767,12 +827,26 @@ Deno.serve(async (req: Request) => {
   }
   const userJwt = userJwtMatch[1];
 
+  const declaredLength = req.headers.get("content-length");
+  if (declaredLength !== null) {
+    if (!/^[0-9]+$/.test(declaredLength)) {
+      return jsonResponse({ ok: false, code: "INVALID_CONTENT_LENGTH" }, 400);
+    }
+    if (Number(declaredLength) > MAX_REQUEST_BYTES) {
+      return jsonResponse({ ok: false, code: "GMGN_REQUEST_TOO_LARGE" }, 413);
+    }
+  }
+
   let input: JsonObject;
   try {
-    const parsed = asObject(await req.json());
+    const raw = await readBoundedText(new Response(req.body), MAX_REQUEST_BYTES, "GMGN_REQUEST_TOO_LARGE");
+    const parsed = asObject(JSON.parse(raw));
     if (!parsed) return jsonResponse({ ok: false, error: "JSON object required." }, 400);
     input = parsed;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "GMGN_REQUEST_TOO_LARGE") {
+      return jsonResponse({ ok: false, code: "GMGN_REQUEST_TOO_LARGE" }, 413);
+    }
     return jsonResponse({ ok: false, error: "Invalid JSON body." }, 400);
   }
 
@@ -786,34 +860,27 @@ Deno.serve(async (req: Request) => {
     }
     const tested = await testGmgnApiKey(submittedKey);
     if (!tested.ok) {
-      const upstreamMessage = tested.message.slice(0, 320);
-      const lowerMessage = upstreamMessage.toLowerCase();
       let failureCode = "GMGN_API_KEY_VERIFICATION_FAILED";
-      let failureMessage = upstreamMessage;
-
-      if (
-        tested.status === 401 &&
-        (lowerMessage.includes("api key invalid") ||
-          lowerMessage.includes("auth_key_invalid") ||
-          lowerMessage.includes("key does not exist") ||
-          lowerMessage.includes("key has been deleted"))
-      ) {
+      let failureMessage = "GMGN rejected the read-only API Key or returned an unusable response. No raw provider details are exposed.";
+      if (tested.failureReason === "invalid_key") {
         failureCode = "GMGN_API_KEY_INVALID";
-        failureMessage = "GMGN menyatakan API Key tidak valid, tidak ditemukan, atau sudah dihapus. Ini bukan error whitelist IP (yang dilaporkan GMGN sebagai HTTP 403). Key tidak disimpan. Buat API Key baru melalui halaman resmi GMGN menggunakan public key dari konsol ini, pilih Query / Read-only, lalu salin nilai API Key yang baru.";
-      } else if (
-        tested.status === 403 &&
-        (lowerMessage.includes("ip") || lowerMessage.includes("whitelist") || lowerMessage.includes("auth_ip_blocked"))
-      ) {
+        failureMessage = "GMGN menyatakan API Key tidak valid, tidak ditemukan, atau sudah dihapus. Key tidak disimpan.";
+      } else if (tested.failureReason === "ip_blocked") {
         failureCode = "GMGN_IP_NOT_ALLOWED";
-        failureMessage = "GMGN menolak alamat IP asal permintaan (HTTP 403). Tidak ada VPS atau proxy yang dibuat. Kami akan memeriksa opsi akses resmi tanpa biaya sebelum mengubah infrastruktur.";
-      } else if (
-        tested.status === 401 &&
-        (lowerMessage.includes("timestamp") || lowerMessage.includes("client_id") || lowerMessage.includes("replay"))
-      ) {
+        failureMessage = "GMGN menolak alamat IP asal permintaan (HTTP 403). Tidak ada VPS atau proxy yang dibuat.";
+      } else if (tested.failureReason === "auth_request_rejected") {
         failureCode = "GMGN_AUTH_REQUEST_REJECTED";
-        failureMessage = "GMGN menolak parameter waktu atau client_id autentikasi. Coba ulang sekali setelah beberapa detik; jangan mengirim key ke chat.";
+        failureMessage = "GMGN menolak parameter waktu atau client_id autentikasi. Coba ulang sekali setelah beberapa detik.";
+      } else if (tested.failureReason === "timeout") {
+        failureCode = "GMGN_API_KEY_TEST_TIMEOUT";
+        failureMessage = "GMGN API Key verification timed out.";
+      } else if (tested.failureReason === "response_too_large") {
+        failureCode = "GMGN_API_KEY_RESPONSE_TOO_LARGE";
+        failureMessage = "GMGN API Key verification response exceeded the configured byte limit.";
+      } else if (tested.failureReason === "unavailable") {
+        failureCode = "GMGN_API_KEY_TEST_UNAVAILABLE";
+        failureMessage = "GMGN API Key verification could not complete. No raw network or provider details are exposed.";
       }
-
       return jsonResponse({
         ok: false,
         code: failureCode,
@@ -838,8 +905,9 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: false,
         code: "GMGN_API_KEY_STORAGE_FAILED",
+        persistence_error: safePersistenceErrorCode(error),
         key_saved: false,
-        message: error instanceof Error ? error.message : "Unable to store GMGN API Key.",
+        message: "Unable to store GMGN API Key. Raw database details are not exposed.",
       }, 502);
     }
   }
@@ -857,7 +925,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: false,
         code: "GMGN_KEY_STATUS_FAILED",
-        message: error instanceof Error ? error.message : "Unable to read GMGN key status.",
+        persistence_error: safePersistenceErrorCode(error),
+        message: "Unable to read GMGN key status. Raw database details are not exposed.",
       }, 502);
     }
   }
@@ -870,7 +939,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: false,
         code: "GMGN_KEY_DELETE_FAILED",
-        message: error instanceof Error ? error.message : "Unable to remove GMGN API Key.",
+        persistence_error: safePersistenceErrorCode(error),
+        message: "Unable to remove GMGN API Key. Raw database details are not exposed.",
       }, 502);
     }
   }
@@ -882,7 +952,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({
       ok: false,
       code: "GMGN_VAULT_READ_FAILED",
-      message: error instanceof Error ? error.message : "Unable to read the user's encrypted GMGN key.",
+      persistence_error: safePersistenceErrorCode(error),
+      message: "Unable to read the user's encrypted GMGN key. Raw database details are not exposed.",
     }, 502);
   }
   if (!apiKey) {
@@ -937,36 +1008,32 @@ Deno.serve(async (req: Request) => {
       body: prepared.body ? JSON.stringify(prepared.body) : undefined,
       signal: controller.signal,
     });
-    const raw = await upstream.text();
-    let envelope: JsonObject | null = null;
-    try { envelope = raw.length <= 2_000_000 ? asObject(JSON.parse(raw)) : null; }
-    catch { envelope = null; }
 
     if (!upstream.ok) {
+      const resetHeader = upstream.headers.get("X-RateLimit-Reset");
+      try { await upstream.body?.cancel(); } catch { /* best-effort cancellation */ }
       return jsonResponse({
         ok: false,
         source: "gmgn",
         action,
         status: upstream.status,
-        code: envelope?.code ?? null,
-        error: envelope?.error ?? null,
-        message: envelope?.message ?? "GMGN HTTP request failed.",
-        reset_at: envelope?.reset_at ?? null,
-        rate_limit_reset: upstream.headers.get("X-RateLimit-Reset"),
-        data: envelope?.data ?? null,
+        code: "GMGN_HTTP_" + upstream.status,
+        rate_limit_reset: resetHeader && /^[0-9]{1,12}$/.test(resetHeader) ? resetHeader : null,
+        message: "GMGN upstream request failed. Provider response details are not exposed.",
       }, upstream.status);
     }
 
+    const raw = await readBoundedText(upstream, MAX_GMGN_RESPONSE_BYTES, "GMGN_RESPONSE_TOO_LARGE");
+    let envelope: JsonObject | null = null;
+    try { envelope = asObject(JSON.parse(raw)); } catch { envelope = null; }
     if (!envelope || !(envelope.code === 0 || envelope.code === "0")) {
       return jsonResponse({
         ok: false,
         source: "gmgn",
         action,
         status: upstream.status,
-        code: envelope?.code ?? null,
-        error: envelope?.error ?? "GMGN_RESPONSE_INVALID",
-        message: envelope?.message ?? "GMGN returned a non-success API envelope.",
-        reset_at: envelope?.reset_at ?? null,
+        code: safeGmgnCode(envelope?.code) ?? "GMGN_RESPONSE_INVALID",
+        message: "GMGN returned an invalid or non-success API envelope. Raw provider details are not exposed.",
       }, 502);
     }
 
@@ -997,10 +1064,9 @@ Deno.serve(async (req: Request) => {
           ok: false,
           source: "gmgn",
           action,
-          data,
           persistence: "failed",
-          persistence_error: error instanceof Error ? error.message : "Unknown persistence failure.",
-          message: "GMGN query succeeded, but saving the result to Supabase failed. The upstream result is included for diagnosis.",
+          persistence_error: safePersistenceErrorCode(error),
+          message: "GMGN query succeeded, but saving the result to Supabase failed. Raw database details are not exposed.",
         }, 502);
       }
     }
@@ -1020,10 +1086,17 @@ Deno.serve(async (req: Request) => {
       data,
     });
   } catch (error) {
-    const message = error instanceof Error && error.name === "AbortError"
+    const code = error instanceof Error && error.name === "AbortError"
+      ? "GMGN_UPSTREAM_TIMEOUT"
+      : error instanceof Error && error.message === "GMGN_RESPONSE_TOO_LARGE"
+      ? "GMGN_RESPONSE_TOO_LARGE"
+      : "GMGN_UPSTREAM_REQUEST_FAILED";
+    const message = code === "GMGN_UPSTREAM_TIMEOUT"
       ? "GMGN upstream request timed out."
-      : "Unable to reach GMGN upstream. Confirm outbound IPv4 connectivity and GMGN API availability.";
-    return jsonResponse({ ok: false, source: "gmgn", action, error: message }, 502);
+      : code === "GMGN_RESPONSE_TOO_LARGE"
+      ? "GMGN upstream response exceeded the configured byte limit."
+      : "Unable to reach GMGN upstream. Raw transport and provider details are not exposed.";
+    return jsonResponse({ ok: false, source: "gmgn", action, code, error: message }, 502);
   } finally {
     clearTimeout(timeout);
   }

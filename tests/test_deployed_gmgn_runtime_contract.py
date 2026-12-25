@@ -44,6 +44,29 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
         for route in forbidden:
             self.assertNotIn(route, SOURCE)
 
+    def test_request_and_response_streams_are_byte_bounded(self):
+        self.assertIn("MAX_REQUEST_BYTES = 32_768", SOURCE)
+        self.assertIn("MAX_GMGN_RESPONSE_BYTES = 2_000_000", SOURCE)
+        self.assertIn("MAX_GMGN_KEY_TEST_RESPONSE_BYTES = 256_000", SOURCE)
+        self.assertIn("readBoundedText(new Response(req.body)", SOURCE)
+        self.assertIn("readBoundedText(response", SOURCE)
+        self.assertIn("readBoundedText(upstream", SOURCE)
+        self.assertIn("fetchBoundedText(", SOURCE)
+        self.assertNotIn("req.json()", SOURCE)
+        self.assertNotIn("response.text()", SOURCE)
+        self.assertNotIn("response.json()", SOURCE)
+        self.assertNotIn("upstream.text()", SOURCE)
+
+    def test_provider_and_database_error_bodies_are_never_forwarded(self):
+        self.assertNotIn("envelope?.message", SOURCE)
+        self.assertNotIn("envelope?.error", SOURCE)
+        self.assertNotIn("envelope?.data", SOURCE)
+        self.assertNotIn("tested.message.slice", SOURCE)
+        self.assertNotIn("const detail = (await response.text())", SOURCE)
+        self.assertIn("safePersistenceErrorCode(error)", SOURCE)
+        self.assertIn("Raw provider details are not exposed.", SOURCE)
+        self.assertIn("Raw database details are not exposed.", SOURCE)
+
     def test_official_gmgn_openapi_and_query_auth(self):
         self.assertIn('const GMGN_BASE = "https://openapi.gmgn.ai";', SOURCE)
         self.assertIn('"X-APIKEY": apiKey', SOURCE)
