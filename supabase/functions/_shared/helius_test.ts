@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { aggregateLargestOwners, rawAmount, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
+import { aggregateLargestOwners, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
 
 function parsedAccount(owner: string, amount: string) {
   return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
@@ -93,4 +93,23 @@ Deno.test("accepts only nonnegative integer raw token amounts", () => {
   assertEquals(rawAmount(-1), 0n);
   assertEquals(rawAmount("1.5"), 0n);
   assertEquals(rawAmount(Number.MAX_SAFE_INTEGER + 1), 0n);
+});
+
+Deno.test("accepts only positive safe-integer Helius block timestamps", () => {
+  assertEquals(safeUnixTimestampSeconds(1_735_689_600), 1_735_689_600);
+  assertEquals(safeUnixTimestampSeconds(0), null);
+  assertEquals(safeUnixTimestampSeconds(-1), null);
+  assertEquals(safeUnixTimestampSeconds(1_735_689_600.5), null);
+  assertEquals(safeUnixTimestampSeconds("1735689600"), null);
+  assertEquals(safeUnixTimestampSeconds(Number.MAX_SAFE_INTEGER + 1), null);
+  assertEquals(safeUnixTimestampSeconds(Number.POSITIVE_INFINITY), null);
+});
+
+Deno.test("accepts only positive safe-integer Solana slots", () => {
+  assertEquals(safeSolanaSlot(300_000_000), 300_000_000);
+  assertEquals(safeSolanaSlot(0), null);
+  assertEquals(safeSolanaSlot(-1), null);
+  assertEquals(safeSolanaSlot(300_000_000.25), null);
+  assertEquals(safeSolanaSlot("300000000"), null);
+  assertEquals(safeSolanaSlot(Number.MAX_SAFE_INTEGER + 1), null);
 });

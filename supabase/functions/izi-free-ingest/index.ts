@@ -3,7 +3,7 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
-import { aggregateLargestOwners, rawAmount, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
+import { aggregateLargestOwners, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
@@ -404,8 +404,7 @@ async function heliusRpcArray(apiKey: string, method: string, params: unknown[])
   return object;
 }
 function transactionTime(tx: JsonObject): number | null {
-  const time = toNumber(tx.blockTime);
-  return time > 0 ? time : null;
+  return safeUnixTimestampSeconds(tx.blockTime);
 }
 async function insertSnapshots(
   ownerId: string,
@@ -550,7 +549,7 @@ async function analyzeCandidate(
       token_address: mint,
       wallet: holder.owner,
       first_observed_buy_time: firstBuyTime,
-      first_observed_buy_slot: firstBuy ? toNumber(firstBuy.tx.slot) : null,
+      first_observed_buy_slot: firstBuy ? safeSolanaSlot(firstBuy.tx.slot) : null,
       seconds_after_pool_creation: secondsAfterPool,
       positive_token_transactions_in_sample: buys,
       negative_token_transactions_in_sample: sells,
@@ -569,16 +568,16 @@ async function analyzeCandidate(
   const slots = new Map<number, number>();
   for (const wallet of walletRows) {
     if (wallet.analysis_completeness !== "complete_sample") continue;
-    const slot = toNumber(wallet.first_observed_buy_slot);
-    if (slot > 0) slots.set(slot, (slots.get(slot) ?? 0) + 1);
+    const slot = safeSolanaSlot(wallet.first_observed_buy_slot);
+    if (slot !== null) slots.set(slot, (slots.get(slot) ?? 0) + 1);
   }
   const clusters = Array.from(slots.entries())
     .filter(([, count]) => count >= 2)
     .map(([slot, walletCount]) => ({ slot, sampled_wallets: walletCount }));
   for (const wallet of walletRows) {
     if (wallet.analysis_completeness !== "complete_sample") continue;
-    const slot = toNumber(wallet.first_observed_buy_slot);
-    if (clusters.some((cluster) => cluster.slot === slot)) {
+    const slot = safeSolanaSlot(wallet.first_observed_buy_slot);
+    if (slot !== null && clusters.some((cluster) => cluster.slot === slot)) {
       const tags = wallet.candidate_tags as string[];
       if (!tags.includes("same_slot_entry_cluster_candidate")) tags.push("same_slot_entry_cluster_candidate");
     }

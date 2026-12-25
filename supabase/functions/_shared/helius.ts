@@ -6,6 +6,22 @@ function asObject(value: unknown): JsonObject {
     : {};
 }
 
+function positiveSafeInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+// Helius chain metadata is JSON numeric data. Do not coerce strings, fractions,
+// unsafe integers, zero, or negative values into time/slot evidence.
+export function safeUnixTimestampSeconds(value: unknown): number | null {
+  return positiveSafeInteger(value);
+}
+
+export function safeSolanaSlot(value: unknown): number | null {
+  return positiveSafeInteger(value);
+}
+
 export function rawAmount(value: unknown): bigint {
   if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);
