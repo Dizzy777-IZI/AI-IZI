@@ -39,6 +39,41 @@ Deno.test("negative and fractional trade counts cannot produce a WATCH result", 
   }
 });
 
+Deno.test("rejects negative market values and invalid pair creation timestamps", () => {
+  const pair = {
+    baseToken: { address: "MintA" },
+    priceUsd: "1",
+    liquidity: { usd: 100_000 },
+    volume: { h1: 5_000 },
+    txns: { h1: { buys: 10, sells: 5 } },
+    marketCap: "-1",
+    fdv: -2,
+    pairCreatedAt: 1_798_000_000_000.5,
+  };
+
+  const normalized = normalizeDexScreenerPair(pair, "MintA");
+  assertEquals(normalized.market_cap_usd, null);
+  assertEquals(normalized.fdv_usd, null);
+  assertEquals(normalized.pair_created_at_ms, null);
+
+  const score = scoreDexScreenerPair(pair);
+  assertEquals((score.reasons as string[]).includes("pool_creation_time_invalid"), true);
+});
+
+Deno.test("does not treat a future pair creation timestamp as zero-age evidence", () => {
+  const pair = {
+    priceUsd: "1",
+    liquidity: { usd: 100_000 },
+    volume: { h1: 5_000 },
+    txns: { h1: { buys: 10, sells: 5 } },
+    pairCreatedAt: Date.now() + 60_000,
+  };
+
+  const score = scoreDexScreenerPair(pair);
+  assertEquals((score.reasons as string[]).includes("pool_creation_time_invalid"), true);
+  assertEquals((score.reasons as string[]).includes("very_new_pool_high_uncertainty"), false);
+});
+
 Deno.test("normalizes an available DexScreener pair without changing provider scope", () => {
   const actual = normalizeDexScreenerPair({
     baseToken: { address: "MintA", name: "Token A", symbol: "TKA" },

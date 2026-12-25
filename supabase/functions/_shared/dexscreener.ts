@@ -23,6 +23,11 @@ function countOrNull(value: unknown): number | null {
   return number !== null && Number.isSafeInteger(number) ? number : null;
 }
 
+function timestampMsOrNull(value: unknown): number | null {
+  const number = nonnegativeOrNull(value);
+  return number !== null && Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
 // DexScreener's price, change, FDV and transaction direction describe the
 // base token. A quote-token match cannot use those metrics for screening.
 export function selectDexScreenerBasePair(pairs: JsonObject[], mint: string): JsonObject | null {
@@ -70,9 +75,9 @@ export function normalizeDexScreenerPair(pairValue: unknown, mint: string): Json
     buys_h1: countOrNull(hour.buys),
     sells_h1: countOrNull(hour.sells),
     price_change_h1_pct: numberOrNull(change.h1),
-    pair_created_at_ms: numberOrNull(pair.pairCreatedAt),
-    market_cap_usd: numberOrNull(pair.marketCap),
-    fdv_usd: numberOrNull(pair.fdv),
+    pair_created_at_ms: timestampMsOrNull(pair.pairCreatedAt),
+    market_cap_usd: nonnegativeOrNull(pair.marketCap),
+    fdv_usd: nonnegativeOrNull(pair.fdv),
   };
 }
 
@@ -86,9 +91,13 @@ export function scoreDexScreenerPair(pairValue: unknown): JsonObject {
   const buys = countOrNull(hour.buys);
   const sells = countOrNull(hour.sells);
   const price = nonnegativeOrNull(pair.priceUsd);
-  const created = numberOrNull(pair.pairCreatedAt);
-  const ageMinutes = created !== null && created > 0
-    ? Math.max(0, (Date.now() - created) / 60_000)
+  const created = timestampMsOrNull(pair.pairCreatedAt);
+  const hasCreationTimestamp = pair.pairCreatedAt !== null &&
+    pair.pairCreatedAt !== undefined && pair.pairCreatedAt !== "";
+  const creationTimestampInvalid = hasCreationTimestamp &&
+    (created === null || created > Date.now());
+  const ageMinutes = created !== null && created <= Date.now()
+    ? (Date.now() - created) / 60_000
     : null;
 
   const availableLiquidity = liquidity ?? 0;
@@ -109,6 +118,7 @@ export function scoreDexScreenerPair(pairValue: unknown): JsonObject {
   else if (volume1h < 1_000) reasons.push("hourly_volume_below_1k");
   if (buys === null || sells === null) reasons.push("hourly_trade_counts_missing");
   else if (tradeCount < 5) reasons.push("limited_hourly_trade_sample");
+  if (creationTimestampInvalid) reasons.push("pool_creation_time_invalid");
   if (ageMinutes !== null && ageMinutes < 5) reasons.push("very_new_pool_high_uncertainty");
 
   const evidenceComplete = price !== null && price > 0 &&
