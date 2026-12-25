@@ -227,7 +227,7 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 
 **Next action:** verify all GitHub Actions against the current PR head after this checkpoint commit. Continue with the next independent remote implementation task; keep owner-PC Gate 0 backup/export/restore work blocked until a supported local Windows execution path is actually attached.
 
-## 11. Base-token screening and evidence retention — 2026-12-26 WITA
+## 11. Base-token screening and evidence retention — 2026-12-25 WITA
 
 - Corrected DexScreener pair selection to use only pairs whose base token matches the candidate. Quote-only matches remain INCOMPLETE to avoid attributing another token's price and trade direction.
 - Retained discovery evidence through pair lookup success, failure and missing-pair paths. The earlier candidate-cap fix remains in place.
@@ -235,9 +235,46 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - Twelve targeted tests passed using a local Node TypeScript compatibility harness. Native Deno checks are covered by the GitHub Actions run for the implementation commit.
 - No live ingestion, production changes or trading occurred.
 
-## 12. Wallet sample metadata safety — 2026-12-26 WITA
+## 12. Wallet sample metadata safety — 2026-12-25 WITA
 
 - Base-token screening commit `c862e73e9ce78e4f3915d5bb53e89ecb1b79ea98` passed all four exact-head CI jobs in runs 51709120706 and 51709120656.
 - Missing or malformed token-balance metadata now yields an unknown delta. Partial wallet samples retain their completeness indicator and do not generate candidate tags or same-slot clusters.
 - Added regression tests for missing metadata and suppressed tags. Nine Helius tests passed through the local Node compatibility harness and 16 Python ingestion contract tests passed. Native Deno and full CI verification follow on the implementation commit.
 - Balance changes may include transfers. No live ingestion or production changes were performed.
+
+
+## 13. Helius transaction time and slot validation — 2026-12-25 WITA
+
+- Fixed a provenance-quality gap where Helius `blockTime` and `slot` were coerced with generic number conversion before they could influence early-entry and same-slot cluster labels.
+- Added `safeUnixTimestampSeconds` and `safeSolanaSlot`; only positive safe-integer JSON numbers are accepted. Numeric strings, fractions, nonpositive values, unsafe integers and non-finite values are treated as unavailable.
+- Wallet first-observed timestamps and slots now use these validators; same-slot clusters exclude records with invalid/missing slots.
+- Regression coverage was added for valid values and malformed values, including fractions, strings, zero, negatives, unsafe integers and Infinity.
+- Implementation commit: `c79e3b67b3871685ae8800a27c8d8c9e12a9941f` (`fix(izi): validate wallet chain time and slot metadata`).
+- Exact-head CI passed 4/4: repository run [51713130129](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713130129) (Python, Deno and Windows SQLCipher) and Windows smoke run [51713130068](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713130068).
+- No live ingestion, production data change, deployment, migration, scheduler activation or trading occurred.
+
+## 14. Market-provider identity and numeric validation — 2026-12-25 WITA
+
+- DexPaprika normalization now requires the returned token `id` to exactly match the requested Solana mint; GeckoTerminal normalization requires `data.attributes.address` to match the requested mint.
+- Negative market values are normalized to `null`; buy/sell counts must be nonnegative safe integers. Invalid values contribute to `missing_fields` and partial completeness rather than being treated as usable evidence.
+- Added regression tests for provider token-identity mismatch, negative market values, and fractional/negative trade counts. New mismatch codes are retained only through the safe provider-error allowlist.
+- Implementation commit: `6b32d332adb5c635aefcc452e2ed6c699fd35957` (`fix(izi): validate market provider token identity`).
+- Exact-head CI passed 4/4: repository run [51713283287](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713283287) and Windows smoke run [51713283307](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713283307).
+- No production configuration, database, migration, deployment or live-ingestion change occurred.
+
+## 15. Strict JSON numeric-type validation for market providers — 2026-12-25 WITA
+
+- DexPaprika and GeckoTerminal metric parsers now accept only finite JSON numbers or nonempty numeric strings. They no longer coerce booleans, whitespace-only strings, objects or other JSON types into numeric market values.
+- Added provider-specific regression tests for boolean, whitespace and object inputs; invalid values remain `null` and the record remains partial.
+- Implementation commit: `97a7f325594162642029da53c97ef39e264ef6d8` (`fix(izi): reject coerced provider metric values`).
+- Exact-head CI passed 4/4: repository run [51713478452](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713478452) and Windows smoke run [51713478454](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713478454).
+- No live ingestion, Supabase production mutation, migration, deployment or trading occurred.
+
+## 16. Remote engineering checkpoint — 2026-12-25 WITA
+
+- Current implementation head: `97a7f325594162642029da53c97ef39e264ef6d8` on `chore/runtime-source-reconcile-v13`; base remains `feat/supabase-paper-ledgers`.
+- PR #8 remains Open / Draft / Unmerged. Exact-head CI passed 4/4 in repository run `51713478452` and Windows smoke run `51713478454`.
+- Re-fetched and verified the current implementation/test files from GitHub after pushing the commits. The changes are staged source only; no function deployment or production migration was run.
+- Read-only Supabase recheck: project `uwbcujjekbxtieockjyd` is `ACTIVE_HEALTHY`, Singapore `ap-southeast-1`, PostgreSQL `17.12.0.009`, Free tier. The 13 public application tables returned by the connector all had RLS enabled and zero rows at the time of this read-only check.
+- Local Windows PowerShell/BitLocker, Management API backup evidence, private database export and PostgreSQL 17 restore remain separate Gate 0 dependencies; none is proven by GitHub CI or these remote source changes.
+- No production DDL, DML, Auth/RLS/grant/config/secret change, deployment, scheduler activation, live ingestion, wallet signing or trade occurred.

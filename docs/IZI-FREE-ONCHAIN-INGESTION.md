@@ -41,7 +41,7 @@ The pipeline can identify IZI-derived candidates such as early_entry_candidate, 
 
 These are not proof of profitability, coordinated bundling, identity, or past trading skill. The wallet history query is capped at 50 transactions and is not a complete lifetime record. Largest accounts returns at most 20 largest token accounts; the resulting owner list is a sample, not a full holder census. The pipeline does not produce GMGN's Smart Money, KOL, Sniper, Insider or Bundled classifications. IZI-derived indicators are never named or presented as official GMGN labels.
 
-Positive and negative token-balance changes can also be transfers. The legacy buy/sell fields describe balance changes in the sample and do not establish that a trade occurred. Missing or malformed balance metadata marks the sample partial and suppresses candidate tags, including same-slot clustering.
+Positive and negative token-balance changes can also be transfers. The legacy buy/sell fields describe balance changes in the sample and do not establish that a trade occurred. Missing or malformed balance metadata marks the sample partial and suppresses candidate tags, including same-slot clustering. Helius transaction `blockTime` and `slot` are accepted for early-entry and same-slot evidence only when they are positive safe-integer JSON numbers; strings, fractional values, nonpositive values and unsafe integers are treated as unavailable and cannot generate those time/slot labels.
 
 ## Free-tier usage budget
 
