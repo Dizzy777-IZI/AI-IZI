@@ -297,3 +297,19 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - Implementation commits `c79e3b67`, `6b32d332`, `97a7f325`, and `55411c66` are on the branch with regression tests and have been re-fetched from GitHub.
 - Source remains staged only. No Supabase Edge Function was deployed; no production schema, data, Auth, RLS, grants, PostgREST configuration, project secret, scheduler or trading state was changed.
 - Gate 0 remains NOT CLOSED. Owner-Windows preflight/BitLocker, actual Management API backup/PostgREST evidence, private encrypted database export, SHA-256 backup manifest and PostgreSQL 17 disposable restore remain unverified and are not satisfied by CI.
+
+## 19. Market-score eligibility and wallet evidence-window audit — 2026-12-25 WITA
+
+- Audited `izi_market_v2` and found that its numeric score was still emitted when the screening status was `INCOMPLETE`. The formula includes pool age, but pool-creation time was not part of the completeness gate.
+- Screening now requires a valid positive pool timestamp, positive price, liquidity, 1h volume, valid buy/sell counts, and the existing numeric thresholds before exposing a numeric score. Incomplete or threshold-failing records emit `score: null` and `score_eligible: false`; a missing timestamp is explicitly recorded as `pool_creation_time_missing`.
+- Added Deno regression tests for incomplete metrics, insufficient trade sample, missing pool age, and eligible WATCH scoring.
+- Audited wallet history and found that the previous `sortOrder: "asc"` request returned the oldest bounded transactions; the repeated-inflow label was therefore being computed from historical transactions rather than current activity.
+- Wallet analysis now uses the oldest-first sample for launch timing and same-slot evidence, plus a newest-first sample for recent positive balance inflows when Helius reports a pagination cursor. If the first page is the complete history, it is reused instead of making a duplicate request.
+- Renamed the repeated-wallet label to `repeat_positive_balance_inflow_candidate`. This describes observed balance changes, not verified buys or swaps; transfers may also produce these changes. Historical and recent sample completeness are tracked separately.
+- Added regression tests for independent historical/recent sample gates and pagination-cursor validation; the Python source contract now checks the actual sample-selection logic.
+- Recalculated worst-case Helius Free usage for two eligible tokens: up to 63 credits/token, 126 credits/run, and approximately 181,440 credits over 30 days at one run every 30 minutes (about 18.1% of a 1-million-credit monthly allowance). This is a configured upper-bound estimate, not measured usage.
+- Implementation commits: `98bd330da9e3ecd4bfc26168bd5cc7e0936a41fd` and `86b3b01fae3a60c95727b84bd34d4551a283a6ed`; test-contract correction: `af622b4b07a28250acdc9697f3a0dc5b0d23f6b1`.
+- Exact-head CI passed 4/4 on `af622b4b07a28250acdc9697f3a0dc5b0d23f6b1`: repository run [51725420649](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51725420649) (Python, Deno and Windows SQLCipher) and Windows smoke run [51725420637](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51725420637).
+- PR #8 remains Open / Draft / Unmerged. The implementation remains staged source only; no Supabase production migration, deployment, live ingestion, scheduler activation, secret/configuration change, or trading action occurred.
+- Gate 0 remains NOT CLOSED: owner-Windows BitLocker/preflight, Management API evidence, private export/checksum manifest, and PostgreSQL 17 disposable restore have not been executed.
+
