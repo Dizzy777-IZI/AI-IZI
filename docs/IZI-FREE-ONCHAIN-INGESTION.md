@@ -61,9 +61,9 @@ Snapshot retention is 14 days; run summaries are retained for 90 days. Cleanup i
 
 - Helius API key is validated with a read-only getHealth call before being saved to Supabase Vault.
 - Vault RPC functions can be called only by service_role. The browser receives only a boolean key-configured status.
-- Worker access requires either the internal high-entropy cron token from Vault or a verified PROJECT IZI owner session. Owner identity is resolved server-side; a browser-supplied owner ID is never trusted.
+- The source retains a conditional internal cron-token validation path, but no scheduler token/job is created by the current migration. Until a separately approved scheduler exists, the manual worker path requires a verified PROJECT IZI owner session. Owner identity is resolved server-side; a browser-supplied owner ID is never trusted.
 - Public/anon/authenticated roles receive SELECT-only access to their own snapshots through RLS. Only service_role can write or perform retention cleanup.
-- The 30-minute scheduler is staged only. pg_cron/pg_net are not installed in production; no schedule is active.
+- Scheduler remains NO-GO. The scheduler migration is an unconditional IZI_SCHEDULER_NO_GO guard and creates no extension, Vault token, cron job, or HTTP request. pg_cron/pg_net are not installed in production; no schedule is active. Do not apply this migration as a deployment or environment-configuration step.
 - The pg_net request queue briefly contains in-flight request headers. Schema/table/sequence/function permissions are revoked from application roles; database-owner access remains an explicit trust boundary.
 - No GMGN key, Helius key, service-role key, password, JWT, wallet secret or owner bootstrap token is included in source control.
 
