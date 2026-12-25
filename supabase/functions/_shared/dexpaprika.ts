@@ -27,8 +27,9 @@ function asObject(value: unknown): JsonObject | null {
 }
 
 function numberOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const number = Number(value);
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const number = typeof value === "number" ? value : Number(value.trim());
   return Number.isFinite(number) ? number : null;
 }
 

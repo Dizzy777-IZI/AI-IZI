@@ -76,3 +76,22 @@ Deno.test("normalizes negative GeckoTerminal market values as missing", () => {
   assertEquals(actual.volume_24h_usd, null);
   assertEquals(actual.data_completeness, "partial");
 });
+
+Deno.test("does not coerce nonnumeric JSON types or whitespace into GeckoTerminal metrics", () => {
+  const actual = normalizeGeckoTerminalToken({
+    data: {
+      attributes: {
+        address: "MintB",
+        price_usd: true,
+        fdv_usd: " ",
+        total_reserve_in_usd: {},
+        volume_usd: { h24: false },
+      },
+    },
+  }, "MintB");
+  assertEquals(actual.price_usd, null);
+  assertEquals(actual.fdv_usd, null);
+  assertEquals(actual.total_reserve_usd, null);
+  assertEquals(actual.volume_24h_usd, null);
+  assertEquals(actual.data_completeness, "partial");
+});

@@ -105,3 +105,24 @@ Deno.test("normalizes negative market values and invalid trade counts as missing
   assertEquals(actual.missing_fields.includes("sells_1h"), true);
   assertEquals(actual.data_completeness, "partial");
 });
+
+Deno.test("does not coerce nonnumeric JSON types or whitespace into DexPaprika metrics", () => {
+  const actual = normalizeDexPaprikaToken({
+    id: "MintB",
+    summary: {
+      price_usd: true,
+      liquidity_usd: "   ",
+      fdv: {},
+      "1h": { volume_usd: " ", buys: true, sells: 2 },
+      "24h": { volume_usd: false, buys: 3, sells: 4 },
+    },
+  }, "MintB");
+  assertEquals(actual.price_usd, null);
+  assertEquals(actual.liquidity_usd, null);
+  assertEquals(actual.fdv_usd, null);
+  assertEquals(actual.volume_1h_usd, null);
+  assertEquals(actual.buys_1h, null);
+  assertEquals(actual.sells_1h, 2);
+  assertEquals(actual.volume_24h_usd, null);
+  assertEquals(actual.data_completeness, "partial");
+});

@@ -5,8 +5,9 @@ function asObject(value: unknown): JsonObject | null {
   return value as JsonObject;
 }
 function numberOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const n = Number(value);
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const n = typeof value === "number" ? value : Number(value.trim());
   return Number.isFinite(n) ? n : null;
 }
 function nonnegativeOrNull(value: unknown): number | null {
