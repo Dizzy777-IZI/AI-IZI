@@ -9,8 +9,10 @@ SOURCE = SOURCE_PATH.read_text(encoding="utf-8")
 
 
 class DeployedGmgnRuntimeContractTests(unittest.TestCase):
-    def test_standard_bearer_header_is_parsed(self):
-        self.assertIn(r'authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i)', SOURCE)
+    def test_standard_bearer_header_is_parsed_by_shared_auth_resolver(self):
+        owner_session = (Path(__file__).parents[1] / "supabase/functions/_shared/owner-session.ts").read_text(encoding="utf-8")
+        self.assertIn(r'authorization?.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i)', owner_session)
+        self.assertIn("resolveSupabaseUserFromBearer(", SOURCE)
         self.assertIn("const userJwt = userJwtMatch[1];", SOURCE)
 
     def test_bearer_identity_is_resolved_by_auth_api_before_privileged_vault_calls(self):
