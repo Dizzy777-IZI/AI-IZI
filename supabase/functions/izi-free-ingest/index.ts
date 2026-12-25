@@ -510,45 +510,58 @@ async function analyzeCandidate(
   const walletRows: JsonObject[] = [];
   const selectedOwners = owners.slice(0, MAX_HOLDER_WALLETS_PER_TOKEN);
   for (const holder of selectedOwners) {
-    await throttle();
-    const historyResult = await heliusRpcArray(apiKey, "getTransactionsForAddress", [
-      String(holder.owner),
-      {
-        transactionDetails: "full",
-        encoding: "jsonParsed",
-        maxSupportedTransactionVersion: 1,
-        sortOrder: "asc",
-        commitment: "finalized",
-        limit: MAX_WALLET_TRANSACTIONS,
-        filters: {
-          status: "succeeded",
-          tokenAccounts: "balanceChanged",
-          tokenTransfer: { mint },
+    const fetchWalletWindow = async (sortOrder: "asc" | "desc") => {
+      await throttle();
+      const historyResult = await heliusRpcArray(apiKey, "getTransactionsForAddress", [
+        String(holder.owner),
+        {
+          transactionDetails: "full",
+          encoding: "jsonParsed",
+          maxSupportedTransactionVersion: 1,
+          sortOrder,
+          commitment: "finalized",
+          limit: MAX_WALLET_TRANSACTIONS,
+          filters: {
+            status: "succeeded",
+            tokenAccounts: "balanceChanged",
+            tokenTransfer: { mint },
+          },
         },
-      },
-    ]);
-    if (!Array.isArray(historyResult.data)) throw new Error("HELIUS_HISTORY_RESPONSE_SCHEMA_INVALID");
-    const transactions = historyResult.data.map(asObject).filter((x): x is JsonObject => !!x);
-    const evaluated = transactions.map((tx) => ({
-      tx, delta: transactionTokenDelta(tx, String(holder.owner), mint),
-    }));
-    const unusableMetadata = historyResult.data.length -
-      evaluated.filter((item) => item.delta !== null).length;
-    const effective = evaluated.filter(
-      (item): item is { tx: JsonObject; delta: bigint } => item.delta !== null && item.delta !== 0n,
-    );
-    const firstBuy = effective.find((item) => item.delta > 0n);
-    const last = effective.length ? effective[effective.length - 1] : null;
+      ]);
+      if (!Array.isArray(historyResult.data)) throw new Error("HELIUS_HISTORY_RESPONSE_SCHEMA_INVALID");
+      const transactions = historyResult.data.map(asObject).filter((x): x is JsonObject => !!x);
+      const evaluated = transactions.map((tx) => ({
+        tx, delta: transactionTokenDelta(tx, String(holder.owner), mint),
+      }));
+      const unusableMetadata = historyResult.data.length -
+        evaluated.filter((item) => item.delta !== null).length;
+      const effective = evaluated.filter(
+        (item): item is { tx: JsonObject; delta: bigint } => item.delta !== null && item.delta !== 0n,
+      );
+      return { transactions, effective, unusableMetadata, returned: historyResult.data.length };
+    };
+
+    // The oldest window anchors launch timing; the newest window checks
+    // recent repeated balance inflows. Each has an independent completeness gate.
+    const historical = await fetchWalletWindow("asc");
+    const recent = await fetchWalletWindow("desc");
+    const firstPositive = historical.effective.find((item) => item.delta > 0n);
     const market = asObject(candidate.market) ?? {};
     const pairCreatedAt = Math.floor(toNumber(market.pair_created_at_ms) / 1000);
-    const firstBuyTime = firstBuy ? transactionTime(firstBuy.tx) : null;
-    const secondsAfterPool = firstBuyTime !== null && pairCreatedAt > 0
-      ? firstBuyTime - pairCreatedAt
+    const firstPositiveTime = firstPositive ? transactionTime(firstPositive.tx) : null;
+    const secondsAfterPool = firstPositiveTime !== null && pairCreatedAt > 0
+      ? firstPositiveTime - pairCreatedAt
       : null;
-    const buys = effective.filter((item) => item.delta > 0n).length;
-    const sells = effective.filter((item) => item.delta < 0n).length;
-    const netDelta = effective.reduce((sum, item) => sum + item.delta, 0n);
-    const candidateTags = walletSampleCandidateTags(unusableMetadata, secondsAfterPool, buys, netDelta);
+    const recentPositiveChanges = recent.effective.filter((item) => item.delta > 0n).length;
+    const recentNegativeChanges = recent.effective.filter((item) => item.delta < 0n).length;
+    const recentNetDelta = recent.effective.reduce((sum, item) => sum + item.delta, 0n);
+    const candidateTags = walletSampleCandidateTags(
+      historical.unusableMetadata,
+      recent.unusableMetadata,
+      secondsAfterPool,
+      recentPositiveChanges,
+      recentNetDelta,
+    );
     const signature = (tx: JsonObject): string => {
       const transaction = asObject(tx.transaction) ?? {};
       const signatures = Array.isArray(transaction.signatures) ? transaction.signatures : [];
@@ -557,35 +570,49 @@ async function analyzeCandidate(
     walletRows.push({
       token_address: mint,
       wallet: holder.owner,
-      first_observed_buy_time: firstBuyTime,
-      first_observed_buy_slot: firstBuy ? safeSolanaSlot(firstBuy.tx.slot) : null,
+      first_observed_positive_balance_change_time: firstPositiveTime,
+      first_observed_positive_balance_change_slot: firstPositive ? safeSolanaSlot(firstPositive.tx.slot) : null,
       seconds_after_pool_creation: secondsAfterPool,
-      positive_token_transactions_in_sample: buys,
-      negative_token_transactions_in_sample: sells,
-      net_raw_token_delta_in_sample: netDelta.toString(),
-      transactions_returned: historyResult.data.length,
-      unusable_transaction_metadata_count: unusableMetadata,
-      analysis_completeness: unusableMetadata === 0 ? "complete_sample" : "partial_sample",
-      returned_window_first_time: transactions.length ? transactionTime(transactions[0]) : null,
-      returned_window_last_time: transactions.length ? transactionTime(transactions[transactions.length - 1]) : null,
-      evidence_signatures: transactions.slice(0, 10).map(signature).filter(Boolean),
+      positive_token_balance_changes_in_recent_sample: recentPositiveChanges,
+      negative_token_balance_changes_in_recent_sample: recentNegativeChanges,
+      net_raw_token_delta_in_recent_sample: recentNetDelta.toString(),
+      historical_transactions_returned: historical.returned,
+      recent_transactions_returned: recent.returned,
+      historical_unusable_transaction_metadata_count: historical.unusableMetadata,
+      recent_unusable_transaction_metadata_count: recent.unusableMetadata,
+      historical_analysis_completeness: historical.unusableMetadata === 0 ? "complete_sample" : "partial_sample",
+      recent_analysis_completeness: recent.unusableMetadata === 0 ? "complete_sample" : "partial_sample",
+      analysis_completeness: historical.unusableMetadata === 0 && recent.unusableMetadata === 0
+        ? "complete_sample"
+        : "partial_sample",
+      historical_window_oldest_time: historical.transactions.length
+        ? transactionTime(historical.transactions[0])
+        : null,
+      historical_window_newest_time: historical.transactions.length
+        ? transactionTime(historical.transactions[historical.transactions.length - 1])
+        : null,
+      recent_window_newest_time: recent.transactions.length ? transactionTime(recent.transactions[0]) : null,
+      recent_window_oldest_time: recent.transactions.length
+        ? transactionTime(recent.transactions[recent.transactions.length - 1])
+        : null,
+      evidence_signatures: recent.transactions.slice(0, 10).map(signature).filter(Boolean),
       candidate_tags: candidateTags,
-      analysis_policy: "IZI-derived heuristic; not a GMGN classification or verified profit record",
+      analysis_policy: "IZI-derived heuristics; balance changes can include transfers and are not proof of buys, swaps, or profit",
     });
   }
 
   const slots = new Map<number, number>();
   for (const wallet of walletRows) {
-    if (wallet.analysis_completeness !== "complete_sample") continue;
-    const slot = safeSolanaSlot(wallet.first_observed_buy_slot);
+    if (wallet.historical_analysis_completeness !== "complete_sample") continue;
+    const slot = safeSolanaSlot(wallet.first_observed_positive_balance_change_slot);
     if (slot !== null) slots.set(slot, (slots.get(slot) ?? 0) + 1);
   }
   const clusters = Array.from(slots.entries())
     .filter(([, count]) => count >= 2)
     .map(([slot, walletCount]) => ({ slot, sampled_wallets: walletCount }));
   for (const wallet of walletRows) {
-    if (wallet.analysis_completeness !== "complete_sample") continue;
-    const slot = safeSolanaSlot(wallet.first_observed_buy_slot);
+    if (wallet.historical_analysis_completeness !== "complete_sample") continue;
+    const slot = safeSolanaSlot(wallet.first_observed_positive_balance_change_slot);
     if (slot !== null && clusters.some((cluster) => cluster.slot === slot)) {
       const tags = wallet.candidate_tags as string[];
       if (!tags.includes("same_slot_entry_cluster_candidate")) tags.push("same_slot_entry_cluster_candidate");
@@ -601,7 +628,9 @@ async function analyzeCandidate(
     label_policy: "IZI-derived indicators only; not GMGN labels",
     caveats: [
       "Largest-account endpoint is a sample, not a complete holder census",
-      "Wallet activity covers only the first returned chronological sample up to the configured limit",
+      "Early-entry uses the oldest bounded history window; repeat-inflow analysis uses a separate newest-first bounded window",
+      "Each wallet window is capped at 50 transactions and neither window is a complete lifetime record",
+      "Positive and negative token-balance changes can be transfers and do not prove swaps or buys",
       "Same-slot entries are a coordination candidate, not proof of bundling",
     ],
   };

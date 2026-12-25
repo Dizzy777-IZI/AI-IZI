@@ -81,12 +81,22 @@ Deno.test("does not infer token inflows or outflows from missing or malformed me
   } }, "wallet-a", "mint-a"), 10n);
 });
 
-Deno.test("suppresses wallet candidate tags for incomplete transaction samples", () => {
-  assertEquals(walletSampleCandidateTags(1, 30, 2, 100n), []);
-  assertEquals(walletSampleCandidateTags(0, 30, 2, 100n), [
-    "early_entry_candidate", "repeat_accumulator_candidate",
+Deno.test("uses the historical sample only for early-entry and the recent sample for repeated inflows", () => {
+  assertEquals(walletSampleCandidateTags(0, 0, 30, 2, 100n), [
+    "early_entry_candidate", "repeat_positive_balance_inflow_candidate",
   ]);
-  assertEquals(walletSampleCandidateTags(0, -1, 2, -1n), []);
+  assertEquals(walletSampleCandidateTags(1, 0, 30, 2, 100n), [
+    "repeat_positive_balance_inflow_candidate",
+  ]);
+  assertEquals(walletSampleCandidateTags(0, 1, 30, 2, 100n), [
+    "early_entry_candidate",
+  ]);
+  assertEquals(walletSampleCandidateTags(0, 0, -1, 2, 100n), [
+    "repeat_positive_balance_inflow_candidate",
+  ]);
+  assertEquals(walletSampleCandidateTags(0, 0, 30, 2, -1n), [
+    "early_entry_candidate",
+  ]);
 });
 Deno.test("accepts only nonnegative integer raw token amounts", () => {
   assertEquals(rawAmount("123"), 123n);

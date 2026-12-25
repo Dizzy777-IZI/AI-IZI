@@ -144,3 +144,60 @@ Deno.test("marks incomplete provider evidence explicitly", () => {
   assertEquals((actual.reasons as string[]).includes("liquidity_missing"), true);
   assertEquals((actual.reasons as string[]).includes("hourly_trade_counts_missing"), true);
 });
+
+Deno.test("does not expose a numeric score for incomplete provider evidence", () => {
+  const actual = scoreDexScreenerPair({
+    priceUsd: null,
+    liquidity: { usd: 100_000 },
+    volume: { h1: 50_000 },
+    txns: { h1: { buys: 100, sells: 20 } },
+    pairCreatedAt: Date.now() - 60 * 60_000,
+  });
+
+  assertEquals(actual.status, "INCOMPLETE");
+  assertEquals(actual.score, null);
+  assertEquals(actual.score_eligible, false);
+});
+
+Deno.test("does not expose a score when the complete trade sample misses the minimum count", () => {
+  const actual = scoreDexScreenerPair({
+    priceUsd: "1",
+    liquidity: { usd: 100_000 },
+    volume: { h1: 50_000 },
+    txns: { h1: { buys: 2, sells: 2 } },
+    pairCreatedAt: Date.now() - 60 * 60_000,
+  });
+
+  assertEquals(actual.evidence_complete, true);
+  assertEquals(actual.status, "INCOMPLETE");
+  assertEquals(actual.score, null);
+  assertEquals(actual.score_eligible, false);
+});
+
+Deno.test("requires valid pool-age evidence because age contributes to izi_market_v2", () => {
+  const actual = scoreDexScreenerPair({
+    priceUsd: "1",
+    liquidity: { usd: 100_000 },
+    volume: { h1: 50_000 },
+    txns: { h1: { buys: 50, sells: 20 } },
+  });
+
+  assertEquals(actual.evidence_complete, false);
+  assertEquals(actual.status, "INCOMPLETE");
+  assertEquals(actual.score, null);
+  assertEquals((actual.reasons as string[]).includes("pool_creation_time_missing"), true);
+});
+
+Deno.test("exposes the izi_market_v2 score only for an eligible WATCH candidate", () => {
+  const actual = scoreDexScreenerPair({
+    priceUsd: "1",
+    liquidity: { usd: 100_000 },
+    volume: { h1: 50_000 },
+    txns: { h1: { buys: 50, sells: 20 } },
+    pairCreatedAt: Date.now() - 60 * 60_000,
+  });
+
+  assertEquals(actual.status, "WATCH");
+  assertEquals(actual.score_eligible, true);
+  assertEquals(typeof actual.score, "number");
+});

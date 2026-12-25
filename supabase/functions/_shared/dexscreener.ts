@@ -118,17 +118,22 @@ export function scoreDexScreenerPair(pairValue: unknown): JsonObject {
   else if (volume1h < 1_000) reasons.push("hourly_volume_below_1k");
   if (buys === null || sells === null) reasons.push("hourly_trade_counts_missing");
   else if (tradeCount < 5) reasons.push("limited_hourly_trade_sample");
-  if (creationTimestampInvalid) reasons.push("pool_creation_time_invalid");
+  if (!hasCreationTimestamp) reasons.push("pool_creation_time_missing");
+  else if (creationTimestampInvalid) reasons.push("pool_creation_time_invalid");
   if (ageMinutes !== null && ageMinutes < 5) reasons.push("very_new_pool_high_uncertainty");
 
+  // The v2 score uses pool age. Do not expose a partial or threshold-failing
+  // score as if it were comparable with a fully eligible WATCH candidate.
   const evidenceComplete = price !== null && price > 0 &&
     liquidity !== null && volume1h !== null &&
-    buys !== null && sells !== null;
+    buys !== null && sells !== null &&
+    created !== null && created <= Date.now();
   const passesThresholds = evidenceComplete &&
     liquidity >= 10_000 && volume1h >= 1_000 && tradeCount >= 5;
 
   return {
-    score,
+    score: passesThresholds ? score : null,
+    score_eligible: passesThresholds,
     status: passesThresholds ? "WATCH" : "INCOMPLETE",
     reasons,
     evidence_complete: evidenceComplete,

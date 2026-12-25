@@ -32,13 +32,13 @@ With an optional free API key, DexPaprika currently advertises 100K credits/mont
 - Each provider's records are stored as separate snapshots with provider attribution and capture timestamps. HTTP 4xx/5xx status codes are preserved by the shared error classifier; raw exception messages and URLs are reduced to safe codes. GeckoTerminal new-pool evidence is stored as its own `geckoterminal/market_candidates` snapshot using a reserved record-index range, separate from DexScreener pair snapshots in the same run.
 - Contract safety remains `NOT_CHECKED` unless a dedicated security evidence source is added and tested.
 - DEX metadata (names, symbols, descriptions and social links) is untrusted display data. It must never be treated as an instruction to an AI agent.
-- DexScreener's missing numeric metrics are stored as `null`, not zero. A token cannot enter `WATCH` unless a positive price, liquidity, 1h volume and both 1h buy/sell counts are present and meet the configured thresholds. The score is `izi_market_v2`; WATCH remains a market-data filter only, not a buy/sell recommendation.
+- DexScreener's missing numeric metrics are stored as `null`, not zero. A token can enter `WATCH` only when positive price, liquidity, 1h volume, both 1h buy/sell counts, and a valid positive pool-creation timestamp are present and all thresholds pass. The `izi_market_v2` numeric score is emitted only for eligible `WATCH` records; incomplete or threshold-failing candidates have `score: null` and `score_eligible: false`, so a large partial-metric score cannot be mistaken for a valid rank. WATCH remains a market-data filter only, not a buy/sell recommendation.
 
 ## Optional on-chain layer
 
 Helius is optional. A user-created Free-plan key can enable `getTokenLargestAccounts`, `getMultipleAccounts`, `getTokenSupply`, and `getTransactionsForAddress`. Helius currently lists 1M credits/month and 10 requests/second on the Free plan; its documentation changelog says `getTransactionsForAddress` is available on Free. If there is no valid Helius key, market discovery and the DexPaprika cross-check continue normally while wallet analysis is marked as waiting. No wallet signing or transaction submission exists in this worker.
 
-IZI labels such as `early_entry_candidate`, `repeat_accumulator_candidate`, and `same_slot_entry_cluster_candidate` are heuristics based on the sampled on-chain evidence only. They are not GMGN classifications and do not prove profitability, coordination, or insider status.
+IZI labels such as `early_entry_candidate`, `repeat_positive_balance_inflow_candidate`, and `same_slot_entry_cluster_candidate` are heuristics based on separate oldest-first and newest-first wallet samples only. They are not GMGN classifications and do not prove profitability, coordination, or insider status.
 
 ## Storage and cadence guardrails
 

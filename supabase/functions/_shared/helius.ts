@@ -100,13 +100,27 @@ export function transactionTokenDelta(tx: JsonObject, owner: string, mint: strin
 }
 
 export function walletSampleCandidateTags(
-  unusableMetadata: number, secondsAfterPool: number | null, positiveChanges: number, netDelta: bigint,
+  historicalUnusableMetadata: number,
+  recentUnusableMetadata: number,
+  secondsAfterPool: number | null,
+  recentPositiveChanges: number,
+  recentNetDelta: bigint,
 ): string[] {
-  if (unusableMetadata !== 0) return [];
   const tags: string[] = [];
-  if (secondsAfterPool !== null && secondsAfterPool >= 0 && secondsAfterPool <= 120) {
+  // Earliest-first history supports launch timing; latest-first history supports
+  // recent repeated inflows. A partial window cannot establish its own label.
+  if (
+    historicalUnusableMetadata === 0 &&
+    secondsAfterPool !== null && secondsAfterPool >= 0 && secondsAfterPool <= 120
+  ) {
     tags.push("early_entry_candidate");
   }
-  if (positiveChanges >= 2 && netDelta > 0n) tags.push("repeat_accumulator_candidate");
+  if (
+    recentUnusableMetadata === 0 &&
+    recentPositiveChanges >= 2 &&
+    recentNetDelta > 0n
+  ) {
+    tags.push("repeat_positive_balance_inflow_candidate");
+  }
   return tags;
 }
