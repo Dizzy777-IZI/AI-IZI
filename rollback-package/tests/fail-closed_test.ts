@@ -114,6 +114,7 @@ Deno.test("Auth body timeout remains active until the response is fully read", a
   const handler = createFailClosedHandler({
     projectUrl,
     publishableKey,
+    allowedOrigins,
     timeoutMs: 10,
     fetchImpl: async (_input, init = {}) => {
       const signal = init.signal as AbortSignal;
