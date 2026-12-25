@@ -128,3 +128,10 @@ The next engineering task is to recover the exact missing historical migration d
 A second GitHub history search was completed for all ten migration filenames missing from the production ledger. The search covered the current working branch's path history, all nine branch tips, and the changed-file lists of PRs #1–#7. Each exact missing filename returned zero commits on the working branch; no matching SQL file was found at any branch tip or in the historical PR file lists. Only the two original schema migrations are present in the prior Supabase feature chain. The newer free-pipeline migrations in PR #8 are new migrations and cannot be treated as replacements for the ten historical migration definitions.
 
 The production ledger remains authoritative. Catalog objects and current function definitions can be inspected to design a forward-only reconciliation, but they cannot reconstruct the exact original migration scripts or guarantee replay equivalence. Do not fabricate or replay those ten missing migrations.
+
+
+## Authenticated-user verification hardening — 26 December 2026 WITA
+
+The legacy `gmgn-readonly` source now resolves each bearer session with the target project's `GET /auth/v1/user` endpoint using the platform publishable key before using the returned user ID for per-user Vault lookups. The response is bounded and time-limited. The function no longer treats a locally decoded JWT payload as the source of user identity. The original bearer token is still passed to PostgREST for RLS-scoped row writes; the service-role credential remains server-side for Vault RPC only. The Supabase function config explicitly sets `verify_jwt = true` for `gmgn-readonly` as a separate gateway-level boundary.
+
+This is source and CI hardening only. It does not change the deployed Edge Function, Vault RPCs, user accounts, keys or database. The legacy GMGN console remains a separate per-user, read-only application and is not coupled to the new IZI market pipeline.

@@ -13,6 +13,28 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
         self.assertIn(r'authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i)', SOURCE)
         self.assertIn("const userJwt = userJwtMatch[1];", SOURCE)
 
+    def test_bearer_identity_is_resolved_by_auth_api_before_privileged_vault_calls(self):
+        self.assertIn("resolveSupabaseUserFromBearer", SOURCE)
+        self.assertIn('Deno.env.get("SUPABASE_URL") ?? ""', SOURCE)
+        self.assertIn('getPublishableKey() ?? ""', SOURCE)
+        self.assertIn("const ownerId = await resolveAuthenticatedUserId(authorizationHeader);", SOURCE)
+        self.assertNotIn("function extractUserId(", SOURCE)
+        self.assertNotIn("payload.sub", SOURCE)
+        handler = SOURCE[SOURCE.index("Deno.serve(async (req: Request) => {"):]
+        owner_auth = handler.index("resolveAuthenticatedUserId(authorizationHeader)")
+        vault_read = handler.index("getUserGmgnApiKey(ownerId)")
+        self.assertLess(owner_auth, vault_read)
+
+    def test_user_jwt_remains_the_identity_for_rls_scoped_writes(self):
+        self.assertIn("const userJwt = userJwtMatch[1];", SOURCE)
+        self.assertIn('Authorization: "Bearer " + userJwt', SOURCE)
+        self.assertIn("resolution=ignore-duplicates,return=minimal", SOURCE)
+
+    def test_gateway_jwt_verification_is_explicit_in_supabase_config(self):
+        config = (Path(__file__).parents[1] / "supabase/config.toml").read_text(encoding="utf-8")
+        section = config.split("[functions.gmgn-readonly]", 1)[1].split("[", 1)[0]
+        self.assertIn("verify_jwt = true", section)
+
     def test_gmgn_key_has_no_environment_fallback(self):
         self.assertNotIn('Deno.env.get("GMGN_API_KEY")', SOURCE)
         self.assertIn('"izi_get_gmgn_api_key"', SOURCE)

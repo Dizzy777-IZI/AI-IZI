@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
+import { resolveSupabaseUserFromBearer } from "../_shared/owner-session.ts";
 
 const GMGN_BASE = "https://openapi.gmgn.ai";
 const MAX_REQUEST_BYTES = 32_768;
@@ -435,28 +436,6 @@ function buildRequest(action: string, input: JsonObject): {
   }
 }
 
-function extractUserId(req: Request): string | null {
-  const authorization = req.headers.get("Authorization") ?? "";
-  const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
-  if (!match) return null;
-  const parts = match[1].split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payloadText = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
-    const payload = JSON.parse(payloadText) as JsonObject;
-    const role = payload.role;
-    const sub = payload.sub;
-    if (role !== "authenticated" || typeof sub !== "string" ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sub)) {
-      return null;
-    }
-    return sub;
-  } catch {
-    return null;
-  }
-}
-
 function getPublishableKey(): string | null {
   const keySet = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
   if (keySet) {
@@ -466,6 +445,19 @@ function getPublishableKey(): string | null {
     } catch { /* try legacy fallback */ }
   }
   return Deno.env.get("SUPABASE_ANON_KEY") ?? null;
+}
+
+async function resolveAuthenticatedUserId(authorization: string): Promise<string | null> {
+  const user = await resolveSupabaseUserFromBearer(
+    authorization,
+    Deno.env.get("SUPABASE_URL") ?? "",
+    getPublishableKey() ?? "",
+  );
+  const id = user?.id;
+  return typeof id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
+    ? id
+    : null;
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -815,15 +807,20 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse({ ok: false, error: "POST required." }, 405);
 
-  const ownerId = extractUserId(req);
+  const authorizationHeader = req.headers.get("Authorization") ?? "";
+  if (!Deno.env.get("SUPABASE_URL") || !getPublishableKey()) {
+    return jsonResponse({ ok: false, code: "AUTH_CONFIGURATION_UNAVAILABLE" }, 503);
+  }
+  const ownerId = await resolveAuthenticatedUserId(authorizationHeader);
   if (!ownerId) {
-    return jsonResponse({ ok: false, code: "AUTHENTICATED_USER_REQUIRED", message: "A Supabase owner session is required." }, 403);
+    return jsonResponse({ ok: false, code: "AUTHENTICATED_USER_REQUIRED", message: "A valid Supabase user session is required." }, 401);
   }
 
-  const authorizationHeader = req.headers.get("Authorization") ?? "";
-  const userJwtMatch = authorizationHeader.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
+  // Keep the verified user token for RLS-scoped writes; the service-role key
+  // remains server-side and is used only for the Vault RPC.
+  const userJwtMatch = authorizationHeader.match(/^Bearer\\s+([A-Za-z0-9._-]+)$/i);
   if (!userJwtMatch) {
-    return jsonResponse({ ok: false, code: "INVALID_USER_AUTHORIZATION", message: "A valid Supabase owner session is required." }, 401);
+    return jsonResponse({ ok: false, code: "INVALID_USER_AUTHORIZATION", message: "A valid Supabase user session is required." }, 401);
   }
   const userJwt = userJwtMatch[1];
 
