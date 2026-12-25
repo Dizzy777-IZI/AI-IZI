@@ -25,7 +25,7 @@ Deno.test("normalizes official GeckoTerminal token attributes", () => {
 });
 
 Deno.test("does not convert missing GeckoTerminal fields into zero", () => {
-  const actual = normalizeGeckoTerminalToken({ data: { attributes: { price_usd: "0.4" } } }, "Mint");
+  const actual = normalizeGeckoTerminalToken({ data: { attributes: { address: "Mint", price_usd: "0.4" } } }, "Mint");
   assertEquals(actual.price_usd, 0.4);
   assertEquals(actual.fdv_usd, null);
   assertEquals(actual.total_reserve_usd, null);
@@ -46,4 +46,33 @@ Deno.test("rejects unexpected GeckoTerminal response envelopes", () => {
     Error,
     "GECKOTERMINAL_ATTRIBUTES_MISSING",
   );
+});
+
+Deno.test("rejects a GeckoTerminal response for a different token address", () => {
+  assertThrows(
+    () => normalizeGeckoTerminalToken({
+      data: { attributes: { address: "DifferentMint", price_usd: "1" } },
+    }, "RequestedMint"),
+    Error,
+    "GECKOTERMINAL_TOKEN_ADDRESS_MISMATCH",
+  );
+});
+
+Deno.test("normalizes negative GeckoTerminal market values as missing", () => {
+  const actual = normalizeGeckoTerminalToken({
+    data: {
+      attributes: {
+        address: "MintA",
+        price_usd: "-1",
+        fdv_usd: "-2",
+        total_reserve_in_usd: "-3",
+        volume_usd: { h24: "-4" },
+      },
+    },
+  }, "MintA");
+  assertEquals(actual.price_usd, null);
+  assertEquals(actual.fdv_usd, null);
+  assertEquals(actual.total_reserve_usd, null);
+  assertEquals(actual.volume_24h_usd, null);
+  assertEquals(actual.data_completeness, "partial");
 });

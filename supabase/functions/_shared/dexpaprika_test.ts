@@ -29,6 +29,8 @@ Deno.test("normalizes documented DexPaprika token summary fields", () => {
 
 Deno.test("preserves absent market metrics as null instead of false zero", () => {
   const actual = normalizeDexPaprikaToken({
+    id: "ExampleMint",
+    chain: "solana",
     name: "Partial",
     symbol: "PART",
     summary: { price_usd: 0.25, "1h": { volume_usd: 100 } },
@@ -66,4 +68,40 @@ Deno.test("requires an actual positive DexPaprika price before treating keyless 
   assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: null }), false);
   assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: 0 }), false);
   assertEquals(canUseDexPaprikaPriceForCrossCheck({ price_usd: Number.NaN }), false);
+});
+
+Deno.test("rejects a DexPaprika response for a different token address", () => {
+  assertThrows(
+    () => normalizeDexPaprikaToken({
+      id: "DifferentMint",
+      summary: { price_usd: 1 },
+    }, "RequestedMint"),
+    Error,
+    "DEXPAPRIKA_TOKEN_ID_MISMATCH",
+  );
+});
+
+Deno.test("normalizes negative market values and invalid trade counts as missing", () => {
+  const actual = normalizeDexPaprikaToken({
+    id: "MintA",
+    chain: "solana",
+    summary: {
+      price_usd: -1,
+      liquidity_usd: -20,
+      fdv: -30,
+      "1h": { volume_usd: -40, buys: 1.5, sells: -2 },
+      "24h": { volume_usd: 50, buys: 3, sells: 4 },
+    },
+  }, "MintA");
+
+  assertEquals(actual.price_usd, null);
+  assertEquals(actual.liquidity_usd, null);
+  assertEquals(actual.fdv_usd, null);
+  assertEquals(actual.volume_1h_usd, null);
+  assertEquals(actual.buys_1h, null);
+  assertEquals(actual.sells_1h, null);
+  assertEquals(actual.missing_fields.includes("price_usd"), true);
+  assertEquals(actual.missing_fields.includes("buys_1h"), true);
+  assertEquals(actual.missing_fields.includes("sells_1h"), true);
+  assertEquals(actual.data_completeness, "partial");
 });

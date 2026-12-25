@@ -9,6 +9,10 @@ function numberOrNull(value: unknown): number | null {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
+function nonnegativeOrNull(value: unknown): number | null {
+  const number = numberOrNull(value);
+  return number !== null && number >= 0 ? number : null;
+}
 export interface GeckoTerminalSnapshot extends JsonObject {
   token_address: string;
   provider: "geckoterminal";
@@ -30,12 +34,15 @@ export function normalizeGeckoTerminalToken(payload: unknown, requestedAddress: 
   const data = asObject(root.data);
   const attributes = asObject(data?.attributes);
   if (!attributes) throw new Error("GECKOTERMINAL_ATTRIBUTES_MISSING");
+  if (typeof attributes.address !== "string" || attributes.address !== requestedAddress) {
+    throw new Error("GECKOTERMINAL_TOKEN_ADDRESS_MISMATCH");
+  }
   const volume = asObject(attributes.volume_usd) ?? {};
   const metrics = {
-    price_usd: numberOrNull(attributes.price_usd),
-    fdv_usd: numberOrNull(attributes.fdv_usd),
-    total_reserve_usd: numberOrNull(attributes.total_reserve_in_usd),
-    volume_24h_usd: numberOrNull(volume.h24),
+    price_usd: nonnegativeOrNull(attributes.price_usd),
+    fdv_usd: nonnegativeOrNull(attributes.fdv_usd),
+    total_reserve_usd: nonnegativeOrNull(attributes.total_reserve_in_usd),
+    volume_24h_usd: nonnegativeOrNull(volume.h24),
   };
   const missingFields = Object.entries(metrics).filter(([, value]) => value === null).map(([key]) => key);
   return {

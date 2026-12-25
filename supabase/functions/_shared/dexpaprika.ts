@@ -32,6 +32,16 @@ function numberOrNull(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+function nonnegativeOrNull(value: unknown): number | null {
+  const number = numberOrNull(value);
+  return number !== null && number >= 0 ? number : null;
+}
+
+function countOrNull(value: unknown): number | null {
+  const number = numberOrNull(value);
+  return number !== null && Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+
 export function normalizeDexPaprikaToken(
   payload: unknown,
   requestedAddress: string,
@@ -39,21 +49,24 @@ export function normalizeDexPaprikaToken(
   const root = asObject(payload);
   if (!root) throw new Error("DEXPAPRIKA_RESPONSE_NOT_OBJECT");
 
+  if (typeof root.id !== "string" || root.id !== requestedAddress) {
+    throw new Error("DEXPAPRIKA_TOKEN_ID_MISMATCH");
+  }
   const summary = asObject(root.summary);
   if (!summary) throw new Error("DEXPAPRIKA_SUMMARY_MISSING");
 
   const oneHour = asObject(summary["1h"]) ?? {};
   const oneDay = asObject(summary["24h"]) ?? {};
   const metrics = {
-    price_usd: numberOrNull(summary.price_usd),
-    liquidity_usd: numberOrNull(summary.liquidity_usd),
-    fdv_usd: numberOrNull(summary.fdv),
-    volume_1h_usd: numberOrNull(oneHour.volume_usd),
-    buys_1h: numberOrNull(oneHour.buys),
-    sells_1h: numberOrNull(oneHour.sells),
-    volume_24h_usd: numberOrNull(oneDay.volume_usd),
-    buys_24h: numberOrNull(oneDay.buys),
-    sells_24h: numberOrNull(oneDay.sells),
+    price_usd: nonnegativeOrNull(summary.price_usd),
+    liquidity_usd: nonnegativeOrNull(summary.liquidity_usd),
+    fdv_usd: nonnegativeOrNull(summary.fdv),
+    volume_1h_usd: nonnegativeOrNull(oneHour.volume_usd),
+    buys_1h: countOrNull(oneHour.buys),
+    sells_1h: countOrNull(oneHour.sells),
+    volume_24h_usd: nonnegativeOrNull(oneDay.volume_usd),
+    buys_24h: countOrNull(oneDay.buys),
+    sells_24h: countOrNull(oneDay.sells),
   };
 
   const missingFields = Object.entries(metrics)

@@ -76,3 +76,9 @@ Deno.test("preserves safe GeckoTerminal new-pool schema diagnostics", () => {
   assertEquals(providerErrorCode(new Error("GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID")), "GECKOTERMINAL_NEW_POOLS_SCHEMA_INVALID");
   assertEquals(providerErrorCode(new Error("GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING")), "GECKOTERMINAL_NEW_POOLS_TOKENS_MISSING");
 });
+
+Deno.test("preserves safe provider token-identity mismatch diagnostics", () => {
+  assertEquals(providerErrorCode(new Error("DEXPAPRIKA_TOKEN_ID_MISMATCH")), "DEXPAPRIKA_TOKEN_ID_MISMATCH");
+  assertEquals(providerErrorCode(new Error("GECKOTERMINAL_TOKEN_ADDRESS_MISMATCH")), "GECKOTERMINAL_TOKEN_ADDRESS_MISMATCH");
+  assertEquals(providerErrorCode(new Error("unexpected token response with secret-value")), "UPSTREAM_REQUEST_FAILED");
+});
