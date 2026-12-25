@@ -1,5 +1,43 @@
-import { assertEquals } from "jsr:@std/assert@1";
-import { normalizeDexScreenerPair, scoreDexScreenerPair } from "./dexscreener.ts";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "./dexscreener.ts";
+
+Deno.test("never assigns base-token prices or flow to a quote-token candidate", () => {
+  const quoteMatch = {
+    baseToken: { address: "Other" }, quoteToken: { address: "MintA" },
+    priceUsd: "500", liquidity: { usd: 1_000_000 },
+  };
+  const baseMatch = {
+    baseToken: { address: "MintA" }, quoteToken: { address: "Other" },
+    priceUsd: "0.25", liquidity: { usd: 10_000 },
+  };
+  assertEquals(selectDexScreenerBasePair([quoteMatch], "MintA"), null);
+  assertThrows(() => normalizeDexScreenerPair(quoteMatch, "MintA"), Error, "DEXSCREENER_BASE_TOKEN_MISMATCH");
+  assertEquals(selectDexScreenerBasePair([quoteMatch, baseMatch], "MintA"), baseMatch);
+  assertEquals(normalizeDexScreenerPair(baseMatch, "MintA").price_usd, 0.25);
+});
+
+Deno.test("rejects nonnumeric provider values instead of coercing them into evidence", () => {
+  const pair = {
+    baseToken: { address: "MintA" }, priceUsd: true,
+    liquidity: { usd: 100_000 }, volume: { h1: 5_000 },
+    txns: { h1: { buys: 10, sells: [] } },
+  };
+  const normalized = normalizeDexScreenerPair(pair, "MintA");
+  assertEquals(normalized.price_usd, null);
+  assertEquals(normalized.sells_h1, null);
+  assertEquals(scoreDexScreenerPair(pair).status, "INCOMPLETE");
+});
+
+Deno.test("negative and fractional trade counts cannot produce a WATCH result", () => {
+  for (const buys of [-1, 1.5]) {
+    const pair = {
+      baseToken: { address: "MintA" }, priceUsd: "1",
+      liquidity: { usd: 100_000 }, volume: { h1: 5_000 }, txns: { h1: { buys, sells: 20 } },
+    };
+    assertEquals(normalizeDexScreenerPair(pair, "MintA").buys_h1, null);
+    assertEquals(scoreDexScreenerPair(pair).status, "INCOMPLETE");
+  }
+});
 
 Deno.test("normalizes an available DexScreener pair without changing provider scope", () => {
   const actual = normalizeDexScreenerPair({

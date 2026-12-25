@@ -226,3 +226,11 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - No local Windows task, Supabase Production mutation, migration, deployment, scheduler activation, secret change, or trading action was performed.
 
 **Next action:** verify all GitHub Actions against the current PR head after this checkpoint commit. Continue with the next independent remote implementation task; keep owner-PC Gate 0 backup/export/restore work blocked until a supported local Windows execution path is actually attached.
+
+## 11. Base-token screening and evidence retention — 2026-12-26 WITA
+
+- Corrected DexScreener pair selection to use only pairs whose base token matches the candidate. Quote-only matches remain INCOMPLETE to avoid attributing another token's price and trade direction.
+- Retained discovery evidence through pair lookup success, failure and missing-pair paths. The earlier candidate-cap fix remains in place.
+- Rejected invalid, negative and fractional trade counts from WATCH evidence, and added regression tests.
+- Twelve targeted tests passed using a local Node TypeScript compatibility harness. Native Deno checks are covered by the GitHub Actions run for the implementation commit.
+- No live ingestion, production changes or trading occurred.

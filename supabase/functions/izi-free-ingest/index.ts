@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
-import { normalizeDexScreenerPair, scoreDexScreenerPair } from "../_shared/dexscreener.ts";
+import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
@@ -197,11 +197,6 @@ function profileCandidates(payload: unknown): JsonObject[] {
   }
   return Array.from(unique.values()).slice(0, MAX_CANDIDATES * 10);
 }
-function pairAddressForMint(pair: JsonObject, mint: string): boolean {
-  const base = asObject(pair.baseToken) ?? {};
-  const quote = asObject(pair.quoteToken) ?? {};
-  return base.address === mint || quote.address === mint;
-}
 interface CandidateDiscoveryResult {
   candidates: JsonObject[];
   errors: string[];
@@ -261,8 +256,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
     errors.push("token_pairs:" + providerErrorCode(error));
     return {
       candidates: candidates.map((candidate) => ({
-        token_address: candidate.token_address,
-        discovery_sources: candidate.discovery_sources,
+        ...candidate,
         contract_security: "NOT_CHECKED",
         screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_UNAVAILABLE"] },
         market: null,
@@ -275,8 +269,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
     errors.push("token_pairs:INVALID_RESPONSE_SCHEMA");
     return {
       candidates: candidates.map((candidate) => ({
-        token_address: candidate.token_address,
-        discovery_sources: candidate.discovery_sources,
+        ...candidate,
         contract_security: "NOT_CHECKED",
         screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_SCHEMA_INVALID"] },
         market: null,
@@ -288,15 +281,12 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
   const result: JsonObject[] = [];
   for (const candidate of candidates) {
     const mint = String(candidate.token_address);
-    const candidatesPairs = pairs.filter((pair) => pairAddressForMint(pair, mint));
-    candidatesPairs.sort((a, b) => toNumber(asObject(b.liquidity)?.usd) - toNumber(asObject(a.liquidity)?.usd));
-    const pair = candidatesPairs[0];
+    const pair = selectDexScreenerBasePair(pairs, mint);
     if (!pair) {
       result.push({
-        token_address: mint,
-        discovery_sources: candidate.discovery_sources,
+        ...candidate,
         contract_security: "NOT_CHECKED",
-        screening: { status: "INCOMPLETE", score: 0, reasons: ["NO_PAIR_DATA"] },
+        screening: { status: "INCOMPLETE", score: 0, reasons: ["NO_BASE_TOKEN_PAIR_DATA"] },
         market: null,
       });
       continue;
@@ -304,8 +294,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
     const market = normalizeDexScreenerPair(pair, mint);
     const screening = scoreDexScreenerPair(pair);
     result.push({
-      token_address: mint,
-      discovery_sources: candidate.discovery_sources,
+      ...candidate,
       contract_security: "NOT_CHECKED",
       screening,
       market,

@@ -7,9 +7,37 @@ function asObject(value: unknown): JsonObject {
 }
 
 function numberOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function nonnegativeOrNull(value: unknown): number | null {
+  const number = numberOrNull(value);
+  return number !== null && number >= 0 ? number : null;
+}
+
+function countOrNull(value: unknown): number | null {
+  const number = nonnegativeOrNull(value);
+  return number !== null && Number.isSafeInteger(number) ? number : null;
+}
+
+// DexScreener's price, change, FDV and transaction direction describe the
+// base token. A quote-token match cannot use those metrics for screening.
+export function selectDexScreenerBasePair(pairs: JsonObject[], mint: string): JsonObject | null {
+  let selected: JsonObject | null = null;
+  let bestLiquidity = -1;
+  for (const pair of pairs) {
+    if (asObject(pair.baseToken).address !== mint) continue;
+    const liquidity = numberOrNull(asObject(pair.liquidity).usd);
+    const rank = liquidity !== null && liquidity >= 0 ? liquidity : -1;
+    if (!selected || rank > bestLiquidity) {
+      selected = pair;
+      bestLiquidity = rank;
+    }
+  }
+  return selected;
 }
 
 function safeText(value: unknown, maxLength: number): string | null {
@@ -21,8 +49,8 @@ function safeText(value: unknown, maxLength: number): string | null {
 export function normalizeDexScreenerPair(pairValue: unknown, mint: string): JsonObject {
   const pair = asObject(pairValue);
   const base = asObject(pair.baseToken);
-  const quote = asObject(pair.quoteToken);
-  const token = base.address === mint ? base : quote.address === mint ? quote : {};
+  if (base.address !== mint) throw new Error("DEXSCREENER_BASE_TOKEN_MISMATCH");
+  const token = base;
   const volume = asObject(pair.volume);
   const transactions = asObject(pair.txns);
   const hour = asObject(transactions.h1);
@@ -35,12 +63,12 @@ export function normalizeDexScreenerPair(pairValue: unknown, mint: string): Json
     token_symbol: safeText(token.symbol, 24),
     dex_id: safeText(pair.dexId, 40),
     pair_address: safeText(pair.pairAddress, 80),
-    price_usd: numberOrNull(pair.priceUsd),
-    liquidity_usd: numberOrNull(liquidity.usd),
-    volume_h1_usd: numberOrNull(volume.h1),
-    volume_h24_usd: numberOrNull(volume.h24),
-    buys_h1: numberOrNull(hour.buys),
-    sells_h1: numberOrNull(hour.sells),
+    price_usd: nonnegativeOrNull(pair.priceUsd),
+    liquidity_usd: nonnegativeOrNull(liquidity.usd),
+    volume_h1_usd: nonnegativeOrNull(volume.h1),
+    volume_h24_usd: nonnegativeOrNull(volume.h24),
+    buys_h1: countOrNull(hour.buys),
+    sells_h1: countOrNull(hour.sells),
     price_change_h1_pct: numberOrNull(change.h1),
     pair_created_at_ms: numberOrNull(pair.pairCreatedAt),
     market_cap_usd: numberOrNull(pair.marketCap),
@@ -53,11 +81,11 @@ export function scoreDexScreenerPair(pairValue: unknown): JsonObject {
   const volume = asObject(pair.volume);
   const transactions = asObject(pair.txns);
   const hour = asObject(transactions.h1);
-  const liquidity = numberOrNull(asObject(pair.liquidity).usd);
-  const volume1h = numberOrNull(volume.h1);
-  const buys = numberOrNull(hour.buys);
-  const sells = numberOrNull(hour.sells);
-  const price = numberOrNull(pair.priceUsd);
+  const liquidity = nonnegativeOrNull(asObject(pair.liquidity).usd);
+  const volume1h = nonnegativeOrNull(volume.h1);
+  const buys = countOrNull(hour.buys);
+  const sells = countOrNull(hour.sells);
+  const price = nonnegativeOrNull(pair.priceUsd);
   const created = numberOrNull(pair.pairCreatedAt);
   const ageMinutes = created !== null && created > 0
     ? Math.max(0, (Date.now() - created) / 60_000)
