@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "./helius.ts";
+import { aggregateLargestOwners, rawAmount, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
 
 function parsedAccount(owner: string, amount: string) {
   return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
@@ -63,6 +63,30 @@ Deno.test("handles a token account closing as a negative balance delta", () => {
     preTokenBalances: [{ owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "10" } }],
     postTokenBalances: [],
   } }, "wallet-a", "mint-a"), -10n);
+});
+
+Deno.test("does not infer token inflows or outflows from missing or malformed metadata", () => {
+  const balance = { owner: "wallet-a", mint: "mint-a", uiTokenAmount: { amount: "10" } };
+  assertEquals(transactionTokenDelta({}, "wallet-a", "mint-a"), null);
+  assertEquals(transactionTokenDelta({ meta: { postTokenBalances: [balance] } }, "wallet-a", "mint-a"), null);
+  assertEquals(transactionTokenDelta({ meta: { preTokenBalances: [balance] } }, "wallet-a", "mint-a"), null);
+  assertEquals(transactionTokenDelta({ meta: {
+    preTokenBalances: [], postTokenBalances: [{ ...balance, owner: undefined }],
+  } }, "wallet-a", "mint-a"), null);
+  assertEquals(transactionTokenDelta({ meta: {
+    preTokenBalances: [], postTokenBalances: [{ ...balance, uiTokenAmount: { amount: "invalid" } }],
+  } }, "wallet-a", "mint-a"), null);
+  assertEquals(transactionTokenDelta({ meta: {
+    preTokenBalances: [], postTokenBalances: [balance],
+  } }, "wallet-a", "mint-a"), 10n);
+});
+
+Deno.test("suppresses wallet candidate tags for incomplete transaction samples", () => {
+  assertEquals(walletSampleCandidateTags(1, 30, 2, 100n), []);
+  assertEquals(walletSampleCandidateTags(0, 30, 2, 100n), [
+    "early_entry_candidate", "repeat_accumulator_candidate",
+  ]);
+  assertEquals(walletSampleCandidateTags(0, -1, 2, -1n), []);
 });
 Deno.test("accepts only nonnegative integer raw token amounts", () => {
   assertEquals(rawAmount("123"), 123n);

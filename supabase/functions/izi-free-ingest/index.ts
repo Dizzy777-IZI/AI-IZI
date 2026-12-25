@@ -3,7 +3,7 @@ import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDe
 import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
 import { readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
-import { aggregateLargestOwners, rawAmount, transactionTokenDelta } from "../_shared/helius.ts";
+import { aggregateLargestOwners, rawAmount, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
@@ -519,12 +519,16 @@ async function analyzeCandidate(
         },
       },
     ]);
-    const transactions = Array.isArray(historyResult.data)
-      ? historyResult.data.map(asObject).filter((x): x is JsonObject => !!x)
-      : [];
-    const effective = transactions
-      .map((tx) => ({ tx, delta: transactionTokenDelta(tx, String(holder.owner), mint) }))
-      .filter((item) => item.delta !== 0n);
+    if (!Array.isArray(historyResult.data)) throw new Error("HELIUS_HISTORY_RESPONSE_SCHEMA_INVALID");
+    const transactions = historyResult.data.map(asObject).filter((x): x is JsonObject => !!x);
+    const evaluated = transactions.map((tx) => ({
+      tx, delta: transactionTokenDelta(tx, String(holder.owner), mint),
+    }));
+    const unusableMetadata = historyResult.data.length -
+      evaluated.filter((item) => item.delta !== null).length;
+    const effective = evaluated.filter(
+      (item): item is { tx: JsonObject; delta: bigint } => item.delta !== null && item.delta !== 0n,
+    );
     const firstBuy = effective.find((item) => item.delta > 0n);
     const last = effective.length ? effective[effective.length - 1] : null;
     const market = asObject(candidate.market) ?? {};
@@ -536,11 +540,7 @@ async function analyzeCandidate(
     const buys = effective.filter((item) => item.delta > 0n).length;
     const sells = effective.filter((item) => item.delta < 0n).length;
     const netDelta = effective.reduce((sum, item) => sum + item.delta, 0n);
-    const candidateTags: string[] = [];
-    if (secondsAfterPool !== null && secondsAfterPool >= 0 && secondsAfterPool <= 120) {
-      candidateTags.push("early_entry_candidate");
-    }
-    if (buys >= 2 && netDelta > 0n) candidateTags.push("repeat_accumulator_candidate");
+    const candidateTags = walletSampleCandidateTags(unusableMetadata, secondsAfterPool, buys, netDelta);
     const signature = (tx: JsonObject): string => {
       const transaction = asObject(tx.transaction) ?? {};
       const signatures = Array.isArray(transaction.signatures) ? transaction.signatures : [];
@@ -555,7 +555,9 @@ async function analyzeCandidate(
       positive_token_transactions_in_sample: buys,
       negative_token_transactions_in_sample: sells,
       net_raw_token_delta_in_sample: netDelta.toString(),
-      transactions_returned: transactions.length,
+      transactions_returned: historyResult.data.length,
+      unusable_transaction_metadata_count: unusableMetadata,
+      analysis_completeness: unusableMetadata === 0 ? "complete_sample" : "partial_sample",
       returned_window_first_time: transactions.length ? transactionTime(transactions[0]) : null,
       returned_window_last_time: transactions.length ? transactionTime(transactions[transactions.length - 1]) : null,
       evidence_signatures: transactions.slice(0, 10).map(signature).filter(Boolean),
@@ -566,6 +568,7 @@ async function analyzeCandidate(
 
   const slots = new Map<number, number>();
   for (const wallet of walletRows) {
+    if (wallet.analysis_completeness !== "complete_sample") continue;
     const slot = toNumber(wallet.first_observed_buy_slot);
     if (slot > 0) slots.set(slot, (slots.get(slot) ?? 0) + 1);
   }
@@ -573,6 +576,7 @@ async function analyzeCandidate(
     .filter(([, count]) => count >= 2)
     .map(([slot, walletCount]) => ({ slot, sampled_wallets: walletCount }));
   for (const wallet of walletRows) {
+    if (wallet.analysis_completeness !== "complete_sample") continue;
     const slot = toNumber(wallet.first_observed_buy_slot);
     if (clusters.some((cluster) => cluster.slot === slot)) {
       const tags = wallet.candidate_tags as string[];

@@ -41,6 +41,8 @@ The pipeline can identify IZI-derived candidates such as early_entry_candidate, 
 
 These are not proof of profitability, coordinated bundling, identity, or past trading skill. The wallet history query is capped at 50 transactions and is not a complete lifetime record. Largest accounts returns at most 20 largest token accounts; the resulting owner list is a sample, not a full holder census. The pipeline does not produce GMGN's Smart Money, KOL, Sniper, Insider or Bundled classifications. IZI-derived indicators are never named or presented as official GMGN labels.
 
+Positive and negative token-balance changes can also be transfers. The legacy buy/sell fields describe balance changes in the sample and do not establish that a trade occurred. Missing or malformed balance metadata marks the sample partial and suppresses candidate tags, including same-slot clustering.
+
 ## Free-tier usage budget
 
 Configured maximum with two eligible tokens: per token, three standard RPC reads (largest accounts, account details, supply) and three wallet history calls. Helius prices standard RPC calls at one credit each, while getTransactionsForAddress full responses cost 10 credits per 100 returned transactions, rounded up with a 10-credit minimum. With 50 requested transactions, the designed worst case is approximately 33 credits per token, or 66 credits per full run. At one run every 30 minutes, that is 48 runs/day or approximately 95,040 credits over 30 days, about 9.5% of the published 1-million-credit Free allowance.

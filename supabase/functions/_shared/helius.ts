@@ -57,19 +57,40 @@ export function aggregateLargestOwners(
     });
 }
 
-function sumTokenBalances(rows: unknown, owner: string, mint: string): bigint {
-  if (!Array.isArray(rows)) return 0n;
-  return rows.reduce<bigint>((sum, row) => {
+function sumTokenBalances(rows: unknown, owner: string, mint: string): bigint | null {
+  if (!Array.isArray(rows)) return null;
+  let sum = 0n;
+  for (const row of rows) {
     const item = asObject(row);
-    if (item.mint !== mint || item.owner !== owner) return sum;
+    if (typeof item.mint !== "string") return null;
+    if (item.mint !== mint) continue;
+    if (typeof item.owner !== "string" || !item.owner) return null;
+    if (item.owner !== owner) continue;
     const tokenAmount = asObject(item.uiTokenAmount);
-    return sum + rawAmount(tokenAmount.amount);
-  }, 0n);
+    const amount = tokenAmount.amount;
+    if (!(typeof amount === "string" && /^\d+$/.test(amount)) &&
+        !(typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0)) return null;
+    sum += rawAmount(amount);
+  }
+  return sum;
 }
 
-export function transactionTokenDelta(tx: JsonObject, owner: string, mint: string): bigint {
+export function transactionTokenDelta(tx: JsonObject, owner: string, mint: string): bigint | null {
   const meta = asObject(tx.meta);
   const pre = sumTokenBalances(meta.preTokenBalances, owner, mint);
   const post = sumTokenBalances(meta.postTokenBalances, owner, mint);
+  if (pre === null || post === null) return null;
   return post - pre;
+}
+
+export function walletSampleCandidateTags(
+  unusableMetadata: number, secondsAfterPool: number | null, positiveChanges: number, netDelta: bigint,
+): string[] {
+  if (unusableMetadata !== 0) return [];
+  const tags: string[] = [];
+  if (secondsAfterPool !== null && secondsAfterPool >= 0 && secondsAfterPool <= 120) {
+    tags.push("early_entry_candidate");
+  }
+  if (positiveChanges >= 2 && netDelta > 0n) tags.push("repeat_accumulator_candidate");
+  return tags;
 }

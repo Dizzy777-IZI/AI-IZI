@@ -234,3 +234,10 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - Rejected invalid, negative and fractional trade counts from WATCH evidence, and added regression tests.
 - Twelve targeted tests passed using a local Node TypeScript compatibility harness. Native Deno checks are covered by the GitHub Actions run for the implementation commit.
 - No live ingestion, production changes or trading occurred.
+
+## 12. Wallet sample metadata safety — 2026-12-26 WITA
+
+- Base-token screening commit `c862e73e9ce78e4f3915d5bb53e89ecb1b79ea98` passed all four exact-head CI jobs in runs 51709120706 and 51709120656.
+- Missing or malformed token-balance metadata now yields an unknown delta. Partial wallet samples retain their completeness indicator and do not generate candidate tags or same-slot clusters.
+- Added regression tests for missing metadata and suppressed tags. Nine Helius tests passed through the local Node compatibility harness and 16 Python ingestion contract tests passed. Native Deno and full CI verification follow on the implementation commit.
+- Balance changes may include transfers. No live ingestion or production changes were performed.

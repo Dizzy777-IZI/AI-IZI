@@ -165,8 +165,10 @@ class IziFreeIngestionContractTests(unittest.TestCase):
             self.assertIn(status, provider_error_tests)
 
     def test_izi_heuristics_are_not_misrepresented_as_gmgn_labels(self):
-        self.assertIn("early_entry_candidate", FN)
-        self.assertIn("repeat_accumulator_candidate", FN)
+        helius = (ROOT / "supabase/functions/_shared/helius.ts").read_text(encoding="utf-8")
+        self.assertIn("walletSampleCandidateTags(", FN)
+        self.assertIn("early_entry_candidate", helius)
+        self.assertIn("repeat_accumulator_candidate", helius)
         self.assertIn("same_slot_entry_cluster_candidate", FN)
         self.assertIn("IZI-derived indicators only; not GMGN labels", FN)
         self.assertNotIn('"smart_degen"', FN)
