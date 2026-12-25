@@ -1,20 +1,23 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { readBoundedText } from "../_shared/bounded-response.ts";
+import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
+import { resolveProjectRuntimeConfig } from "../_shared/project-runtime-config.ts";
 import { heliusCredentialErrorCode } from "../_shared/provider-errors.ts";
 import { verifyHeliusApiKey } from "../_shared/helius-http.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 
 type JsonObject = Record<string, unknown>;
-const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const PUBLISHABLE_KEY = "sb_publishable_1nlkyQua7GDsDRTiCGlkjg_4f6gQpgP";
-const ALLOWED_ORIGINS = new Set(["null", "https://uwbcujjekbxtieockjyd.supabase.co"]);
-
-async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}, timeoutMs = 8_000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try { return await fetch(input, { ...init, signal: controller.signal }); }
-  finally { clearTimeout(timer); }
-}
+const PROJECT_RUNTIME_CONFIG = resolveProjectRuntimeConfig({
+  IZI_ENVIRONMENT: Deno.env.get("IZI_ENVIRONMENT") ?? undefined,
+  IZI_EXPECTED_PROJECT_REF: Deno.env.get("IZI_EXPECTED_PROJECT_REF") ?? undefined,
+  IZI_ALLOWED_ORIGINS: Deno.env.get("IZI_ALLOWED_ORIGINS") ?? undefined,
+  SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? undefined,
+  SUPABASE_PUBLISHABLE_KEYS: Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? undefined,
+  SUPABASE_PUBLISHABLE_KEY: Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? undefined,
+  SUPABASE_ANON_KEY: Deno.env.get("SUPABASE_ANON_KEY") ?? undefined,
+});
+const PROJECT_URL = PROJECT_RUNTIME_CONFIG?.projectUrl ?? "";
+const PUBLISHABLE_KEY = PROJECT_RUNTIME_CONFIG?.publishableKey ?? "";
+const ALLOWED_ORIGINS = new Set(PROJECT_RUNTIME_CONFIG?.allowedOrigins ?? []);
 
 function getServiceKey(): string | null {
   const secretSet = Deno.env.get("SUPABASE_SECRET_KEYS");
@@ -36,15 +39,17 @@ function serviceHeaders(): Record<string, string> {
 }
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const actual = origin ?? "";
-  return {
-    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(actual) ? actual : "null",
-    "Access-Control-Allow-Headers": "authorization, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  const headers: Record<string, string> = {
     "Vary": "Origin",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type";
+    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+  }
+  return headers;
 }
 
 function json(body: JsonObject, status: number, origin: string | null): Response {
@@ -63,15 +68,14 @@ async function resolveOwner(req: Request): Promise<string> {
   const authorization = req.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([A-Za-z0-9._-]+)$/i);
   if (!match || !PROJECT_URL) throw new Error("OWNER_SESSION_REQUIRED");
-  const response = await fetchWithTimeout(PROJECT_URL + "/auth/v1/user", {
+  const { response, text } = await fetchBoundedText(PROJECT_URL + "/auth/v1/user", {
     method:"GET",
     headers:{apikey:PUBLISHABLE_KEY,Authorization:"Bearer "+match[1]},
-  });
+  }, 32_768, "OWNER_SESSION_RESPONSE_TOO_LARGE");
   if (!response.ok) throw new Error("OWNER_SESSION_INVALID");
   let user: JsonObject;
   try {
-    const raw = await readBoundedText(response,32_768,"OWNER_SESSION_RESPONSE_TOO_LARGE");
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("OWNER_SESSION_RESPONSE_INVALID");
     user = parsed as JsonObject;
   } catch (error) {
@@ -87,20 +91,20 @@ async function rpc(
   body: JsonObject = {},
 ): Promise<unknown> {
   if (!PROJECT_URL) throw new Error("SERVER_CONFIGURATION_UNAVAILABLE");
-  const response = await fetchWithTimeout(PROJECT_URL + "/rest/v1/rpc/" + name, {
+  const { response, text } = await fetchBoundedText(PROJECT_URL + "/rest/v1/rpc/" + name, {
     method:"POST",headers:serviceHeaders(),body:JSON.stringify(body),
-  });
+  }, 65_536, "VAULT_RESPONSE_TOO_LARGE");
   if (!response.ok) throw new Error("VAULT_OPERATION_FAILED_" + response.status);
   if (response.status === 204) return null;
-  const raw = await readBoundedText(response,65_536,"VAULT_RESPONSE_TOO_LARGE");
-  try { return JSON.parse(raw); } catch { throw new Error("VAULT_RESPONSE_INVALID"); }
+  try { return JSON.parse(text); } catch { throw new Error("VAULT_RESPONSE_INVALID"); }
 }
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");
+  if (!PROJECT_RUNTIME_CONFIG) return json({ ok: false, code: "SERVER_CONFIGURATION_UNAVAILABLE" }, 503, origin);
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ ok: false, code: "ORIGIN_NOT_ALLOWED" }, 403, origin);
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
   if (req.method !== "POST") return json({ ok: false, code: "POST_REQUIRED" }, 405, origin);
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ ok: false, code: "ORIGIN_NOT_ALLOWED" }, 403, origin);
 
   let sessionOwner: string;
   try { sessionOwner = await resolveOwner(req); }

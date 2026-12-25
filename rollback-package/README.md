@@ -1,6 +1,6 @@
 # PROJECT IZI — first-deployment rollback package
 
-This isolated Supabase CLI project contains fail-closed entrypoints for the two new functions that have no prior production version.
+This isolated Supabase CLI project contains fail-closed entrypoints for the two new functions that have no prior production version. The rollback CLI commands below are intentionally pinned to the Singapore production project for an explicitly authorized production rollback only; this package is not a staging deployment template.
 
 ## Behavior
 
@@ -11,7 +11,9 @@ Both entrypoints:
 - return HTTP 503 `FUNCTION_DISABLED` for the owner;
 - return 401 for missing/invalid sessions and 403 for other users;
 - do not read request bodies, call PostgREST/database RPCs, read/write Vault, access providers, create jobs, or submit transactions;
-- use only the public project URL/key and the caller's bearer token.
+- use the project URL and public publishable key supplied by that project's Supabase runtime environment plus the caller's bearer token;
+- require IZI_ENVIRONMENT, IZI_EXPECTED_PROJECT_REF, and IZI_ALLOWED_ORIGINS to match that runtime; missing or mismatched configuration returns ROLLBACK_CONFIG_UNAVAILABLE;
+- allow CORS only for exact configured origins; opaque null origin is valid only in explicit local development.
 
 A valid session is still authenticated, but all application operations are deliberately disabled.
 

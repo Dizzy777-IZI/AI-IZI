@@ -1,9 +1,11 @@
+import { resolveProjectRuntimeConfig } from "../supabase/functions/_shared/project-runtime-config.ts";
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { createFailClosedHandler } from "../supabase/functions/_shared/fail-closed.ts";
 
 const projectUrl = "https://example.supabase.co";
 const publishableKey = "sb_publishable_test_only";
 const ownerJwt = "owner.jwt.canary";
+const allowedOrigins = ["https://dashboard.example"];
 const nonOwnerJwt = "nonowner.jwt.canary";
 
 function authResponse(appMetadata: Record<string, unknown>, userMetadata: Record<string, unknown> = {}): Response {
@@ -19,6 +21,7 @@ Deno.test("owner session receives a fail-closed 503 and performs only Auth user 
   const handler = createFailClosedHandler({
     projectUrl,
     publishableKey,
+    allowedOrigins,
     fetchImpl: async (input, init = {}) => {
       calls.push({ url: String(input), method: init.method ?? "GET", headers: new Headers(init.headers) });
       return authResponse({ project_role: "izi_owner_console" });
@@ -42,6 +45,7 @@ Deno.test("user_metadata cannot turn a non-owner into an owner", async () => {
   const handler = createFailClosedHandler({
     projectUrl,
     publishableKey,
+    allowedOrigins,
     fetchImpl: async () => authResponse({}, { project_role: "izi_owner_console", workspace: "PROJECT-IZI" }),
   });
   const response = await handler(new Request(projectUrl, {
@@ -57,6 +61,7 @@ Deno.test("missing or invalid session is rejected before any privileged operatio
   const handler = createFailClosedHandler({
     projectUrl,
     publishableKey,
+    allowedOrigins,
     fetchImpl: async () => {
       calls += 1;
       return new Response("invalid", { status: 401 });
@@ -73,19 +78,24 @@ Deno.test("missing or invalid session is rejected before any privileged operatio
 });
 
 Deno.test("origin and method restrictions remain in place", async () => {
-  const handler = createFailClosedHandler({ projectUrl, publishableKey, fetchImpl: async () => authResponse({ project_role: "izi_owner_console" }) });
+  const handler = createFailClosedHandler({ projectUrl, publishableKey, allowedOrigins, fetchImpl: async () => authResponse({ project_role: "izi_owner_console" }) });
   const wrongOrigin = await handler(new Request(projectUrl, { method: "POST", headers: { Origin: "https://attacker.example" } }));
   assertEquals(wrongOrigin.status, 403);
   const wrongMethod = await handler(new Request(projectUrl, { method: "GET" }));
   assertEquals(wrongMethod.status, 405);
-  const preflight = await handler(new Request(projectUrl, { method: "OPTIONS" }));
+  const preflight = await handler(new Request(projectUrl, { method: "OPTIONS", headers: { Origin: allowedOrigins[0] } }));
   assertEquals(preflight.status, 204);
+  assertEquals(preflight.headers.get("Access-Control-Allow-Origin"), allowedOrigins[0]);
+  const opaqueOrigin = await handler(new Request(projectUrl, { method: "POST", headers: { Origin: "null" } }));
+  assertEquals(opaqueOrigin.status, 403);
+  assertEquals(opaqueOrigin.headers.get("Access-Control-Allow-Origin"), null);
 });
 
 Deno.test("Auth network exceptions return a generic fail-closed response", async () => {
   const handler = createFailClosedHandler({
     projectUrl,
     publishableKey,
+    allowedOrigins,
     fetchImpl: async () => { throw new TypeError("network-error-with-secret-canary"); },
   });
   const response = await handler(new Request(projectUrl, {
@@ -125,4 +135,17 @@ Deno.test("Auth body timeout remains active until the response is fully read", a
   assertEquals(response.status, 503);
   assertEquals((await response.json()).code, "AUTH_VERIFICATION_TIMEOUT");
   assertEquals(bodyCancelled, true);
+});
+
+
+Deno.test("rollback entrypoint validates explicit runtime identity", () => {
+  const ref = "rollbackprojref12345";
+  const config = resolveProjectRuntimeConfig({
+    IZI_ENVIRONMENT: "staging",
+    IZI_EXPECTED_PROJECT_REF: ref,
+    SUPABASE_URL: "https://" + ref + ".supabase.co",
+    SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: "sb_publishable_rollback_test_only_012345" }),
+    IZI_ALLOWED_ORIGINS: JSON.stringify(["https://dashboard.example"]),
+  });
+  if (!config || config.projectUrl !== "https://" + ref + ".supabase.co") throw new Error("runtime binding failed");
 });

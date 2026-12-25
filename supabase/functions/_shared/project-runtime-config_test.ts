@@ -104,3 +104,10 @@ Deno.test("rejects malformed key maps and wildcard or insecure hosted CORS origi
     IZI_ALLOWED_ORIGINS: JSON.stringify(["http://staging.izi.example"]),
   })) !== null) throw new Error("hosted non-HTTPS origin must fail");
 });
+
+
+Deno.test("opaque null origin is rejected outside explicit local development", () => {
+  if (resolveProjectRuntimeConfig(base({
+    IZI_ALLOWED_ORIGINS: JSON.stringify(["null"]),
+  })) !== null) throw new Error("staging must reject null origin");
+});

@@ -65,3 +65,12 @@ CI exercises:
 - migrations and RLS contract tests against disposable PostgreSQL 17.
 
 Passing CI validates source contracts only. It does not deploy a function, set Supabase environment values, select the EU project as staging, or make the hosted runtime live.
+
+
+## Other runtime consumers and intentional fixed-target helpers
+
+The izi-provider-credentials Edge Function uses the same project-runtime validator as izi-free-ingest; it does not embed a Singapore URL, publishable key or CORS origin. Auth and internal RPC reads remain bounded and time-limited through response-body consumption.
+
+The isolated rollback package includes its own copy of that validator. Both fail-closed entrypoints require the same environment/project/origin settings and use only URL and public key values supplied by the target project's Supabase runtime. The CLI commands in rollback-package/README.md are intentionally pinned to the Singapore production project for an owner-authorized production rollback only; this package must not be used as a staging deployment template.
+
+The Gate 0 evidence and backup scripts intentionally pin the Singapore production project reference and region. They do not accept caller-selected project targets. This is a safety property for production recovery tools, not an application runtime default. Regression tests assert that this identity pin and GET-only behavior remain. The recovery archive is historical evidence and must not be copied into a new runtime deployment.

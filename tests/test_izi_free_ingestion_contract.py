@@ -223,8 +223,12 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("SUPABASE_PUBLISHABLE_KEYS", RUNTIME_CONFIG)
         self.assertIn("IZI_ALLOWED_ORIGINS", RUNTIME_CONFIG)
         self.assertIn('payload.role === "anon"', RUNTIME_CONFIG)
+        credentials = (ROOT / "supabase/functions/izi-provider-credentials/index.ts").read_text(encoding="utf-8")
         self.assertIn("resolveProjectRuntimeConfig", FN)
+        self.assertIn("resolveProjectRuntimeConfig", credentials)
+        self.assertIn("fetchBoundedText", credentials)
         self.assertNotIn("uwbcujjekbxtieockjyd", FN)
+        self.assertNotIn("uwbcujjekbxtieockjyd", credentials)
         self.assertNotIn("sb_publishable_", FN)
         self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", RUNTIME_CONFIG)
 

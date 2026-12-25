@@ -186,6 +186,14 @@ Disposable validation:
 
 Gate 1 approval requires Gate 0 export/recovery evidence and the final source SHA/checksum review. No production migration has been applied.
 
+## Source environment audit — 2026-12-26 WITA
+
+The staged izi-free-ingest and izi-provider-credentials workers now share the same project/environment validator. Both consume the Supabase-provided SUPABASE_URL and publishable-key environment, and require explicit IZI_ENVIRONMENT, IZI_EXPECTED_PROJECT_REF, and exact IZI_ALLOWED_ORIGINS. Neither contains a Singapore endpoint/key literal. The provider-credentials Auth and internal RPC reads now use a bounded timeout through complete response-body consumption.
+
+The isolated rollback package has its own copy of the same runtime validator. Its fail-closed entrypoints derive URL, public key, and allowed origins from the target project's Supabase runtime. The rollback handler now requires a nonempty exact origin allowlist and does not implicitly allow every opaque null origin. CLI rollback commands remain deliberately pinned to Singapore production and are production-only owner-authorized actions, not staging commands.
+
+The Gate 0 Windows evidence/export scripts intentionally retain their fixed Singapore production project reference and region. They are dedicated GET-only recovery helpers and must not accept caller-selected targets; this fixed identity is a safety guard, not an application environment default. The recovery archive remains an immutable historical capture, not active deployable configuration. Regression tests preserve these distinctions.
+
 ## Gate 2 — Edge Functions (reviewed, rollback package prepared)
 
 Exact production source:
