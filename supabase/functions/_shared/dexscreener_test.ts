@@ -1,5 +1,14 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "./dexscreener.ts";
+import {
+  incompleteDexScreenerScreening,
+  isEligibleDexScreenerCandidate,
+  MARKET_FORMULA_VERSION,
+  normalizeDexScreenerPair,
+  rankEligibleDexScreenerCandidates,
+  scoreDexScreenerPair,
+  selectDexScreenerBasePair,
+  summarizeDexScreenerCandidates,
+} from "./dexscreener.ts";
 
 Deno.test("never assigns base-token prices or flow to a quote-token candidate", () => {
   const quoteMatch = {
@@ -200,4 +209,70 @@ Deno.test("exposes the izi_market_v2 score only for an eligible WATCH candidate"
   assertEquals(actual.status, "WATCH");
   assertEquals(actual.score_eligible, true);
   assertEquals(typeof actual.score, "number");
+});
+
+Deno.test("incomplete fallback screening is explicitly unscored and unranked", () => {
+  const actual = incompleteDexScreenerScreening("PAIR_DATA_UNAVAILABLE");
+  assertEquals(actual.status, "INCOMPLETE");
+  assertEquals(actual.score, null);
+  assertEquals(actual.score_eligible, false);
+  assertEquals(actual.evidence_complete, false);
+  assertEquals(actual.formula_version, MARKET_FORMULA_VERSION);
+  assertEquals(MARKET_FORMULA_VERSION, "izi_market_v2");
+});
+
+Deno.test("ranks only contract-valid WATCH candidates and preserves stable order", () => {
+  const candidate = (id: string, screening: Record<string, unknown>) => ({ id, screening });
+  const eligible = (score: number) => ({
+    status: "WATCH",
+    score,
+    score_eligible: true,
+    evidence_complete: true,
+    formula_version: "izi_market_v2",
+  });
+  const source = [
+    candidate("incomplete-first", incompleteDexScreenerScreening("PRICE_MISSING")),
+    candidate("tie-first", eligible(80)),
+    candidate("wrong-version", { ...eligible(99), formula_version: "izi_market_v1" }),
+    candidate("highest", eligible(95)),
+    candidate("tie-second", eligible(80)),
+    candidate("watch-flag-false", { ...eligible(100), score_eligible: false }),
+    candidate("watch-score-out-of-range", eligible(101)),
+    candidate("watch-score-not-finite", eligible(Number.NaN)),
+  ];
+
+  assertEquals(isEligibleDexScreenerCandidate(source[1]), true);
+  assertEquals(isEligibleDexScreenerCandidate(source[0]), false);
+  assertEquals(rankEligibleDexScreenerCandidates(source).map((item) => item.id), [
+    "highest",
+    "tie-first",
+    "tie-second",
+    "incomplete-first",
+    "wrong-version",
+    "watch-flag-false",
+    "watch-score-out-of-range",
+    "watch-score-not-finite",
+  ]);
+});
+
+Deno.test("market summary distinguishes eligible WATCH, incomplete and unranked records", () => {
+  const actual = summarizeDexScreenerCandidates([
+    {
+      screening: {
+        status: "WATCH", score: 72, score_eligible: true,
+        evidence_complete: true, formula_version: "izi_market_v2",
+      },
+    },
+    { screening: incompleteDexScreenerScreening("PAIR_DATA_UNAVAILABLE") },
+    {
+      screening: {
+        status: "WATCH", score: 72, score_eligible: true,
+        evidence_complete: true, formula_version: "izi_market_v1",
+      },
+    },
+  ]);
+  assertEquals(actual.total_candidates, 3);
+  assertEquals(actual.eligible_watch_candidates, 1);
+  assertEquals(actual.incomplete_candidates, 1);
+  assertEquals(actual.unranked_candidates, 1);
 });

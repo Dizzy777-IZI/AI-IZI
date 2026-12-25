@@ -1,6 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { canUseDexPaprikaPriceForCrossCheck, compareDexPaprikaPrice, normalizeDexPaprikaToken } from "../_shared/dexpaprika.ts";
-import { normalizeDexScreenerPair, scoreDexScreenerPair, selectDexScreenerBasePair } from "../_shared/dexscreener.ts";
+import {
+  incompleteDexScreenerScreening,
+  isEligibleDexScreenerCandidate,
+  normalizeDexScreenerPair,
+  rankEligibleDexScreenerCandidates,
+  scoreDexScreenerPair,
+  selectDexScreenerBasePair,
+  summarizeDexScreenerCandidates,
+} from "../_shared/dexscreener.ts";
 import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
 import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
@@ -267,7 +275,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
       candidates: candidates.map((candidate) => ({
         ...candidate,
         contract_security: "NOT_CHECKED",
-        screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_UNAVAILABLE"] },
+        screening: incompleteDexScreenerScreening("PAIR_DATA_UNAVAILABLE"),
         market: null,
       })),
       errors,
@@ -280,7 +288,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
       candidates: candidates.map((candidate) => ({
         ...candidate,
         contract_security: "NOT_CHECKED",
-        screening: { status: "INCOMPLETE", score: 0, reasons: ["PAIR_DATA_SCHEMA_INVALID"] },
+        screening: incompleteDexScreenerScreening("PAIR_DATA_SCHEMA_INVALID"),
         market: null,
       })),
       errors,
@@ -295,7 +303,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
       result.push({
         ...candidate,
         contract_security: "NOT_CHECKED",
-        screening: { status: "INCOMPLETE", score: 0, reasons: ["NO_BASE_TOKEN_PAIR_DATA"] },
+        screening: incompleteDexScreenerScreening("NO_BASE_TOKEN_PAIR_DATA"),
         market: null,
       });
       continue;
@@ -309,8 +317,7 @@ async function discoverCandidates(): Promise<CandidateDiscoveryResult> {
       market,
     });
   }
-  result.sort((a, b) => toNumber(asObject(b.screening)?.score) - toNumber(asObject(a.screening)?.score));
-  return { candidates: result, errors };
+  return { candidates: rankEligibleDexScreenerCandidates(result), errors };
 }
 async function crossCheckWithDexPaprika(candidates: JsonObject[]): Promise<JsonObject[]> {
   const selected = candidates.slice(0, MAX_CROSSCHECK_CANDIDATES);
@@ -580,6 +587,9 @@ async function analyzeCandidate(
       net_raw_token_delta_in_recent_sample: recentNetDelta.toString(),
       historical_transactions_returned: historical.returned,
       recent_transactions_returned: recent.returned,
+      historical_window_has_more: historical.hasMore,
+      recent_window_has_more: recent.hasMore,
+      analysis_completeness_scope: "bounded_sample_only_not_lifetime_history",
       historical_unusable_transaction_metadata_count: historical.unusableMetadata,
       recent_unusable_transaction_metadata_count: recent.unusableMetadata,
       historical_analysis_completeness: historical.unusableMetadata === 0 ? "complete_sample" : "partial_sample",
@@ -601,7 +611,7 @@ async function analyzeCandidate(
         : null,
       evidence_signatures: recent.transactions.slice(0, 10).map(signature).filter(Boolean),
       candidate_tags: candidateTags,
-      analysis_policy: "IZI-derived heuristics; balance changes can include transfers and are not proof of buys, swaps, or profit",
+      analysis_policy: "IZI heuristics only; positive balance changes may be transfers, not verified buys or swaps, Smart Money, coordinated activity, or profit",
     });
   }
 
@@ -629,11 +639,11 @@ async function analyzeCandidate(
     distinct_owners_in_largest_account_sample: owners.length,
     holder_wallets_profiled: walletRows.length,
     same_slot_entry_clusters: clusters,
-    label_policy: "IZI-derived indicators only; not GMGN labels",
+    label_policy: "IZI-derived candidates only; not GMGN Smart Money/KOL/Sniper/Insider/Bundled labels or proof of buys, swaps, coordination, or profit",
     caveats: [
       "Largest-account endpoint is a sample, not a complete holder census",
       "Early-entry uses the oldest bounded history window; repeat-inflow analysis uses a separate newest-first bounded window",
-      "Each wallet window is capped at 50 transactions and neither window is a complete lifetime record",
+      "Each wallet window is capped at 50 transactions; completeness means metadata quality within that bounded sample, not complete lifetime history",
       "Positive and negative token-balance changes can be transfers and do not prove swaps or buys",
       "Same-slot entries are a coordination candidate, not proof of bundling",
     ],
@@ -715,9 +725,11 @@ Deno.serve(async (req: Request) => {
 
   const results: JsonObject[] = [];
   let candidates: JsonObject[] = [];
+  let marketScreeningSummary = summarizeDexScreenerCandidates(candidates);
   try {
     const discovery = await discoverCandidates();
     candidates = discovery.candidates;
+    marketScreeningSummary = summarizeDexScreenerCandidates(candidates);
     const stored = await insertSnapshots(
       ownerId, runId, "dexscreener", "market_candidates", candidates, observedAt,
     );
@@ -741,6 +753,7 @@ Deno.serve(async (req: Request) => {
       ok: dexDiscoveryErrors.length === 0,
       status: dexDiscoveryErrors.length > 0 ? "partial" : "succeeded",
       rows: stored,
+      screening_summary: marketScreeningSummary,
       errors: dexDiscoveryErrors,
     });
     results.push({
@@ -761,6 +774,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const crossCheckCandidates = candidates
+    .filter(isEligibleDexScreenerCandidate)
     .filter((candidate) => String(candidate.token_address ?? "").length > 20)
     .slice(0, MAX_CROSSCHECK_CANDIDATES);
   if (crossCheckCandidates.length === 0) {
@@ -768,10 +782,10 @@ Deno.serve(async (req: Request) => {
       dataset: "market_validation",
       provider: "dexpaprika",
       ok: true,
-      status: "skipped_no_candidates",
+      status: "skipped_no_eligible_watch_candidates",
       attempted: 0,
       rows: 0,
-      note: "No valid market candidate address was available; DexPaprika and GeckoTerminal were not called.",
+      note: "No fully eligible WATCH candidate was available; DexPaprika and GeckoTerminal were not called.",
     });
   } else try {
     const validations = await crossCheckWithDexPaprika(crossCheckCandidates);
@@ -836,7 +850,7 @@ Deno.serve(async (req: Request) => {
     });
   } else if (candidates.length > 0) {
     const eligible = candidates
-      .filter((candidate) => asObject(candidate.screening)?.status === "WATCH")
+      .filter(isEligibleDexScreenerCandidate)
       .slice(0, 2);
     if (eligible.length === 0) {
       results.push({ dataset: "wallet_analysis", provider: "helius", ok: true, status: "no_eligible_watch_candidates" });
@@ -906,6 +920,7 @@ Deno.serve(async (req: Request) => {
         schedule: "30m",
         wallet_layer: heliusKey ? "enabled" : "waiting_for_free_helius_key",
         candidates_found: candidates.length,
+        market_screening_summary: marketScreeningSummary,
         successes,
         failures,
         datasets: results,
@@ -922,6 +937,7 @@ Deno.serve(async (req: Request) => {
     data_mode: heliusKey ? "dexscreener_plus_dexpaprika_plus_geckoterminal_plus_helius" : "dexscreener_plus_dexpaprika_plus_geckoterminal",
     label_mode: "izi_derived_not_gmgn",
     candidates_found: candidates.length,
+    market_screening_summary: marketScreeningSummary,
     datasets: results,
   }, status === "failed" ? 502 : 200, origin);
 });

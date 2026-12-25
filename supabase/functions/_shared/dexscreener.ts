@@ -6,6 +6,72 @@ function asObject(value: unknown): JsonObject {
     : {};
 }
 
+export const MARKET_FORMULA_VERSION = "izi_market_v2";
+const MARKET_SCREENING_INTERPRETATION =
+  "Market-data screening only; not a buy/sell signal or contract safety verdict.";
+
+export function incompleteDexScreenerScreening(reason: string): JsonObject {
+  return {
+    status: "INCOMPLETE",
+    score: null,
+    score_eligible: false,
+    reasons: [reason],
+    evidence_complete: false,
+    formula_version: MARKET_FORMULA_VERSION,
+    interpretation: MARKET_SCREENING_INTERPRETATION,
+  };
+}
+
+export function isEligibleDexScreenerScreening(value: unknown): boolean {
+  const screening = asObject(value);
+  const score = screening.score;
+  return screening.status === "WATCH" &&
+    screening.score_eligible === true &&
+    screening.evidence_complete === true &&
+    screening.formula_version === MARKET_FORMULA_VERSION &&
+    typeof score === "number" && Number.isFinite(score) &&
+    score >= 0 && score <= 100;
+}
+
+export function isEligibleDexScreenerCandidate(value: unknown): boolean {
+  return isEligibleDexScreenerScreening(asObject(value).screening);
+}
+
+// Eligible WATCH candidates rank by descending numeric score. All other
+// candidates remain after the ranked group in their original discovery order.
+export function rankEligibleDexScreenerCandidates(candidates: JsonObject[]): JsonObject[] {
+  return candidates.map((candidate, index) => ({ candidate, index }))
+    .sort((left, right) => {
+      const leftEligible = isEligibleDexScreenerCandidate(left.candidate);
+      const rightEligible = isEligibleDexScreenerCandidate(right.candidate);
+      if (leftEligible !== rightEligible) return leftEligible ? -1 : 1;
+      if (!leftEligible) return left.index - right.index;
+      const leftScore = asObject(left.candidate.screening).score as number;
+      const rightScore = asObject(right.candidate.screening).score as number;
+      return rightScore - leftScore || left.index - right.index;
+    })
+    .map(({ candidate }) => candidate);
+}
+
+export function summarizeDexScreenerCandidates(candidates: JsonObject[]): JsonObject {
+  let eligibleWatchCandidates = 0;
+  let incompleteCandidates = 0;
+  let unrankedCandidates = 0;
+  for (const candidate of candidates) {
+    if (isEligibleDexScreenerCandidate(candidate)) eligibleWatchCandidates += 1;
+    else if (asObject(candidate.screening).status === "INCOMPLETE") incompleteCandidates += 1;
+    else unrankedCandidates += 1;
+  }
+  return {
+    formula_version: MARKET_FORMULA_VERSION,
+    total_candidates: candidates.length,
+    eligible_watch_candidates: eligibleWatchCandidates,
+    incomplete_candidates: incompleteCandidates,
+    unranked_candidates: unrankedCandidates,
+    ranking_policy: "Only WATCH records with score_eligible=true, evidence_complete=true, formula_version=izi_market_v2 and a finite score from 0 to 100 are ranked.",
+  };
+}
+
 function numberOrNull(value: unknown): number | null {
   if (typeof value !== "number" && typeof value !== "string") return null;
   if (typeof value === "string" && value.trim() === "") return null;
@@ -137,7 +203,7 @@ export function scoreDexScreenerPair(pairValue: unknown): JsonObject {
     status: passesThresholds ? "WATCH" : "INCOMPLETE",
     reasons,
     evidence_complete: evidenceComplete,
-    formula_version: "izi_market_v2",
-    interpretation: "Market-data screening only; not a buy/sell signal or contract safety verdict.",
+    formula_version: MARKET_FORMULA_VERSION,
+    interpretation: MARKET_SCREENING_INTERPRETATION,
   };
 }
