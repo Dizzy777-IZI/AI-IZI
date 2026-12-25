@@ -270,11 +270,30 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - Exact-head CI passed 4/4: repository run [51713478452](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713478452) and Windows smoke run [51713478454](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51713478454).
 - No live ingestion, Supabase production mutation, migration, deployment or trading occurred.
 
-## 16. Remote engineering checkpoint — 2026-12-25 WITA
+## 16. Remote engineering checkpoint — implementation head 97a7f325 — 2026-12-25 WITA
 
-- Current implementation head: `97a7f325594162642029da53c97ef39e264ef6d8` on `chore/runtime-source-reconcile-v13`; base remains `feat/supabase-paper-ledgers`.
+- At this checkpoint, implementation head was `97a7f325594162642029da53c97ef39e264ef6d8` on `chore/runtime-source-reconcile-v13`; base remained `feat/supabase-paper-ledgers`.
 - PR #8 remains Open / Draft / Unmerged. Exact-head CI passed 4/4 in repository run `51713478452` and Windows smoke run `51713478454`.
 - Re-fetched and verified the current implementation/test files from GitHub after pushing the commits. The changes are staged source only; no function deployment or production migration was run.
 - Read-only Supabase recheck: project `uwbcujjekbxtieockjyd` is `ACTIVE_HEALTHY`, Singapore `ap-southeast-1`, PostgreSQL `17.12.0.009`, Free tier. The 13 public application tables returned by the connector all had RLS enabled and zero rows at the time of this read-only check.
 - Local Windows PowerShell/BitLocker, Management API backup evidence, private database export and PostgreSQL 17 restore remain separate Gate 0 dependencies; none is proven by GitHub CI or these remote source changes.
 - No production DDL, DML, Auth/RLS/grant/config/secret change, deployment, scheduler activation, live ingestion, wallet signing or trade occurred.
+
+
+## 17. Internal RPC/Auth response-body timeout hardening — 2026-12-25 WITA
+
+- Found that the previous worker `fetchWithTimeout` cleared its AbortController timer immediately after response headers arrived. The subsequent bounded body reads in `rpcService` and `resolveSessionOwner` therefore were not covered by the advertised request timeout.
+- Added shared `fetchBoundedText`: one AbortController timeout remains active across request headers and successful response-body consumption; responses are byte-bounded; non-success and 204 bodies are cancelled without parsing or retaining untrusted details; aborts are reduced to `UPSTREAM_TIMEOUT`.
+- Switched the internal Supabase RPC and Auth user lookup callsites to the new helper with 65,536-byte and 32,768-byte limits respectively. REST write/delete/update calls that request `return=minimal` do not read bodies and remain unchanged.
+- Added deterministic regression tests for successful bounded reads, cancellation of non-success bodies, a stalled response body that must abort, and invalid timeout rejection before network invocation.
+- Implementation commit: `55411c66ab559450ec13768dbddee2a23a7d586f` (`fix(izi): keep internal response body reads timed`).
+- Exact-head CI passed 4/4: repository run [51714057829](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51714057829) and Windows smoke run [51714057779](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51714057779).
+- No production deployment, migration, database write, Auth/RLS/grant change, scheduler activation, live ingestion or trading occurred.
+
+## 18. Current remote engineering checkpoint — 2026-12-25 WITA
+
+- Current source head: `55411c66ab559450ec13768dbddee2a23a7d586f` on `chore/runtime-source-reconcile-v13`; base is `feat/supabase-paper-ledgers`.
+- PR #8 remains Open / Draft / Unmerged. All four exact-head CI jobs passed: `python-tests`, `deno-edge-function-check`, `windows-gmgn-encryption`, and `windows-powershell-smoke`. Evidence: repository run `51714057829`; Windows smoke run `51714057779`.
+- Implementation commits `c79e3b67`, `6b32d332`, `97a7f325`, and `55411c66` are on the branch with regression tests and have been re-fetched from GitHub.
+- Source remains staged only. No Supabase Edge Function was deployed; no production schema, data, Auth, RLS, grants, PostgREST configuration, project secret, scheduler or trading state was changed.
+- Gate 0 remains NOT CLOSED. Owner-Windows preflight/BitLocker, actual Management API backup/PostgREST evidence, private encrypted database export, SHA-256 backup manifest and PostgreSQL 17 disposable restore remain unverified and are not satisfied by CI.
