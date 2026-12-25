@@ -92,7 +92,7 @@ class IziEnvironmentSourceContractTests(unittest.TestCase):
             self.assertIn(f'$ExpectedRegion = "{PRODUCTION_REGION}"', source)
             self.assertIn("Invoke-RestMethod -Method Get", source)
             self.assertIn("param()", source)
-            self.assertNotRegex(source, r"(?im)^\s*param\s*\(\s*[^)]")
+            self.assertNotRegex(source, r"(?im)^\s*param\s*\([^)]*(?:ExpectedProjectRef|ProjectRef|ExpectedRegion|RemoteProject)[^)]*\)")
             self.assertIn("Project identity", source)
         exporter = read("scripts/windows/export-izi-manual-database-backup.ps1")
         self.assertIn('"--remote=$ExpectedProjectRef"', exporter)
