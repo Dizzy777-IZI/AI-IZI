@@ -22,6 +22,14 @@ export function safeSolanaSlot(value: unknown): number | null {
   return positiveSafeInteger(value);
 }
 
+// SPL mint decimals are an unsigned 8-bit field. Preserve a legitimate zero,
+// but never turn missing, malformed, fractional, or out-of-range values into 0.
+export function safeTokenDecimals(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 255
+    ? value
+    : null;
+}
+
 // null means the provider omitted or malformed the cursor field; callers must fail closed.
 export function hasMoreHeliusWalletHistory(paginationToken: unknown): boolean | null {
   if (paginationToken === null) return false;

@@ -276,6 +276,9 @@ class IziFreeIngestionContractTests(unittest.TestCase):
         self.assertIn("skipped_no_eligible_watch_candidates", FN)
 
     def test_wallet_snapshots_expose_bounded_window_scope_and_heuristic_limits(self):
+        helius = (ROOT / "supabase/functions/_shared/helius.ts").read_text(encoding="utf-8")
+        self.assertIn("safeTokenDecimals(supplyValue.decimals)", FN)
+        self.assertIn("export function safeTokenDecimals", helius)
         for field in (
             "candidate_tags",
             "analysis_completeness",

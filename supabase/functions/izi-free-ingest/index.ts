@@ -11,7 +11,7 @@ import {
 } from "../_shared/dexscreener.ts";
 import { fetchBoundedText, readBoundedText } from "../_shared/bounded-response.ts";
 import { isProjectIziOwnerUser } from "../_shared/owner-session.ts";
-import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
+import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeTokenDecimals, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "../_shared/helius.ts";
 import { requestHeliusJsonRpc } from "../_shared/helius-http.ts";
 import { compareGeckoTerminalPrice } from "../_shared/geckoterminal.ts";
 import { normalizeGeckoFallback } from "../_shared/geckoterminal-fallback.ts";
@@ -507,7 +507,7 @@ async function analyzeCandidate(
   const supplyResult = await heliusRpcArray(apiKey, "getTokenSupply", [mint, { commitment: "finalized" }]);
   const supplyValue = asObject(supplyResult.value) ?? {};
   const supplyRaw = rawAmount(supplyValue.amount);
-  const decimals = toNumber(supplyValue.decimals);
+  const decimals = safeTokenDecimals(supplyValue.decimals);
 
   const holderRows: JsonObject[] = owners.slice(0, 10).map((holder, index) => {
     const amount = rawAmount(holder.raw_amount);

@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
+import { aggregateLargestOwners, hasMoreHeliusWalletHistory, rawAmount, safeSolanaSlot, safeTokenDecimals, safeUnixTimestampSeconds, transactionTokenDelta, walletSampleCandidateTags } from "./helius.ts";
 
 function parsedAccount(owner: string, amount: string) {
   return { data: { parsed: { info: { owner, tokenAmount: { amount } } } } };
@@ -130,4 +130,14 @@ Deno.test("validates Helius wallet history pagination cursors before deciding wh
   assertEquals(hasMoreHeliusWalletHistory(""), null);
   assertEquals(hasMoreHeliusWalletHistory(undefined), null);
   assertEquals(hasMoreHeliusWalletHistory(123), null);
+});
+
+
+Deno.test("preserves valid SPL mint decimals and leaves missing or malformed decimals null", () => {
+  assertEquals(safeTokenDecimals(0), 0);
+  assertEquals(safeTokenDecimals(9), 9);
+  assertEquals(safeTokenDecimals(255), 255);
+  for (const value of [null, undefined, "9", "", true, -1, 256, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    assertEquals(safeTokenDecimals(value), null);
+  }
 });
