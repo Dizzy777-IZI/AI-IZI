@@ -18,8 +18,13 @@ type Mode =
   | "configure_malformed"
   | "key_status_empty"
   | "key_status_failed"
+  | "vault_get_oversized"
+  | "vault_get_malformed"
+  | "vault_get_body_timeout"
   | "disconnect_storage_rejected"
   | "persistence_rejected"
+  | "persistence_oversized"
+  | "persistence_body_timeout"
   | "upstream_timeout"
   | "upstream_malformed";
 
@@ -60,6 +65,15 @@ function assertNoSensitiveText(text: string) {
   assertEquals(text.includes(SUBMITTED_GMGN_API_KEY), false);
   assertEquals(text.includes("sensitive database diagnostic"), false);
   assertEquals(text.includes("sensitive provider diagnostic"), false);
+  assertEquals(text.includes("mock response body timeout"), false);
+}
+
+function abortingResponseBody(): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    pull() {
+      throw new DOMException("mock response body timeout", "AbortError");
+    },
+  });
 }
 
 Deno.test({
@@ -126,6 +140,21 @@ Deno.test({
         if (mode === "key_status_empty") {
           return new Response("null", { status: 200, headers: { "Content-Type": "application/json" } });
         }
+        if (mode === "vault_get_oversized") {
+          return new Response("x".repeat(65_537), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (mode === "vault_get_malformed") {
+          return new Response("{ malformed Vault RPC JSON", {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (mode === "vault_get_body_timeout") {
+          return new Response(abortingResponseBody(), { status: 200 });
+        }
         return new Response(JSON.stringify(GMGN_API_KEY), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -187,6 +216,12 @@ Deno.test({
       if (kind === "postgrest") {
         if (mode === "persistence_rejected") {
           return new Response("sensitive database diagnostic must not escape", { status: 403 });
+        }
+        if (mode === "persistence_oversized") {
+          return new Response("x".repeat(4_097), { status: 201 });
+        }
+        if (mode === "persistence_body_timeout") {
+          return new Response(abortingResponseBody(), { status: 201 });
         }
         return new Response(null, { status: 201 });
       }
@@ -337,6 +372,37 @@ Deno.test({
       assertStringIncludes(failedKeyStatusBody, "GMGN_KEY_STATUS_FAILED");
       assertNoSensitiveText(failedKeyStatusBody);
 
+      // Vault RPC bodies are bounded, parsed strictly, and kept under the timeout.
+      mode = "vault_get_oversized";
+      calls.length = 0;
+      const oversizedVault = await handleGmgnReadonlyRequest(makeRequest({ action: "key_status" }));
+      assertEquals(oversizedVault.status, 502);
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get"]);
+      const oversizedVaultBody = await oversizedVault.text();
+      assertStringIncludes(oversizedVaultBody, "GMGN_KEY_STATUS_FAILED");
+      assertStringIncludes(oversizedVaultBody, "GMGN_VAULT_RESPONSE_TOO_LARGE");
+      assertNoSensitiveText(oversizedVaultBody);
+
+      mode = "vault_get_malformed";
+      calls.length = 0;
+      const malformedVault = await handleGmgnReadonlyRequest(makeRequest({ action: "key_status" }));
+      assertEquals(malformedVault.status, 502);
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get"]);
+      const malformedVaultBody = await malformedVault.text();
+      assertStringIncludes(malformedVaultBody, "GMGN_KEY_STATUS_FAILED");
+      assertStringIncludes(malformedVaultBody, "GMGN_VAULT_RESPONSE_INVALID");
+      assertNoSensitiveText(malformedVaultBody);
+
+      mode = "vault_get_body_timeout";
+      calls.length = 0;
+      const timedOutVaultBody = await handleGmgnReadonlyRequest(makeRequest({ action: "key_status" }));
+      assertEquals(timedOutVaultBody.status, 502);
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get"]);
+      const timedOutVaultText = await timedOutVaultBody.text();
+      assertStringIncludes(timedOutVaultText, "GMGN_KEY_STATUS_FAILED");
+      assertStringIncludes(timedOutVaultText, "UPSTREAM_TIMEOUT");
+      assertNoSensitiveText(timedOutVaultText);
+
       // disconnect_key calls only the owner-scoped delete RPC.
       mode = "success";
       calls.length = 0;
@@ -363,6 +429,25 @@ Deno.test({
       const persistenceFailureBody = await persistenceFailed.text();
       assertStringIncludes(persistenceFailureBody, "SUPABASE_INSERT_FAILED_403");
       assertNoSensitiveText(persistenceFailureBody);
+
+      // PostgREST return=minimal response bodies remain bounded and timeout-protected.
+      mode = "persistence_oversized";
+      calls.length = 0;
+      const oversizedPersistence = await handleGmgnReadonlyRequest(makeRequest());
+      assertEquals(oversizedPersistence.status, 502);
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get", "provider", "postgrest"]);
+      const oversizedPersistenceBody = await oversizedPersistence.text();
+      assertStringIncludes(oversizedPersistenceBody, "SUPABASE_INSERT_RESPONSE_TOO_LARGE");
+      assertNoSensitiveText(oversizedPersistenceBody);
+
+      mode = "persistence_body_timeout";
+      calls.length = 0;
+      const timedOutPersistence = await handleGmgnReadonlyRequest(makeRequest());
+      assertEquals(timedOutPersistence.status, 502);
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get", "provider", "postgrest"]);
+      const timedOutPersistenceBody = await timedOutPersistence.text();
+      assertStringIncludes(timedOutPersistenceBody, "UPSTREAM_TIMEOUT");
+      assertNoSensitiveText(timedOutPersistenceBody);
 
       // Malformed market response and timeout fail closed at the same request-handler boundary.
       mode = "upstream_malformed";
