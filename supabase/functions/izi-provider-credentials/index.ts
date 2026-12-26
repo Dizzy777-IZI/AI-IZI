@@ -99,7 +99,7 @@ async function rpc(
   try { return JSON.parse(text); } catch { throw new Error("VAULT_RESPONSE_INVALID"); }
 }
 
-Deno.serve(async (req: Request) => {
+export async function handleIziProviderCredentialsRequest(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (!PROJECT_RUNTIME_CONFIG) return json({ ok: false, code: "SERVER_CONFIGURATION_UNAVAILABLE" }, 503, origin);
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ ok: false, code: "ORIGIN_NOT_ALLOWED" }, 403, origin);
@@ -166,4 +166,6 @@ Deno.serve(async (req: Request) => {
   }
 
   return json({ ok: false, code: "ACTION_NOT_ALLOWED" }, 400, origin);
-});
+}
+
+if (import.meta.main) Deno.serve(handleIziProviderCredentialsRequest);
