@@ -2,7 +2,9 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { handleGmgnReadonlyRequest } from "./index.ts";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
+const SECOND_USER_ID = "22222222-2222-4222-8222-222222222222";
 const USER_JWT = "test-user.header.signature";
+const SECOND_USER_JWT = "second-test-user.header.signature";
 const PUBLISHABLE_KEY = "sb_publishable_integration_test";
 const SERVICE_ROLE_KEY = "test-only-service-role-secret";
 const GMGN_API_KEY = "test-only-gmgn-readonly-key";
@@ -10,8 +12,15 @@ const SUBMITTED_GMGN_API_KEY = "submitted-test-gmgn-readonly-key";
 
 type Mode =
   | "auth_rejected"
+  | "auth_forbidden"
+  | "auth_rate_limited"
+  | "auth_malformed"
+  | "auth_oversized"
+  | "auth_timeout"
   | "vault_rejected"
   | "provider_rejected"
+  | "provider_http_status"
+  | "upstream_oversized"
   | "success"
   | "configure_storage_rejected"
   | "configure_timeout"
@@ -38,17 +47,20 @@ interface OutboundCall {
   body: string | null;
 }
 
-function makeRequest(payload: Record<string, unknown> = {
-  action: "token_info",
-  params: {
-    chain: "sol",
-    address: "So11111111111111111111111111111111111111112",
+function makeRequest(
+  payload: Record<string, unknown> = {
+    action: "token_info",
+    params: {
+      chain: "sol",
+      address: "So11111111111111111111111111111111111111112",
+    },
   },
-}): Request {
+  authorization = "Bearer " + USER_JWT,
+): Request {
   return new Request("http://127.0.0.1/functions/v1/gmgn-readonly", {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + USER_JWT,
+      Authorization: authorization,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
@@ -95,6 +107,9 @@ Deno.test({
     const originalFetch = globalThis.fetch;
     const calls: OutboundCall[] = [];
     let mode: Mode = "success";
+    let authUserId = USER_ID;
+    let providerHttpStatus = 429;
+    let providerErrorBodyCancelled = false;
 
     Deno.env.set("SUPABASE_URL", "https://projectref.supabase.co");
     Deno.env.set("SUPABASE_PUBLISHABLE_KEYS", JSON.stringify({ default: PUBLISHABLE_KEY }));
@@ -123,8 +138,13 @@ Deno.test({
         if (mode === "auth_rejected") {
           return new Response('{"message":"invalid session"}', { status: 401 });
         }
+        if (mode === "auth_forbidden") return new Response("sensitive Auth diagnostic", { status: 403 });
+        if (mode === "auth_rate_limited") return new Response("sensitive Auth diagnostic", { status: 429 });
+        if (mode === "auth_malformed") return new Response("{ malformed Auth JSON", { status: 200 });
+        if (mode === "auth_oversized") return new Response("x".repeat(32_769), { status: 200 });
+        if (mode === "auth_timeout") throw new DOMException("mock Auth timeout", "AbortError");
         return new Response(JSON.stringify({
-          id: USER_ID,
+          id: authUserId,
           app_metadata: {},
           user_metadata: {},
         }), {
@@ -179,6 +199,24 @@ Deno.test({
         if (mode === "provider_rejected") {
           return new Response("sensitive provider diagnostic must not escape", { status: 429 });
         }
+        if (mode === "provider_http_status") {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("sensitive provider diagnostic must not escape"));
+              controller.close();
+            },
+            cancel() {
+              providerErrorBodyCancelled = true;
+            },
+          });
+          return new Response(body, { status: providerHttpStatus });
+        }
+        if (mode === "upstream_oversized" && url.pathname === "/v1/token/info") {
+          return new Response("x".repeat(2_000_001), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         if (mode === "configure_timeout" && url.pathname === "/v1/user/info") {
           throw new DOMException("mock provider timeout", "AbortError");
         }
@@ -230,12 +268,27 @@ Deno.test({
     };
 
     try {
-      // Existing authentication and request-order integration coverage.
-      mode = "auth_rejected";
-      calls.length = 0;
-      const authRejected = await handleGmgnReadonlyRequest(makeRequest());
-      assertEquals(authRejected.status, 401);
-      assertEquals(calls.map((call) => call.kind), ["auth"]);
+      // Auth API HTTP failures, malformed/oversized responses and transport timeout
+      // must all stop at the request-handler boundary before Vault/provider access.
+      for (const [authMode, expectedStatus] of [
+        ["auth_rejected", 401],
+        ["auth_forbidden", 401],
+        ["auth_rate_limited", 401],
+        ["auth_malformed", 401],
+        ["auth_oversized", 401],
+        ["auth_timeout", 401],
+      ] as const) {
+        mode = authMode;
+        calls.length = 0;
+        const authFailure = await handleGmgnReadonlyRequest(makeRequest());
+        assertEquals(authFailure.status, expectedStatus, authMode);
+        assertEquals(calls.map((call) => call.kind), ["auth"], authMode);
+        const authFailureBody = await authFailure.text();
+        assertNoSensitiveText(authFailureBody);
+      }
+
+      mode = "success";
+      authUserId = USER_ID;
 
       mode = "vault_rejected";
       calls.length = 0;
@@ -246,12 +299,24 @@ Deno.test({
       assertEquals(calls[1].headers.get("authorization"), "Bearer " + SERVICE_ROLE_KEY);
       assertNoSensitiveText(await vaultRejected.text());
 
-      mode = "provider_rejected";
-      calls.length = 0;
-      const providerRejected = await handleGmgnReadonlyRequest(makeRequest());
-      assertEquals(providerRejected.status, 429);
-      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get", "provider"]);
-      assertNoSensitiveText(await providerRejected.text());
+      // Every documented GMGN HTTP rejection stops before persistence and cancels
+      // the untrusted provider response body without reflecting its diagnostics.
+      for (const status of [401, 402, 403, 429]) {
+        mode = "provider_http_status";
+        providerHttpStatus = status;
+        providerErrorBodyCancelled = false;
+        calls.length = 0;
+        const providerFailure = await handleGmgnReadonlyRequest(makeRequest());
+        assertEquals(providerFailure.status, status);
+        const providerFailureBody = await providerFailure.text();
+        assertStringIncludes(providerFailureBody, "GMGN_HTTP_" + status);
+        assertNoSensitiveText(providerFailureBody);
+        assertEquals(providerErrorBodyCancelled, true);
+        assertEquals(calls.map((call) => call.kind), ["auth", "vault_get", "provider"]);
+        assertEquals(calls[2].headers.get("x-apikey"), GMGN_API_KEY);
+        assertEquals(calls[2].headers.has("authorization"), false);
+        assertEquals(calls[2].headers.get("apikey"), null);
+      }
 
       mode = "success";
       calls.length = 0;
@@ -264,6 +329,8 @@ Deno.test({
       assertEquals(authCall.url.href, "https://projectref.supabase.co/auth/v1/user");
       assertEquals(authCall.headers.get("apikey"), PUBLISHABLE_KEY);
       assertEquals(authCall.headers.get("authorization"), "Bearer " + USER_JWT);
+      assertEquals(authCall.headers.get("apikey") === SERVICE_ROLE_KEY, false);
+      assertEquals(authCall.headers.get("authorization") === "Bearer " + SERVICE_ROLE_KEY, false);
 
       const vaultCall = calls[1];
       assertEquals(vaultCall.method, "POST");
@@ -275,11 +342,15 @@ Deno.test({
       assertEquals(providerCall.method, "GET");
       assertStringIncludes(providerCall.url.pathname, "/v1/token/info");
       assertEquals(providerCall.headers.get("x-apikey"), GMGN_API_KEY);
+      assertEquals(providerCall.headers.has("authorization"), false);
+      assertEquals(providerCall.headers.get("apikey"), null);
+      assertEquals(providerCall.headers.get("x-apikey") === SERVICE_ROLE_KEY, false);
 
       const postgrestCall = calls[3];
       assertEquals(postgrestCall.method, "POST");
       assertEquals(postgrestCall.headers.get("apikey"), PUBLISHABLE_KEY);
       assertEquals(postgrestCall.headers.get("authorization"), "Bearer " + USER_JWT);
+      assertEquals(postgrestCall.headers.get("apikey") === SERVICE_ROLE_KEY, false);
       assertEquals(postgrestCall.headers.get("authorization") === "Bearer " + SERVICE_ROLE_KEY, false);
       assertEquals(postgrestCall.headers.get("prefer"), "resolution=ignore-duplicates,return=minimal");
 
@@ -292,6 +363,34 @@ Deno.test({
       assertEquals(successResult.ok, true);
       assertEquals(successResult.persisted_rows, 1);
       assertEquals(successResult.persistence, "completed_or_not_applicable");
+      assertNoSensitiveText(JSON.stringify(successResult));
+
+      // The request body cannot select another owner's scope. Auth API identity
+      // determines both the Vault owner parameter and the PostgREST row owner.
+      authUserId = SECOND_USER_ID;
+      calls.length = 0;
+      const forgedOwnerRequest = makeRequest({
+        action: "token_info",
+        owner_id: USER_ID,
+        params: {
+          chain: "sol",
+          address: "So11111111111111111111111111111111111111112",
+        },
+      }, "Bearer " + SECOND_USER_JWT);
+      const secondOwnerSuccess = await handleGmgnReadonlyRequest(forgedOwnerRequest);
+      assertEquals(secondOwnerSuccess.status, 200);
+      const secondAuthCall = calls.find((call) => call.kind === "auth");
+      assertEquals(secondAuthCall?.headers.get("authorization"), "Bearer " + SECOND_USER_JWT);
+      const secondVaultCall = calls.find((call) => call.kind === "vault_get");
+      assertEquals(JSON.parse(secondVaultCall?.body ?? "{}").p_owner_id, SECOND_USER_ID);
+      const secondPostgrestCall = calls.find((call) => call.kind === "postgrest");
+      assertEquals(secondPostgrestCall?.headers.get("authorization"), "Bearer " + SECOND_USER_JWT);
+      const secondPersistedRows = JSON.parse(secondPostgrestCall?.body ?? "[]") as Array<Record<string, unknown>>;
+      assertEquals(secondPersistedRows.length, 1);
+      assertEquals(secondPersistedRows[0].owner_id, SECOND_USER_ID);
+      assertEquals(secondPersistedRows[0].owner_id === USER_ID, false);
+      assertNoSensitiveText(await secondOwnerSuccess.clone().text());
+      authUserId = USER_ID;
 
       // configure_key: verified upstream key is stored with the Auth-derived owner.
       mode = "success";
@@ -448,6 +547,14 @@ Deno.test({
       const timedOutPersistenceBody = await timedOutPersistence.text();
       assertStringIncludes(timedOutPersistenceBody, "UPSTREAM_TIMEOUT");
       assertNoSensitiveText(timedOutPersistenceBody);
+
+      // GMGN success with a body above the 2 MB response budget must not persist.
+      mode = "upstream_oversized";
+      calls.length = 0;
+      const upstreamOversized = await handleGmgnReadonlyRequest(makeRequest());
+      assertEquals(upstreamOversized.status, 502);
+      assertStringIncludes(await upstreamOversized.text(), "GMGN_RESPONSE_TOO_LARGE");
+      assertEquals(calls.map((call) => call.kind), ["auth", "vault_get", "provider"]);
 
       // Malformed market response and timeout fail closed at the same request-handler boundary.
       mode = "upstream_malformed";
