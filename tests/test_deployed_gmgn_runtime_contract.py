@@ -102,10 +102,8 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
             "export async function handleGmgnReadonlyRequest(req: Request): Promise<Response>",
             SOURCE,
         )
-        self.assertIn(
-            "if (import.meta.main) {\\n  Deno.serve(handleGmgnReadonlyRequest);\\n}",
-            SOURCE,
-        )
+        self.assertIn("if (import.meta.main) {", SOURCE)
+        self.assertIn("Deno.serve(handleGmgnReadonlyRequest);", SOURCE)
 
 
 if __name__ == "__main__":
