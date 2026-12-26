@@ -436,3 +436,27 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
 - Assertions verify Auth-derived `owner_id`, server-side service-role use only for Vault RPCs, user JWT for RLS-scoped PostgREST, provider verification before key storage, no key material in handler responses, sanitized upstream/database errors, and that failed provider responses do not proceed to persistence.
 - Exact-head CI for `c5aceb7042513e753b38ffd0c52ed0259324fae0`: repository run [51874101453](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874101453) completed `python-tests`, `deno-edge-function-check`, and `windows-gmgn-encryption` — all Success. Windows smoke run [51874101433](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874101433) completed `windows-powershell-smoke` — Success. The new Deno handler integration test reported 1 passed, 0 failed.
 - Verification boundary: this is offline handler-level test and CI evidence, not hosted Supabase Edge Runtime verification. No Supabase Production database, Auth, RLS, Vault, secrets, migrations, Edge deployment, scheduler, ingestion, wallet signing, or trading state was changed. Gate 0 remains NOT CLOSED; Scheduler remains NO-GO; Phase 2 remains NOT AUTHORIZED.
+
+
+## 27. Legacy GMGN key lifecycle and failure-path handler integration coverage — 2026-12-26 WITA
+
+- Implementation commit: `c5aceb7042513e753b38ffd0c52ed0259324fae0`; branch: `chore/runtime-source-reconcile-v13`.
+- Expanded `supabase/functions/gmgn-readonly/index_test.ts` to exercise the exported request handler used by `Deno.serve`, still using deterministic mocked fetch and no network permission.
+- Added handler-level coverage for:
+  1. `configure_key`: valid key verification followed by owner-scoped Vault set; invalid key format rejected before provider/Vault operations; Vault storage rejection without exposing provider/database details.
+  2. `key_status`: configured and not-configured outcomes; Vault read failure; API key value is never included in the response.
+  3. `disconnect_key`: owner-scoped Vault delete success and failure.
+  4. Persistence failure after provider success: PostgREST rejection returns failure rather than reporting the record saved.
+  5. Provider abort/timeout paths for both key verification and normal token requests.
+  6. Malformed JSON from key-verification and market-provider responses fails closed without Vault storage or persistence.
+  7. Response redaction assertions ensure service-role credentials, GMGN keys and raw provider/database diagnostics are not echoed.
+- The existing Auth → Vault → provider → PostgREST successful request contract remains covered, including Auth-derived owner identity, service-role use only for Vault RPCs, and original user bearer for RLS-scoped PostgREST writes. No handler implementation, provider route, scoring logic, Vault schema, or runtime configuration was changed by this test expansion.
+- Exact implementation-head CI on `c5aceb7042513e753b38ffd0c52ed0259324fae0`:
+  - Repository workflow [51874101453](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874101453): `python-tests`, `deno-edge-function-check`, and `windows-gmgn-encryption` — all Success.
+  - Windows smoke workflow [51874101433](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874101433): `windows-powershell-smoke` — Success.
+  - Exact implementation-head CI: **4/4 Success**.
+  - Deno handler integration test: **1 passed, 0 failed**; Deno type-check and the shared Deno tests also passed.
+  - Python CI: complete offline repository suite **168 passed**; GMGN screener suite **59 passed**; disposable PostgreSQL **17.12** migration/RLS checks passed.
+  - Windows encryption CI: complete offline repository suite **168 passed**; GMGN screener suite **59 passed**; Solana PAPER journal restore/full-history idempotency integration **1 passed**; SQLCipher **4.20.0 community** verified.
+- Verification boundary: these are source-level tests and GitHub Actions runner evidence. They do not prove the handler is deployed or executing in hosted Supabase Edge Runtime. No Supabase Production API/database/Auth/Vault was accessed or modified; no migration, deployment, secrets/configuration change, scheduler activation, live ingestion, trading, signing, or production data write occurred.
+- PR #8 remains Open / Draft / Unmerged; base remains `feat/supabase-paper-ledgers`. Singapore remains production and read-only. Gate 0 remains NOT CLOSED. Scheduler remains NO-GO. Phase 2 remains NOT AUTHORIZED.
