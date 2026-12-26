@@ -77,6 +77,9 @@ function assertNoSensitiveText(text: string) {
   assertEquals(text.includes(SUBMITTED_GMGN_API_KEY), false);
   assertEquals(text.includes("sensitive database diagnostic"), false);
   assertEquals(text.includes("sensitive provider diagnostic"), false);
+  assertEquals(text.includes("sensitive Auth diagnostic"), false);
+  assertEquals(text.includes("mock Auth timeout"), false);
+  assertEquals(text.includes("mock provider timeout"), false);
   assertEquals(text.includes("mock response body timeout"), false);
 }
 
@@ -353,11 +356,12 @@ Deno.test({
       assertEquals(postgrestCall.headers.get("apikey") === SERVICE_ROLE_KEY, false);
       assertEquals(postgrestCall.headers.get("authorization") === "Bearer " + SERVICE_ROLE_KEY, false);
       assertEquals(postgrestCall.headers.get("prefer"), "resolution=ignore-duplicates,return=minimal");
+      assertEquals(postgrestCall.url.searchParams.get("on_conflict"), "owner_id,event_key");
 
       const persistedRows = JSON.parse(postgrestCall.body ?? "[]") as Array<Record<string, unknown>>;
       assertEquals(persistedRows.length, 1);
       assertEquals(persistedRows[0].owner_id, USER_ID);
-      assertEquals(typeof persistedRows[0].event_key, "string");
+      assertEquals(/^[0-9a-f]{64}$/.test(String(persistedRows[0].event_key)), true);
 
       const successResult = await success.json();
       assertEquals(successResult.ok, true);
