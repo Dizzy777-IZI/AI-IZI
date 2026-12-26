@@ -141,7 +141,7 @@ jobs:
         run: |
           deno check supabase/functions/gmgn-readonly/index.ts
           deno test --allow-env=IZI_ENVIRONMENT,IZI_EXPECTED_PROJECT_REF,IZI_ALLOWED_ORIGINS,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEYS,SUPABASE_PUBLISHABLE_KEY,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEYS supabase/functions/gmgn-readonly/index_test.ts
-deno test --allow-env=IZI_ENVIRONMENT,IZI_EXPECTED_PROJECT_REF,IZI_ALLOWED_ORIGINS,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEYS,SUPABASE_PUBLISHABLE_KEY,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEYS supabase/functions/izi-free-ingest/index_test.ts
+          deno test --allow-env=IZI_ENVIRONMENT,IZI_EXPECTED_PROJECT_REF,IZI_ALLOWED_ORIGINS,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEYS,SUPABASE_PUBLISHABLE_KEY,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEYS supabase/functions/izi-free-ingest/index_test.ts
           deno check supabase/functions/izi-free-ingest/index.ts
           deno check supabase/functions/izi-provider-credentials/index.ts
           deno check supabase/functions/izi-market-free/index.ts
