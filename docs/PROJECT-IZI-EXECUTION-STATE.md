@@ -460,3 +460,20 @@ Do not install unknown agents, run unverified installers, expose remote-shell po
   - Windows encryption CI: complete offline repository suite **168 passed**; GMGN screener suite **59 passed**; Solana PAPER journal restore/full-history idempotency integration **1 passed**; SQLCipher **4.20.0 community** verified.
 - Verification boundary: these are source-level tests and GitHub Actions runner evidence. They do not prove the handler is deployed or executing in hosted Supabase Edge Runtime. No Supabase Production API/database/Auth/Vault was accessed or modified; no migration, deployment, secrets/configuration change, scheduler activation, live ingestion, trading, signing, or production data write occurred.
 - PR #8 remains Open / Draft / Unmerged; base remains `feat/supabase-paper-ledgers`. Singapore remains production and read-only. Gate 0 remains NOT CLOSED. Scheduler remains NO-GO. Phase 2 remains NOT AUTHORIZED.
+
+
+## 28. Vault and PostgREST bounded-body failure-path integration coverage — 2026-12-26 WITA
+
+- Test implementation commit: `ef910d2ad95aeabd5cf7cf19f7da6461ea7c8fdf`; branch: `chore/runtime-source-reconcile-v13`; PR remains Open / Draft / Unmerged.
+- Expanded `supabase/functions/gmgn-readonly/index_test.ts` with handler-level mock-fetch scenarios:
+  1. Vault RPC response exceeds its 65,536-byte limit and must fail closed with `GMGN_VAULT_RESPONSE_TOO_LARGE`.
+  2. Vault RPC returns malformed JSON and must fail closed with `GMGN_VAULT_RESPONSE_INVALID`.
+  3. Vault response stream errors with `AbortError` while the handler consumes the body; the handler must expose only `UPSTREAM_TIMEOUT`.
+  4. PostgREST `return=minimal` response exceeds its 4,096-byte limit and must fail persistence with `SUPABASE_INSERT_RESPONSE_TOO_LARGE`.
+  5. PostgREST response stream errors with `AbortError` during body consumption; the handler must fail persistence with `UPSTREAM_TIMEOUT`.
+- All five scenarios assert the expected outbound call order and use the same exported request handler that is passed to `Deno.serve`. Response assertions reject disclosure of service-role keys, GMGN keys, raw database/provider diagnostics, and the simulated stream error detail.
+- Existing shared-helper test `supabase/functions/_shared/bounded-response_test.ts` already contains a real short-deadline stalled-body test proving `fetchBoundedText` aborts while the response body is being consumed and maps the failure to `UPSTREAM_TIMEOUT`. The new handler-level scenarios verify that the Vault/PostgREST callers propagate that error safely.
+- Runtime implementation was not changed: the current bounded-response helper already applies byte limits, cancels non-success response bodies without parsing diagnostics, and keeps one AbortController timeout active through successful body consumption. This commit adds integration regression coverage only.
+- Verification status: **NOT YET CI-VERIFIED**. The GitHub connector confirms this commit is the PR head, but no Actions run is associated with SHA `ef910d2ad95aeabd5cf7cf19f7da6461ea7c8fdf`. The preceding documentation checkpoint `7be7dd2c2913c8da60043de3c6cef71b3d9b954b` passed exact-head CI 4/4 (repository run [51874309191](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874309191), Windows smoke [51874309198](https://github.com/Dizzy777-IZI/AI-IZI/actions/runs/51874309198)); those runs do not include this test commit. The available connector surface exposes run/job reads and reruns of existing failed jobs, but no workflow-dispatch action. Do not claim the new tests passed until Actions executes on this commit.
+- No production Supabase/API/Database/Auth/Vault was accessed or modified. No handler runtime logic, migration, deployment, secrets, scheduler, ingestion, trading or signing was changed.
+- Gate 0 remains NOT CLOSED; Scheduler remains NO-GO; Phase 2 remains NOT AUTHORIZED. PR #8 remains Open / Draft / Unmerged.
