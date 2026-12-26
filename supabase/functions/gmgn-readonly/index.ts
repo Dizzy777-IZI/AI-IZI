@@ -803,7 +803,7 @@ async function persistWalletActivity(
   return insertRows("gmgn_activity_events", rows, userJwt);
 }
 
-Deno.serve(async (req: Request) => {
+export async function handleGmgnReadonlyRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse({ ok: false, error: "POST required." }, 405);
 
@@ -1097,4 +1097,8 @@ Deno.serve(async (req: Request) => {
   } finally {
     clearTimeout(timeout);
   }
-});
+}
+
+if (import.meta.main) {
+  Deno.serve(handleGmgnReadonlyRequest);
+}

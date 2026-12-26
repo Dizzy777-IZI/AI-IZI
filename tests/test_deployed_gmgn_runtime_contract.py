@@ -22,7 +22,7 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
         self.assertIn("const ownerId = await resolveAuthenticatedUserId(authorizationHeader);", SOURCE)
         self.assertNotIn("function extractUserId(", SOURCE)
         self.assertNotIn("payload.sub", SOURCE)
-        handler = SOURCE[SOURCE.index("Deno.serve(async (req: Request) => {"):]
+        handler = SOURCE[SOURCE.index("export async function handleGmgnReadonlyRequest(req: Request): Promise<Response>"):]
         owner_auth = handler.index("resolveAuthenticatedUserId(authorizationHeader)")
         vault_read = handler.index("getUserGmgnApiKey(ownerId)")
         self.assertLess(owner_auth, vault_read)
@@ -96,6 +96,16 @@ class DeployedGmgnRuntimeContractTests(unittest.TestCase):
         self.assertIn('"X-APIKEY": apiKey', SOURCE)
         self.assertIn('query.set("timestamp", String(timestamp));', SOURCE)
         self.assertIn('query.set("client_id", clientId);', SOURCE)
+
+    def test_request_handler_is_testable_without_starting_the_edge_server(self):
+        self.assertIn(
+            "export async function handleGmgnReadonlyRequest(req: Request): Promise<Response>",
+            SOURCE,
+        )
+        self.assertIn(
+            "if (import.meta.main) {\\n  Deno.serve(handleGmgnReadonlyRequest);\\n}",
+            SOURCE,
+        )
 
 
 if __name__ == "__main__":
