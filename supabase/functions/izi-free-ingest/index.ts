@@ -682,7 +682,7 @@ function jsonResponse(body: JsonObject, status: number, origin: string | null): 
   });
 }
 
-Deno.serve(async (req: Request) => {
+export async function handleIziFreeIngestRequest(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (!PROJECT_RUNTIME_CONFIG) {
     return jsonResponse({ ok: false, code: "SERVER_CONFIGURATION_UNAVAILABLE" }, 503, origin);
@@ -955,4 +955,6 @@ Deno.serve(async (req: Request) => {
     market_screening_summary: marketScreeningSummary,
     datasets: results,
   }, status === "failed" ? 502 : 200, origin);
-});
+}
+
+if (import.meta.main) Deno.serve(handleIziFreeIngestRequest);
