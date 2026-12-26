@@ -46,7 +46,7 @@ function makeRequest(options: {
 }
 
 Deno.test({
-  name: "IZI free-ingest handler integration: owner authorization, fallback provenance and fail-closed persistence",
+  name: "IZI free-ingest handler integration: owner authorization, market fallback, optional Helius snapshots and provider rejection",
   permissions: {
     env: [
       "IZI_ENVIRONMENT",
@@ -86,6 +86,12 @@ Deno.test({
     let runCreateFails = false;
     let dexPaprikaStatus = 200;
     let providerErrorBodyCancelled = false;
+    let heliusApiKey: string | null = null;
+    let heliusHttpStatus = 200;
+    let heliusErrorBodyCancelled = false;
+    const HELIUS_API_KEY = "test-only-helius-key-never-persist";
+    const WALLET_OWNER = "FixtureWalletOwner111111111111111111111111111";
+    const TOKEN_ACCOUNT = "FixtureTokenAccount1111111111111111111111";
 
     for (const [name, value] of [
       ["IZI_ENVIRONMENT", "development"],
@@ -112,6 +118,84 @@ Deno.test({
       const body = typeof init.body === "string" ? init.body : null;
       calls.push({ url, method, headers, body });
 
+      if (url.hostname === "mainnet.helius-rpc.com") {
+        if (heliusHttpStatus !== 200) {
+          const errorBody = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("sensitive Helius provider diagnostic"));
+            },
+            cancel() { heliusErrorBodyCancelled = true; },
+          });
+          return new Response(errorBody, { status: heliusHttpStatus });
+        }
+        const rpcRequest = JSON.parse(body ?? "{}") as Record<string, unknown>;
+        const rpcMethod = rpcRequest.method;
+        if (rpcMethod === "getTokenLargestAccounts") {
+          return jsonResponse({
+            jsonrpc: "2.0", id: "izi",
+            result: { value: [{ address: TOKEN_ACCOUNT, amount: "600", decimals: 2, uiAmount: 6 }] },
+          });
+        }
+        if (rpcMethod === "getMultipleAccounts") {
+          return jsonResponse({
+            jsonrpc: "2.0", id: "izi",
+            result: {
+              value: [{
+                data: {
+                  parsed: {
+                    info: {
+                      owner: WALLET_OWNER,
+                      tokenAmount: { amount: "600", decimals: 2, uiAmount: 6 },
+                    },
+                  },
+                },
+              }],
+            },
+          });
+        }
+        if (rpcMethod === "getTokenSupply") {
+          return jsonResponse({
+            jsonrpc: "2.0", id: "izi",
+            result: { value: { amount: "1000", decimals: 2, uiAmount: 10 } },
+          });
+        }
+        if (rpcMethod === "getTransactionsForAddress") {
+          const now = Math.floor(Date.now() / 1000);
+          const transaction = (
+            blockTime: number,
+            slot: number,
+            signature: string,
+            before: string,
+            after: string,
+          ) => ({
+            blockTime,
+            slot,
+            transaction: { signatures: [signature] },
+            meta: {
+              preTokenBalances: [{
+                mint: MINT, owner: WALLET_OWNER,
+                uiTokenAmount: { amount: before, decimals: 2 },
+              }],
+              postTokenBalances: [{
+                mint: MINT, owner: WALLET_OWNER,
+                uiTokenAmount: { amount: after, decimals: 2 },
+              }],
+            },
+          });
+          return jsonResponse({
+            jsonrpc: "2.0", id: "izi",
+            result: {
+              data: [
+                transaction(now - 3540, 100, "fixture-signature-early", "0", "10"),
+                transaction(now - 1800, 101, "fixture-signature-recent", "10", "20"),
+              ],
+              paginationToken: null,
+            },
+          });
+        }
+        throw new Error("Unexpected mocked Helius method: " + String(rpcMethod));
+      }
+
       if (url.pathname === "/auth/v1/user") {
         return authStatus === 200
           ? jsonResponse(authUser)
@@ -122,7 +206,7 @@ Deno.test({
         return jsonResponse(ownerLookupValue);
       }
       if (url.pathname === "/rest/v1/rpc/izi_get_helius_api_key") {
-        return jsonResponse(null);
+        return jsonResponse(heliusApiKey);
       }
 
       if (url.pathname === "/rest/v1/izi_onchain_snapshots" && method === "DELETE") {
@@ -458,6 +542,159 @@ Deno.test({
       const fallbackRunPatch = JSON.parse(fallbackRunUpdate?.body ?? "{}") as Record<string, unknown>;
       assertEquals(fallbackRunPatch.status, "partial");
       assertEquals((fallbackResult.datasets as unknown[]).length >= 4, true);
+
+      // When an optional Helius key is present, test the real handler's wallet
+      // enrichment path and verify owner/run-scoped holder and wallet snapshots.
+      calls.length = 0;
+      dexPaprikaStatus = 200;
+      heliusApiKey = HELIUS_API_KEY;
+      heliusHttpStatus = 200;
+      heliusErrorBodyCancelled = false;
+      const heliusSuccessResponse = await handleIziFreeIngestRequest(makeRequest());
+      assertEquals(heliusSuccessResponse.status, 200);
+      const heliusSuccess = await heliusSuccessResponse.json();
+      assertEquals(heliusSuccess.ok, true);
+      assertEquals(heliusSuccess.status, "succeeded");
+      assertEquals(heliusSuccess.data_mode, "dexscreener_plus_dexpaprika_plus_geckoterminal_plus_helius");
+
+      const heliusVaultRead = calls.find((call) =>
+        call.url.pathname === "/rest/v1/rpc/izi_get_helius_api_key"
+      );
+      assertEquals(heliusVaultRead?.headers.get("apikey"), SERVICE_ROLE_KEY);
+      assertEquals(heliusVaultRead?.headers.has("authorization"), false);
+      assertEquals(JSON.parse(heliusVaultRead?.body ?? "{}").p_owner_id, OWNER_ID);
+
+      const heliusCalls = calls.filter((call) => call.url.hostname === "mainnet.helius-rpc.com");
+      assertEquals(heliusCalls.map((call) => JSON.parse(call.body ?? "{}").method), [
+        "getTokenLargestAccounts",
+        "getMultipleAccounts",
+        "getTokenSupply",
+        "getTransactionsForAddress",
+      ]);
+      assertEquals(heliusCalls.length, 4);
+      for (const call of heliusCalls) {
+        assertEquals(call.method, "POST");
+        assertEquals(call.url.searchParams.get("api-key"), HELIUS_API_KEY);
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.has("apikey"), false);
+        assertEquals(call.headers.has("authorization"), false);
+      }
+      const historyRequest = JSON.parse(heliusCalls[3].body ?? "{}") as Record<string, unknown>;
+      const historyParams = historyRequest.params as unknown[];
+      assertEquals(historyParams[0], WALLET_OWNER);
+      assertEquals((historyParams[1] as Record<string, unknown>).sortOrder, "asc");
+      assertEquals(
+        (((historyParams[1] as Record<string, unknown>).filters as Record<string, unknown>)
+          .tokenTransfer as Record<string, unknown>).mint,
+        MINT,
+      );
+
+      const heliusWriteCalls = calls.filter((call) =>
+        call.url.pathname === "/rest/v1/izi_onchain_snapshots" && call.method === "POST"
+      );
+      const heliusPersistedRows = heliusWriteCalls.flatMap((call) =>
+        JSON.parse(call.body ?? "[]") as Array<Record<string, unknown>>
+      );
+      const holderSnapshot = heliusPersistedRows.find((row) =>
+        row.provider === "helius" && row.dataset === "largest_holders"
+      );
+      const walletSnapshot = heliusPersistedRows.find((row) =>
+        row.provider === "helius" && row.dataset === "wallet_activity"
+      );
+      const walletSignalSnapshot = heliusPersistedRows.find((row) =>
+        row.provider === "izi" && row.dataset === "wallet_signals"
+      );
+      assertEquals(holderSnapshot !== undefined, true);
+      assertEquals(walletSnapshot !== undefined, true);
+      assertEquals(walletSignalSnapshot !== undefined, true);
+      for (const row of [holderSnapshot!, walletSnapshot!, walletSignalSnapshot!]) {
+        assertEquals(row.owner_id, OWNER_ID);
+        assertEquals(row.run_id, heliusSuccess.run_id);
+        assertEquals(row.chain, "solana");
+        assertEquals(typeof row.event_key, "string");
+        assertEquals((row.event_key as string).length, 64);
+      }
+      const holderRecord = (holderSnapshot?.record_json as Record<string, unknown>).record as Record<string, unknown>;
+      assertEquals(holderRecord.token_address, MINT);
+      assertEquals(holderRecord.owner, WALLET_OWNER);
+      assertEquals(holderRecord.raw_amount, "600");
+      assertEquals(holderRecord.mint_decimals, 2);
+      assertEquals(holderRecord.percentage_of_supply_in_largest_account_sample, 60);
+
+      const walletRecord = (walletSnapshot?.record_json as Record<string, unknown>).record as Record<string, unknown>;
+      assertEquals(walletRecord.token_address, MINT);
+      assertEquals(walletRecord.wallet, WALLET_OWNER);
+      assertEquals(walletRecord.analysis_completeness, "complete_sample");
+      assertEquals(walletRecord.analysis_completeness_scope, "bounded_sample_only_not_lifetime_history");
+      assertEquals(walletRecord.positive_token_balance_changes_in_recent_sample, 2);
+      assertEquals(walletRecord.net_raw_token_delta_in_recent_sample, "20");
+      assertEquals(walletRecord.historical_window_has_more, false);
+      assertEquals(walletRecord.recent_window_has_more, false);
+      assertEquals(walletRecord.candidate_tags, [
+        "early_entry_candidate",
+        "repeat_positive_balance_inflow_candidate",
+      ]);
+      assertEquals((walletRecord.evidence_signatures as string[]).length, 2);
+
+      const walletSignalRecord = (walletSignalSnapshot?.record_json as Record<string, unknown>).record as Record<string, unknown>;
+      assertEquals(walletSignalRecord.token_address, MINT);
+      assertEquals(walletSignalRecord.distinct_owners_in_largest_account_sample, 1);
+      assertEquals(walletSignalRecord.holder_wallets_profiled, 1);
+      const heliusSuccessDatasets = heliusSuccess.datasets as Array<Record<string, unknown>>;
+      assertEquals(heliusSuccessDatasets.some((item) =>
+        item.dataset === "wallet_analysis" && item.ok === true &&
+        item.holders === 1 && item.wallets === 1 && item.summaries === 1
+      ), true);
+
+      const heliusRunUpdate = calls.find((call) =>
+        call.url.pathname === "/rest/v1/izi_ingestion_runs" && call.method === "PATCH"
+      );
+      const heliusRunPatch = JSON.parse(heliusRunUpdate?.body ?? "{}") as Record<string, unknown>;
+      const heliusRunResult = heliusRunPatch.result_json as Record<string, unknown>;
+      assertEquals(heliusRunPatch.status, "succeeded");
+      assertEquals(heliusRunResult.wallet_layer, "enabled");
+      assertEquals((heliusRunResult.providers as string[]).includes("helius"), true);
+      assertEquals(JSON.stringify(heliusSuccess).includes(HELIUS_API_KEY), false);
+      assertEquals(JSON.stringify(heliusPersistedRows).includes(HELIUS_API_KEY), false);
+      assertEquals(JSON.stringify(heliusPersistedRows).includes(SERVICE_ROLE_KEY), false);
+
+      // HTTP 401/402/403/429 must cancel untrusted bodies, stop wallet requests
+      // immediately, persist only safe failure metadata and finalize the run partial.
+      for (const statusCode of [401, 402, 403, 429]) {
+        calls.length = 0;
+        heliusHttpStatus = statusCode;
+        heliusErrorBodyCancelled = false;
+        const rejectedResponse = await handleIziFreeIngestRequest(makeRequest());
+        assertEquals(rejectedResponse.status, 200);
+        const rejectedResult = await rejectedResponse.json();
+        assertEquals(rejectedResult.status, "partial");
+        assertEquals(heliusErrorBodyCancelled, true);
+
+        const rejectedHeliusCalls = calls.filter((call) => call.url.hostname === "mainnet.helius-rpc.com");
+        assertEquals(rejectedHeliusCalls.length, 1);
+        assertEquals(JSON.parse(rejectedHeliusCalls[0].body ?? "{}").method, "getTokenLargestAccounts");
+        const rejectedDatasets = rejectedResult.datasets as Array<Record<string, unknown>>;
+        assertEquals(rejectedDatasets.some((item) =>
+          item.dataset === "wallet_analysis" && item.ok === false &&
+          item.error_code === "HELIUS_HTTP_" + statusCode + "_RPC_unknown"
+        ), true);
+        assertEquals(rejectedDatasets.some((item) =>
+          item.dataset === "wallet_analysis" && item.status === "STOPPED_AFTER_PROVIDER_REJECTION"
+        ), true);
+
+        const rejectedSnapshotRows = calls.filter((call) =>
+          call.url.pathname === "/rest/v1/izi_onchain_snapshots" && call.method === "POST"
+        ).flatMap((call) => JSON.parse(call.body ?? "[]") as Array<Record<string, unknown>>);
+        assertEquals(rejectedSnapshotRows.some((row) => row.provider === "helius"), false);
+        assertEquals(JSON.stringify(rejectedResult).includes("sensitive Helius provider diagnostic"), false);
+        assertEquals(JSON.stringify(rejectedSnapshotRows).includes("sensitive Helius provider diagnostic"), false);
+        const rejectedRunUpdate = calls.find((call) =>
+          call.url.pathname === "/rest/v1/izi_ingestion_runs" && call.method === "PATCH"
+        );
+        const rejectedRunPatch = JSON.parse(rejectedRunUpdate?.body ?? "{}") as Record<string, unknown>;
+        assertEquals(rejectedRunPatch.status, "partial");
+        assertEquals(JSON.stringify(rejectedRunPatch).includes(HELIUS_API_KEY), false);
+      }
     } finally {
       globalThis.fetch = originalFetch;
       for (const [name, value] of priorEnv) {
