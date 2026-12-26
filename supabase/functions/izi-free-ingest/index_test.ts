@@ -46,7 +46,7 @@ function makeRequest(options: {
 }
 
 Deno.test({
-  name: "IZI free-ingest handler integration: owner authorization, provider provenance and fail-closed persistence",
+  name: "IZI free-ingest handler integration: owner authorization, fallback provenance and fail-closed persistence",
   permissions: {
     env: [
       "IZI_ENVIRONMENT",
@@ -84,6 +84,8 @@ Deno.test({
     let ownerLookupValue: string = OWNER_ID;
     let cleanupFails = false;
     let runCreateFails = false;
+    let dexPaprikaStatus = 200;
+    let providerErrorBodyCancelled = false;
 
     for (const [name, value] of [
       ["IZI_ENVIRONMENT", "development"],
@@ -172,6 +174,15 @@ Deno.test({
       }
       if (url.hostname === "api.dexpaprika.com" &&
           url.pathname === "/networks/solana/tokens/" + MINT) {
+        if (dexPaprikaStatus !== 200) {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("sensitive provider error diagnostic"));
+            },
+            cancel() { providerErrorBodyCancelled = true; },
+          });
+          return new Response(body, { status: dexPaprikaStatus });
+        }
         return jsonResponse({
           id: MINT,
           name: "IZI Fixture",
@@ -184,6 +195,22 @@ Deno.test({
             "24h": { volume_usd: 180000, buys: 400, sells: 150 },
           },
           last_updated: "2026-12-26T00:00:00Z",
+        });
+      }
+      if (url.hostname === "api.geckoterminal.com" &&
+          url.pathname === "/api/v2/networks/solana/tokens/" + MINT) {
+        return jsonResponse({
+          data: {
+            attributes: {
+              address: MINT,
+              name: "IZI Fixture",
+              symbol: "IZIF",
+              price_usd: "1.01",
+              fdv_usd: "1010000",
+              total_reserve_in_usd: "85000",
+              volume_usd: { h24: "190000" },
+            },
+          },
         });
       }
 
@@ -372,6 +399,65 @@ Deno.test({
       const serializedResult = JSON.stringify(result);
       assertEquals(serializedResult.includes(SERVICE_ROLE_KEY), false);
       assertEquals(serializedResult.includes(PUBLISHABLE_KEY), false);
+
+      // A public-provider 429 must cancel its untrusted body and use the
+      // independent keyless GeckoTerminal fallback without fabricating values.
+      calls.length = 0;
+      dexPaprikaStatus = 429;
+      providerErrorBodyCancelled = false;
+      const fallbackResponse = await handleIziFreeIngestRequest(makeRequest());
+      assertEquals(fallbackResponse.status, 200);
+      const fallbackResult = await fallbackResponse.json();
+      assertEquals(fallbackResult.ok, true);
+      assertEquals(fallbackResult.status, "partial");
+      assertEquals(fallbackResult.candidates_found, 1);
+      assertEquals(providerErrorBodyCancelled, true);
+
+      const fallbackProviderCalls = calls.filter((call) => call.url.hostname.startsWith("api."));
+      assertEquals(fallbackProviderCalls.some((call) => call.url.hostname === "api.dexpaprika.com"), true);
+      assertEquals(fallbackProviderCalls.some((call) =>
+        call.url.hostname === "api.geckoterminal.com" &&
+        call.url.pathname === "/api/v2/networks/solana/tokens/" + MINT
+      ), true);
+      for (const call of fallbackProviderCalls) {
+        assertEquals(call.headers.has("apikey"), false);
+        assertEquals(call.headers.has("authorization"), false);
+      }
+
+      const fallbackDatasets = fallbackResult.datasets as Array<Record<string, unknown>>;
+      const primaryValidation = fallbackDatasets.find((item) => item.dataset === "market_validation");
+      assertEquals(primaryValidation?.provider, "dexpaprika");
+      assertEquals(primaryValidation?.ok, false);
+      assertEquals(primaryValidation?.status, "fallback_used");
+      assertEquals(primaryValidation?.failed_primary, 1);
+      const fallbackDataset = fallbackDatasets.find((item) => item.dataset === "market_validation_fallback");
+      assertEquals(fallbackDataset?.provider, "geckoterminal");
+      assertEquals(fallbackDataset?.ok, true);
+      assertEquals(fallbackDataset?.rows, 1);
+
+      const fallbackSnapshotCalls = calls.filter((call) =>
+        call.url.pathname === "/rest/v1/izi_onchain_snapshots" && call.method === "POST"
+      );
+      const fallbackSnapshotRows = fallbackSnapshotCalls.flatMap((call) =>
+        JSON.parse(call.body ?? "[]") as Array<Record<string, unknown>>
+      );
+      const geckoValidation = fallbackSnapshotRows.find((row) =>
+        row.provider === "geckoterminal" && row.dataset === "market_validation"
+      );
+      const geckoRecord = (geckoValidation?.record_json as Record<string, unknown>)?.record as Record<string, unknown>;
+      assertEquals(geckoRecord.provider, "geckoterminal");
+      assertEquals(geckoRecord.verification_status, "INDEPENDENT_MARKET_DATA");
+      assertEquals(geckoRecord.fallback_reason, "UPSTREAM_HTTP_429");
+      assertEquals(geckoRecord.price_usd, 1.01);
+      assertEquals(JSON.stringify(fallbackResult).includes("sensitive provider error diagnostic"), false);
+      assertEquals(JSON.stringify(fallbackSnapshotRows).includes("sensitive provider error diagnostic"), false);
+
+      const fallbackRunUpdate = calls.find((call) =>
+        call.url.pathname === "/rest/v1/izi_ingestion_runs" && call.method === "PATCH"
+      );
+      const fallbackRunPatch = JSON.parse(fallbackRunUpdate?.body ?? "{}") as Record<string, unknown>;
+      assertEquals(fallbackRunPatch.status, "partial");
+      assertEquals((fallbackResult.datasets as unknown[]).length >= 4, true);
     } finally {
       globalThis.fetch = originalFetch;
       for (const [name, value] of priorEnv) {
