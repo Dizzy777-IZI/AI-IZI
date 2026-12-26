@@ -1,0 +1,12 @@
+# The free worker supports verified PROJECT IZI sessions and a Vault-backed cron token.
+[functions.izi-free-ingest]
+verify_jwt = false
+[functions.izi-provider-credentials]
+verify_jwt = true
+
+[functions.izi-market-free]
+verify_jwt = true
+
+# Explicitly preserve the authenticated-user gateway for the legacy per-user GMGN console.
+[functions.gmgn-readonly]
+verify_jwt = true

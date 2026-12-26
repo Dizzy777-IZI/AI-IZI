@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PROJECT IZI — Market & Wallet Intelligence</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="runtime-config.js" defer></script>
+  <script src="runtime-config-contract.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="contract.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="eyebrow">PROJECT IZI · SOLANA RESEARCH</div>
+      <h1>Market intelligence</h1>
+      <p class="hero-copy">Evidence-first screening, snapshot history, and bounded wallet heuristics.</p>
+      <div class="runtime-state"><span class="state-dot"></span> Staged UI · read-only snapshot consumer</div>
+    </header>
+
+    <div id="app-message" class="message" role="status" aria-live="polite">Login diperlukan untuk membaca snapshot milik owner.</div>
+
+    <section id="login-panel" class="panel login-panel">
+      <div class="section-kicker">OWNER ACCESS</div>
+      <h2>Sign in</h2>
+      <p class="muted">Gunakan akun PROJECT IZI owner yang sudah terdaftar. Dashboard tidak menyediakan registrasi atau pengelolaan credential.</p>
+      <form id="login-form" autocomplete="on">
+        <label for="email">Email owner</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="login-button" type="submit">Sign in securely</button>
+      </form>
+      <p class="fine-print">Access token hanya disimpan di memori tab dan hilang saat logout atau tab ditutup.</p>
+    </section>
+
+    <section id="dashboard-panel" hidden>
+      <div class="toolbar panel">
+        <div class="run-picker">
+          <label for="run-select">Ingestion run</label>
+          <select id="run-select" disabled><option>No ingestion runs</option></select>
+        </div>
+        <div class="toolbar-actions">
+          <button id="refresh-button" class="button-secondary" type="button" disabled>Refresh snapshots</button>
+          <button id="ingest-button" type="button" disabled>Run one ingestion</button>
+          <button id="logout-button" class="button-quiet" type="button" disabled>Logout</button>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <div class="section-kicker">SCREENING OVERVIEW</div>
+            <h2>Market candidates</h2>
+          </div>
+          <span class="formula-tag">izi_market_v2</span>
+        </div>
+        <p id="run-detail" class="muted">Belum ada run dipilih.</p>
+        <div id="screening-summary" class="metrics"></div>
+        <p id="summary-note" class="fine-print">Ringkasan akan muncul setelah snapshot terbaca.</p>
+        <div id="candidate-list" class="candidate-list"><p class="empty-state">Belum ada snapshot.</p></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-kicker">OPTIONAL ON-CHAIN LAYER</div>
+        <h2>Wallet observations</h2>
+        <p class="muted">Label adalah heuristic berbasis bounded sample. Positive balance changes dapat berasal dari transfer dan bukan bukti pembelian.</p>
+        <div id="wallet-list" class="wallet-list"><p class="empty-state">Belum ada wallet snapshot.</p></div>
+      </section>
+    </section>
+
+    <footer class="footer">
+      <p>WATCH adalah filter data pasar, bukan rekomendasi beli/jual. INCOMPLETE dan UNRANKED tidak diberi skor buatan.</p>
+      <p>Read access mengikuti Supabase RLS. Tidak ada live trading, signing, scheduler, atau auto-refresh.</p>
+    </footer>
+  </main>
+</body>
+</html>

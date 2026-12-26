@@ -1,0 +1,68 @@
+{
+  "project_ref": "uwbcujjekbxtieockjyd",
+  "captured_at": "2026-12-24",
+  "capture_method": "Supabase project function read API (read-only)",
+  "production_mutation": false,
+  "functions": [
+    {
+      "slug": "izi-gmgn-console",
+      "version": 7,
+      "verify_jwt": false,
+      "deployed_source_sha256": "46a7d061eaf8a55d7e89394fa6c02e24a2ee8a5ced25ff7652dfcc714e8e499b",
+      "created_at_ms": 1797695303694,
+      "updated_at_ms": 1797827158333,
+      "files": [
+        {
+          "name": "index.ts",
+          "bytes": 617
+        }
+      ],
+      "credential_scan": "no literal service-role key, JWT, sb_secret, or GMGN X-APIKEY value detected"
+    },
+    {
+      "slug": "gmgn-readonly",
+      "version": 13,
+      "verify_jwt": true,
+      "deployed_source_sha256": "81dc34204861aa7521ee54dc86223ead4541d9fa111916513d95d81da566cd22",
+      "created_at_ms": 1797645028927,
+      "updated_at_ms": 1797987647074,
+      "files": [
+        {
+          "name": "index.ts",
+          "bytes": 41814
+        }
+      ],
+      "credential_scan": "no literal service-role key, JWT, sb_secret, or GMGN X-APIKEY value detected"
+    },
+    {
+      "slug": "izi-market-free",
+      "version": 1,
+      "verify_jwt": true,
+      "deployed_source_sha256": "45035b66369951e0dded4847efbcf433ae72356bb6bef02be37a2dc0b2a46818",
+      "created_at_ms": 1797658104003,
+      "updated_at_ms": 1797658104003,
+      "files": [
+        {
+          "name": "index.ts",
+          "bytes": 4140
+        }
+      ],
+      "credential_scan": "no literal service-role key, JWT, sb_secret, or GMGN X-APIKEY value detected"
+    },
+    {
+      "slug": "izi-owner-bootstrap",
+      "version": 2,
+      "verify_jwt": false,
+      "deployed_source_sha256": "dd7f537fa5b73d490e046ecb07dcead4ca22e4c7049125253fc886621562b701",
+      "created_at_ms": 1797703802488,
+      "updated_at_ms": 1797820493273,
+      "files": [
+        {
+          "name": "index.ts",
+          "bytes": 8287
+        }
+      ],
+      "credential_scan": "no literal service-role key, JWT, sb_secret, or GMGN X-APIKEY value detected"
+    }
+  ]
+}

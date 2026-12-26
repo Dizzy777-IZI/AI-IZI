@@ -1,5 +1,8 @@
 name: PROJECT IZI Windows PowerShell collector smoke test
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   pull_request:
   workflow_dispatch:
@@ -19,6 +22,102 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Parse Gate 0 evidence and backup PowerShell scripts
+        shell: pwsh
+        run: |
+          $paths = @(
+            ".\\scripts\\windows\\get-izi-gate0-evidence.ps1",
+            ".\\scripts\\windows\\export-izi-manual-database-backup.ps1",
+            ".\\scripts\\windows\\Invoke-IZILocalOperatorPreflight.ps1"
+          )
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax validation failed for $path"
+            }
+          }
+
+          $gate0 = Get-Content .\scripts\windows\get-izi-gate0-evidence.ps1 -Raw
+          $backup = Get-Content .\scripts\windows\export-izi-manual-database-backup.ps1 -Raw
+
+          $operator = Get-Content .\scripts\windows\Invoke-IZILocalOperatorPreflight.ps1 -Raw
+          foreach ($script in @($gate0, $backup)) {
+            if ($script -notmatch 'uwbcujjekbxtieockjyd' -or $script -notmatch 'ap-southeast-1') {
+              throw "Gate 0 scripts must be pinned to the Singapore PROJECT-IZI reference and region."
+            }
+            if ($script -match '(?im)^\s*\[string\]\$ProjectRef\s*=') {
+              throw "Gate 0 scripts must not permit an operator-supplied project reference."
+            }
+            if ($script -notmatch '\$env:LOCALAPPDATA') {
+              throw "Gate 0 artifacts must be written to the local application-data directory."
+            }
+          }
+          if ($gate0 -notmatch 'Invoke-RestMethod\s+-Method\s+Get' -or
+              $gate0 -notmatch '/database/backups' -or
+              $gate0 -notmatch '/postgrest' -or
+              $gate0 -notmatch 'MaximumRedirection\s+0') {
+            throw "Gate 0 evidence collector must use explicit GET-only Management API requests without redirects."
+          }
+          if ($gate0 -match '(?im)^\s*jwt_secret\s*=') {
+            throw "The PostgREST JWT secret must never be included in the evidence report."
+          }
+          if ($backup -match '(?i)supabase\s+link' -or
+              $backup -match '(?i)--password(?:=|\s)' -or
+              $backup -notmatch '--remote=\$ExpectedProjectRef' -or
+              $backup -notmatch 'SUPABASE_DB_PASSWORD' -or
+              $backup -notmatch '--workdir\s+\$cliWorkspace' -or
+              $backup -match '--workdir\s+\$repoRoot' -or
+              $backup -notmatch 'Copy-Item.*config\.toml') {
+            throw "Backup helper must use the explicit remote reference, an isolated non-linked CLI workspace, and process environment credentials."
+          }
+          if ($backup -notmatch 'Get-FileHash' -or
+              $backup -notmatch 'manifest\.sha256' -or
+              $backup -notmatch 'icacls\.exe' -or
+              $backup -notmatch '--use-copy' -or
+              $backup -notmatch 'storage\.buckets_vectors' -or
+              $backup -notmatch 'storage\.vector_indexes' -or
+              $backup -notmatch 'storage\.buckets_analytics' -or
+              $backup -notmatch 'MFA factors' -or
+              $backup -notmatch 'refresh-token' -or
+              $backup -notmatch 'local_storage_encryption' -or
+              $backup -notmatch 'does NOT encrypt the output volume') {
+            throw "Backup helper must hash files, restrict ACLs, use COPY export, disclose Auth-data sensitivity, and not imply ACL equals encryption."
+          }
+
+
+          foreach ($required in @(
+            "Win32_OperatingSystem", "Get-LocalToolReport", "Get-BitLockerVolume",
+            "TcpListener", "54320..54329", "working_tree_clean",
+            "compose version", "codex_authentication", "icacls.exe"
+          )) {
+            if ($operator -notmatch [regex]::Escape($required)) {
+              throw "Local Operator preflight is missing required read-only probe: $required"
+            }
+          }
+          if ($operator -match '(?im)^\s*(winget|choco|scoop|npm)\s+install\b' -or
+              $operator -match '(?i)Invoke-RestMethod|Invoke-WebRequest|Start-BitsTransfer') {
+            throw "Local Operator preflight must not install software or make network requests."
+          }
+          if ($operator -notmatch 'Credential stores are not read' -or
+              $operator -notmatch 'loopback_bind_available') {
+            throw "Local Operator preflight must avoid credential stores and restrict port probes to loopback."
+          }
+
+          $bitLockerIndex = $backup.IndexOf("Get-BitLockerVolume", [StringComparison]::Ordinal)
+          $tokenPromptIndex = $backup.IndexOf('Read-Host "Scoped Supabase token', [StringComparison]::Ordinal)
+          $exportDirectoryIndex = $backup.IndexOf('New-Item -ItemType Directory -Path $outputDirectory', [StringComparison]::Ordinal)
+          if ($bitLockerIndex -lt 0 -or $tokenPromptIndex -lt 0 -or $exportDirectoryIndex -lt 0 -or
+              $bitLockerIndex -gt $tokenPromptIndex -or $bitLockerIndex -gt $exportDirectoryIndex -or
+              $backup -notmatch 'FullyEncrypted' -or
+              $backup -notmatch 'ProtectionStatus' -or
+              $backup -notmatch 'EncryptionPercentage' -or
+              $backup -notmatch 'No export was attempted') {
+            throw "Database exporter must verify fully enabled BitLocker before output creation, credential prompts, or export."
+          }
 
       - name: Verify launcher has no credentials or trading commands
         shell: pwsh
